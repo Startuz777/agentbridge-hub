@@ -42,7 +42,7 @@
 
 - **File:** `app/src/main/java/com/ridmark/agentbridgehub/ui/composers/MainActivity.kt`
 - **Function:** `onCreate(savedInstanceState)` — placeholder scaffold showing "AgentBridge Hub — Запуск коммита 1"
-- **Next step:** Commit 2 — `.github/workflows/android-ci.yml` was created (color palette updated). Confirm Commit 2 acceptance.
+- **Next step:** Commit 3 — data models, Room schema, secure secret storage (SecretsManager), SecretRedactor, ContextSlicing completed. Next: Commit 4 — UI screens, Ktor server, LLM clients, bridges, voice, attachments.
 
 ## Commit 2 additions (just done)
 - `.github/workflows/android-ci.yml` — GitHub Actions workflow: version auto-increment (versionCode+1, versionName patch bump), `gradle assembleRelease`, APK size verify, sha256, artifact upload, GitHub Release (tag v<versionName>).

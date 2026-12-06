@@ -193,7 +193,9 @@ Message fields: `id`, `project_id`, `task_id`, `seq_num`, `sender_type` (`USER`/
 - No hardcoded tokens/keys/passwords in code, tests, configs, or docs.
 - Path-traversal protection on all file/memory endpoints.
 - Privileged bridges require user approval gates + allowlists.
-- Secrets stored only in app-private DataStore / ENV references, never in repo files.
+- Secrets stored only in app-private **EncryptedSharedPreferences** (Android Keystore-backed) via `SecretsManager`; never in repo files or plain SharedPreferences.
+- `SecretRedactor` masks secrets in logs/UI (shows only last 4 chars).
+- `ContextSlicing` isolates data access per project/task/actor to prevent cross-contamination.
 
 ## 14. User Escalation & Gate Protocol
 

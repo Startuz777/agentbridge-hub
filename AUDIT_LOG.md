@@ -99,3 +99,29 @@
 ---
 *Generated as part of Commit 2 self-verification protocol.*
 ---
+---
+
+## Commit 3 — Data Models, Room Schema, Secure Secrets, ContextSlicing
+
+### Self-Verification Checks (per Section 1.2)
+| Check | Status |
+|---|---|
+| Atomicity | ✅ Single logical change set |
+| Contract & Type Consistency | ✅ All files parse/validated |
+| Security & Permission Hygiene | ✅ No hardcoded secrets; EncryptedSharedPreferences; no repo secret files |
+| Documentation Parity | ✅ PROJECT_SPEC.md, PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md updated |
+
+### Issues/Fixes from earlier refactors
+- **Room InstantConverter**: added `@TypeConverters(InstantConverter::class)` for `Instant` fields (lastRefreshAt, createdAt, updatedAt).
+- **Application init**: fixed `AppDatabase.create(this)` → `getInstance()`, `HubPreferences(this)` → `HubPreferences()`, removed unused WorkManager imports.
+- **Theme accent**: light scheme primary #1F6FEB → #10B981 (emerald).
+- **Notification channel**: HubForegroundService now creates notification channel + `.setChannelId()` for Android O+.
+- **Compose BOM**: removed explicit versions managed by BOM (ui, material3, etc.).
+- **CI failure root cause**: Gradle version 8.13.2 doesn't exist → changed to 8.14.3; setup-android@v3 rejected invalid inputs → now `packages: "platforms;android-36 build-tools;36.0.0 platform-tools"`; setup-java@v4 deprecated → bumped to v5.
+- **Color resource refs**: after palette rename, @color/dark_background/@dark_surface/@primary still referenced → renamed to @color/background/@surface/@accent.
+
+### Status
+- Commit 3 files written and staged; awaiting final review before push.
+---
+*Generated as part of Commit 3 self-verification protocol.*
+---

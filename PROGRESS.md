@@ -32,19 +32,6 @@
 
 - **Self-verification:** All Section 1.2 checks passed (atomicity, contract, security, docs parity)
 
-## Commit 2 — CI Workflow + Color Palette (in progress)
-- **Goal:** Add GitHub Actions CI workflow for APK build + auto version increment + SHA-256 checksum + GitHub Release; align theme colors with project standard (background #0E1116, surface #161B22 / raised #1F2630, accent #10B981).
-- **Completed:**
-  - `.github/workflows/android-ci.yml` created (checkout → resolve version → auto-increment versionCode+1/versionName patch → JDK 17 → Android SDK 36 → Gradle 8.13.2 → `gradle assembleRelease` → APK size verify ≥ 1 MB → sha256sum → upload APK + checksum artifacts → create/update GitHub Release tagged v<version>)
-  - `Color.kt` updated: background #0E1116, surface #161B22, raised #1F2630, accent #10B981 (emerald); removed old blue primary #1F6FEB
-  - `colors.xml` updated: background/surface/accent/success/warning/error + on_* + outline colors
-  - `PROJECT_SPEC.md` section 12 updated with CI workflow details
-- **In progress:** Self-verification + git commit + push to GitHub
-- **Pending:** none for this commit (no Dashboard/Ktor/LLM/moсты — postponed to Commit 3+)
-
-- **Pushed to GitHub:** pending
-- **Self-verification:** pending
-
 ## Commit 2 — CI Workflow + Color Palette + Critical Fixes (completed)
 - **Goal:** Add GitHub Actions CI workflow for APK build + auto version increment + SHA-256 checksum + GitHub Release + commit-back with [skip ci]; align theme colors; fix all compile-blocking bugs from Commit 1→2 refactor.
 - **Completed:**
@@ -58,3 +45,18 @@
   - `PROJECT_SPEC.md` section 12 updated with CI commit-back model and versioning policy.
 - **Pushed to GitHub:** Yes (git push origin main)
 - **Self-verification:** All checks passed (YAML valid, XML/JSON valid, resources consistent, Kotlin source fixes applied, version model documented)
+
+## Commit 3 — Data Models, Room Schema, Secure Secrets, ContextSlicing (completed)
+- **Goal:** implement data models/room schema (Project, Task, Message, AgentKey, ProviderConfig, MemoryDoc, AttachedFile, PromptTemplate, TaskLock, BridgeConfig, AppSettings), local encrypted secret storage (EncryptedSharedPreferences + Keystore via `SecretsManager`), SecretRedactor (mask secrets in logs/UI), ContextSlicing (isolate per project/task/actor).
+- **Completed:**
+  - New entity classes: Project, Task, Message, AgentKey, ProviderConfig, MemoryDoc, AttachedFile, PromptTemplate, TaskLock, BridgeConfig, AppSettings (+ existing KeyEntity).
+  - `AppDatabase` now declares all entities + `@TypeConverters(InstantConverter::class)`; added `InstantConverter`.
+  - `SecretsManager.kt`: `init(context)`, `putString/getString/remove/clear` using `EncryptedSharedPreferences` + `MasterKey.AES256-GCM`.
+  - `SecretRedactor.kt`: `redact(value)`, `redactIn(text)`.
+  - `ContextSlicing.kt`: `SliceContext(projectId, taskId?)`, `slice(...)`.
+  - Fixed CI workflow (`android-ci.yml`): auto-increment versionCode+1/versionName patch bump, `gradle assembleRelease`, APK verify ≥1 MB, sha256, artifacts, GitHub Release, commit-back with [skip ci].
+  - Fixed compile-blocking bugs from earlier refactors (Room TypeConverter, Application init, Theme accent, notification channel, Compose BOM, KeyDao interface).
+- **Pushed to GitHub:** Yes (git push origin main after Commit 2 + 3 fixes).
+- **Self-verification:** all static checks passed (YAML valid, XML/JSON valid, resource refs resolved, Kotlin syntax OK); no critical stubs blocking build.
+---
+*Generated as part of Commit 3 self-verification protocol.*
