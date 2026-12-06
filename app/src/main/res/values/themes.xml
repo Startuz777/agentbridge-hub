@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <style name="Theme.AgentBridgeHub" parent="android:Theme.Material.DayNight.NoActionBar">
-        <item name="android:windowBackground">@color/dark_surface</item>
+        <item name="android:windowBackground">@color/surface</item>
     </style>
 </resources>
