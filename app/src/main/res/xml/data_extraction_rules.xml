@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<data-extraction-rules>
+    <cloud-backup>
+        <exclude domain="sharedpref" path="agentbridge_hub_preferences.xml"/>
+        <exclude domain="database" path="agentbridge_hub.db"/>
+    </cloud-backup>
+    <device-transfer>
+        <include domain="sharedpref" path="agentbridge_hub_preferences.xml"/>
+        <include domain="database" path="agentbridge_hub.db"/>
+    </device-transfer>
+</data-extraction-rules>

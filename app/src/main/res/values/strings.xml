@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- App name -->
+    <string name="app_name">AgentBridge Hub</string>
+
+    <!-- Hub theme labels -->
+    <string name="keypulse_dashboard">Dashboard</string>
+    <string name="settings">Settings</string>
+    <string name="menu_refresh">Обновить</string>
+    <string name="menu_add_key">Добавить ключ</string>
+    <string name="menu_manage_keys">Управление ключами</string>
+    <string name="menu_exit">Выход</string>
+    <string name="action_manual_check">Проверить обновления сейчас</string>
+    <string name="action_auto_check">Автоматическая проверка</string>
+    <string name="auto_check_switch">Включить проверку новых версий</string>
+    <string name="result_current_version">У вас установлена актуальная версия приложения</string>
+    <string name="result_new_version_available">Доступна новая версия v{$0}</string>
+    <string name="result_network_error">Ошибка сети</string>
+    <string name="result_update_available">Установка обновления</string>
+
+    <!-- General -->
+    <string name="error_unknown">Неизвестная ошибка</string>
+    <string name="error_network">Ошибка сети</string>
+    <string name="error_server">Ошибка сервера</string>
+    <string name="loading">Загрузка...</string>
+    <string name="no_data">Данные отсутствуют</string>
+    <string name="refresh">Обновить</string>
+
+    <!-- Proposals / Decisions -->
+    <string name="decision_pending">Ожидает approval</string>
+    <string name="decision_approved">Принято</string>
+    <string name="decision_rejected">Отклонено</string>
+
+    <!-- Termux/Tasker/Shizuku -->
+    <string name="termux_launch">Запустить Termux команду</string>
+    <string name="tasker_launch">Запустить Tasker задачу</string>
+    <string name="shizuku_launch">Использовать Shizuku API</string>
+
+    <!-- STT / TTS -->
+    <string name="stt_microphone">Голосовой ввод</string>
+    <string name="tts_play">Воспроизвести голос</string>
+
+    <!-- System -->
+    <string name="stop_all">Остановить всех агентов</string>
+</resources>
