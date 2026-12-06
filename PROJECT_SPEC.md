@@ -184,8 +184,8 @@ Message fields: `id`, `project_id`, `task_id`, `seq_num`, `sender_type` (`USER`/
 ## 12. Build, CI, Versioning & Release
 
 - Local `./gradlew` does **not** work in the agent sandbox (PaX). **All APK builds run via GitHub Actions** `.github/workflows/android-ci.yml`.
-- CI: checkout → resolve version → JDK 17 → Android SDK 35/36 → generate/debug keystore (or decode secrets) → `gradle assembleRelease` → verify APK ≥ 1 MB → sign with apksigner → verify signature → upload artifact → create/update GitHub Release.
-- **Version bump every commit**: `versionCode + 1`, `versionName` in `app/build.gradle.kts` (and mirrored in `MainActivity.kt`/`SettingsScreen.kt` once those exist).
+- CI workflow (`.github/workflows/android-ci.yml`, Commit 2): triggered on push to `main` + manual `workflow_dispatch`. Steps: checkout → resolve current version from `app/build.gradle.kts` → **auto-increment `versionCode` (+1) and `versionName` (patch bump)** via sed → set up JDK 17 → Android SDK 36 / build-tools 36.0.0 → Gradle 8.13.2 → `gradle assembleRelease` → locate APK, verify ≥ 1 MB → generate `.sha256` checksum → upload APK + checksum as artifacts → create/update GitHub Release tagged `v<versionName>` with APK + checksum attached. No keystore secrets required (unsigned Release APK; production signing via GitHub Secrets later).
+- **Version bump every commit**: `versionCode + 1`, `versionName` patch increment, applied by CI and committed to `app/build.gradle.kts` (mirrored in `MainActivity.kt` subtitle once present).
 - APK delivered to shared folder + link in chat after each session with an APK.
 
 ## 13. Security & Secret Rules

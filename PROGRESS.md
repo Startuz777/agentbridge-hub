@@ -31,3 +31,16 @@
 - **Pushed to GitHub:** Yes (git push origin main)
 
 - **Self-verification:** All Section 1.2 checks passed (atomicity, contract, security, docs parity)
+
+## Commit 2 — CI Workflow + Color Palette (in progress)
+- **Goal:** Add GitHub Actions CI workflow for APK build + auto version increment + SHA-256 checksum + GitHub Release; align theme colors with project standard (background #0E1116, surface #161B22 / raised #1F2630, accent #10B981).
+- **Completed:**
+  - `.github/workflows/android-ci.yml` created (checkout → resolve version → auto-increment versionCode+1/versionName patch → JDK 17 → Android SDK 36 → Gradle 8.13.2 → `gradle assembleRelease` → APK size verify ≥ 1 MB → sha256sum → upload APK + checksum artifacts → create/update GitHub Release tagged v<version>)
+  - `Color.kt` updated: background #0E1116, surface #161B22, raised #1F2630, accent #10B981 (emerald); removed old blue primary #1F6FEB
+  - `colors.xml` updated: background/surface/accent/success/warning/error + on_* + outline colors
+  - `PROJECT_SPEC.md` section 12 updated with CI workflow details
+- **In progress:** Self-verification + git commit + push to GitHub
+- **Pending:** none for this commit (no Dashboard/Ktor/LLM/moсты — postponed to Commit 3+)
+
+- **Pushed to GitHub:** pending
+- **Self-verification:** pending

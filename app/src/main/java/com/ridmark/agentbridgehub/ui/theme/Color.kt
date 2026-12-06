@@ -1,70 +1,73 @@
-package com.ridmark.agentbridgehub.ui.theme
+package com.ridmark.agentbridgehub.ui.thetheme
 
+import androidx.compose.material3.darkColorScheme
 import androidx.compose.ui.graphics.Color
 
 /**
- * AgentBridge Hub color palette — Dark theme primary (OLED-friendly).
+ * AgentBridge Hub color palette — dark theme (OLED-friendly).
  *
- * Surface: #0B0C10 (near-black, dark grey)
- * Primary: #1F6FEB (accent blue)
- * Secondary: #1C2128 (elevated surface)
- * OnPrimary: #FFFFFF
- * OnSurface: #E6EDF3
+ * Project standard:
+ *   - Background:        #0E1116
+ *   - Surface / cards:   #161B22
+ *   - Surface (raised):  #1F2630
+ *   - Accent:            #10B981 (emerald)
  */
 object Colors {
-    val DarkSurface = Color(0xFF0B0C10)
-    val DarkSurfaceVariant = Color(0xFF161B22)
-    val DarkPrimary = Color(0xFF1F6FEB)
-    val DarkPrimaryVariant = Color(0xFF388BFD)
-    val DarkSecondary = Color(0xFF238636) // green for success/positive
-    val DarkSecondaryVariant = Color(0xFF2EA043)
-    val DarkError = Color(0xFFF85149)
-    val DarkOnPrimary = Color(0xFFFFFFFF)
-    val DarkOnSurface = Color(0xFFE6EDF3)
-    val DarkOnSurfaceVariant = Color(0xFF8B949E)
-    val DarkOutline = Color(0xFF30363D)
-    val DarkOutlineVariant = Color(0xFF21262D)
-    val DarkBackground = Color(0xFF0D1117)
-    val DarkSurfaceContainer = Color(0xFF1C2128)
-    val DarkSurfaceContainerHigh = Color(0xFF21262D)
-    val DarkSurfaceContainerHighest = Color(0xFF30363D)
+    val Background = Color(0xFF0E1116)
+    val Surface = Color(0xFF161B22)
+    val SurfaceRaised = Color(0xFF1F2630)
+
+    val Accent = Color(0xFF10B981)
+    val AccentContainer = Color(0xFF0D9488)
+
+    val OnSurface = Color(0xFFE6EDF3)
+    val OnSurfaceVariant = Color(0xFF8B949E)
+    val Outline = Color(0xFF30363D)
+    val OutlineVariant = Color(0xFF21262D)
+
+    val Error = Color(0xFFF85149)
+    val Success = Color(0xFF3FB950)
+    val Warning = Color(0xFFD29922)
 }
 
-private val DarkColorScheme = androidx.compose.material3.darkColorScheme(
-    primary = Colors.DarkPrimary,
-    primaryContainer = Colors.DarkPrimaryVariant,
-    secondary = Colors.DarkSecondary,
-    secondaryContainer = Colors.DarkSecondaryVariant,
-    tertiary = Colors.DarkPrimary,
-    tertiaryContainer = Colors.DarkPrimaryVariant,
-    error = Colors.DarkError,
+private val Primary = Colors.Accent
+private val PrimaryContainer = Colors.AccentContainer
+private val Secondary = Color(0xFF238636)
+private val SecondaryContainer = Color(0xFF1D6B23)
+
+/** Dark Material3 color scheme for the whole app. */
+val DarkColorScheme = darkColorScheme(
+    primary = Primary,
+    primaryContainer = PrimaryContainer,
+    secondary = Secondary,
+    secondaryContainer = SecondaryContainer,
+    tertiary = Primary,
+    tertiaryContainer = PrimaryContainer,
+    error = Colors.Error,
     errorContainer = Color(0xFF7A1F1C),
-    background = Colors.DarkBackground,
-    surface = Colors.DarkSurface,
-    surfaceDim = Colors.DarkSurface,
-    surfaceBright = Colors.DarkSurfaceVariant,
-    surfaceContainer = Colors.DarkSurfaceContainer,
-    surfaceContainerHigh = Colors.DarkSurfaceContainerHigh,
-    surfaceContainerHighest = Colors.DarkSurfaceContainerHighest,
-    onPrimary = Colors.DarkOnPrimary,
-    onPrimaryContainer = Colors.DarkOnPrimary,
-    onSecondary = Colors.DarkOnPrimary,
-    onSecondaryContainer = Colors.DarkOnPrimary,
-    onTertiary = Colors.DarkOnPrimary,
-    onTertiaryContainer = Colors.DarkOnPrimary,
-    onError = Colors.DarkOnPrimary,
-    onErrorContainer = Colors.DarkOnPrimary,
-    onBackground = Colors.DarkOnSurface,
-    onSurface = Colors.DarkOnSurface,
-    onSurfaceVariant = Colors.DarkOnSurfaceVariant,
-    outline = Colors.DarkOutline,
-    outlineVariant = Colors.DarkOutlineVariant,
+    background = Colors.Background,
+    surface = Colors.Surface,
+    surfaceDim = Colors.Background,
+    surfaceBright = Colors.SurfaceRaised,
+    surfaceContainer = Colors.Surface,
+    surfaceContainerHigh = Colors.SurfaceRaised,
+    surfaceContainerHighest = Color(0xFF2D3440),
+    onPrimary = Color(0xFF0F172A),
+    onPrimaryContainer = Colors.OnSurface,
+    onSecondary = Color(0xFFFFFFFF),
+    onSecondaryContainer = Colors.OnSurface,
+    onTertiary = Color(0xFF0F172A),
+    onTertiaryContainer = Colors.OnSurface,
+    onError = Color(0xFFFFFFFF),
+    onErrorContainer = Color(0xFFFFFEFA),
+    onBackground = Colors.OnSurface,
+    onSurface = Colors.OnSurface,
+    onSurfaceVariant = Colors.OnSurfaceVariant,
+    outline = Colors.Outline,
+    outlineVariant = Colors.OutlineVariant,
     shadow = Color.Black,
     scrim = Color.Black,
-    inverseSurface = Colors.DarkOnSurface,
-    inverseOnSurface = Colors.DarkSurface,
-    inversePrimary = Colors.DarkPrimary,
+    inverseSurface = Colors.OnSurface,
+    inverseOnSurface = Colors.Background,
+    inversePrimary = Primary,
 )
-
-/** Default color scheme — dark only for this commit. */
-val DefaultColorScheme = DarkColorScheme

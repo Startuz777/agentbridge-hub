@@ -42,7 +42,13 @@
 
 - **File:** `app/src/main/java/com/ridmark/agentbridgehub/ui/composers/MainActivity.kt`
 - **Function:** `onCreate(savedInstanceState)` — placeholder scaffold showing "AgentBridge Hub — Запуск коммита 1"
-- **Next step:** Commit 2 — add CI workflow `.github/workflows/android-ci.yml` + first real screen (Dashboard placeholder), then push and await approval.
+- **Next step:** Commit 2 — `.github/workflows/android-ci.yml` was created (color palette updated). Confirm Commit 2 acceptance.
+
+## Commit 2 additions (just done)
+- `.github/workflows/android-ci.yml` — GitHub Actions workflow: version auto-increment (versionCode+1, versionName patch bump), `gradle assembleRelease`, APK size verify, sha256, artifact upload, GitHub Release (tag v<versionName>).
+- `app/src/main/java/com/ridmark/agentbridgehub/ui/theme/Color.kt` — palette: background #0E1116, surface #161B22, raised #1F2630, accent #10B981.
+- `app/src/main/res/values/colors.xml` — updated palette entries.
+- `PROJECT_SPEC.md` section 12 — updated with CI workflow details.
 
 ## Working assumptions
 
