@@ -42,9 +42,9 @@ android {
 
 dependencies {
     // Compose BOM (latest)
-    implementation(platform("androidx.compose:compose-bom:2026.12.00"))
+    implementation(platform("androidx.compose:compose-bom:2025.10.01"))
 
-    // Compose & Material3 (versions managed by Compose BOM above)
+    // Compose & Material3 (versions managed by Compose BOM 2025.10.01 — compatible with AGP 8.13.1 + compileSdk 36)
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("androidx.security:security-crypto:1.1.0")
     implementation("androidx.lifecycle:lifecycle-viewmodel-compose:2.8.7")

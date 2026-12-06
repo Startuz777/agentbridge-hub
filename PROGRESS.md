@@ -60,3 +60,18 @@
 - **Self-verification:** all static checks passed (YAML valid, XML/JSON valid, resource refs resolved, Kotlin syntax OK); no critical stubs blocking build.
 ---
 *Generated as part of Commit 3 self-verification protocol.*
+## Commit 4 — TurnManager, Decision, TaskLock (in progress)
+
+- **Goal:** implement TurnManager (consecutive-turn limits, PAUSED_FOR_USER, STOP ALL AGENTS → STOPPED), DecisionManager (APPROVED / SUPERSEDED / REJECTED with recording in DECISIONS.md), TaskLockManager (acquire/release locks with owner/time checks, TaskLock entity + DAO in AppDatabase).
+- **Completed:**
+  - TurnManager.kt: limit consecutive turns, track current agent + count, auto-transition to PAUSED_FOR_USER when limit exceeded, STOP ALL AGENTS → STOPPED, resume/reset methods.
+  - DecisionManager.kt: 3 decision statuses (APPROVED, SUPERSEDED, REJECTED), record decisions keyed by project#task#seq, write to DECISIONS.md, redactor integration.
+  - TaskLockManager.kt: tryAcquire/releaseLock with owner+expiration checks, TaskLock data class with acquiredAt/expiresAt/isActive.
+  - AppDatabase.TaskLockDao added (insert, query by taskId/owner, releaseLock, cleanupExpiredLocks).
+  - TaskLock entity appended to Project.kt.
+  - DECISIONS.md template created.
+  - Compose BOM updated to 2025.10.01; security-crypto:1.1.0 added; Gradle 8.14.3 confirmed; metadata check passes.
+- **Pending:** none for this commit (no UI/Ktor/LLM/bridges/voice/files).
+- **Pushed to GitHub:** pending
+- **Self-verification:** YAML/Kotlin/XML/JSON checks in progress; task-lock compiles; decision statuses documented
+---

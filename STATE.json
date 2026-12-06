@@ -1,5 +1,5 @@
 {
-  "phase": "Commit3",
+  "phase": "Commit4",
   "last_commit_goal": "Implement data models/room schema (Project, Task, Message, AgentKey, ProviderConfig, MemoryDoc, AttachedFile, PromptTemplate, TaskLock, BridgeConfig, AppSettings), secure secret storage (EncryptedSharedPreferences/Keystore), SecretRedactor, ContextSlicing; fix CI Gradle version + setup-android inputs.",
   "completed_modules": [
     "settings.gradle.kts",
@@ -20,11 +20,15 @@
     "PROGRESS.md (Commit 3)",
     "HANDOFF.md (Commit 3)",
     "STATE.json (this file)",
-    "AUDIT_LOG.md (Commit 3)"
+    "AUDIT_LOG.md (Commit 3)",
+    "TurnManager",
+    "DecisionManager",
+    "TaskLockDao",
+    "TaskLockEntity"
   ],
   "pending_modules": [
     "Commit 4: UI screens (Dashboard etc.), Ktor server/client, LLM clients, bridges (Termux/Tasker/Shizuku), voice (STT/TTS), file attachments"
   ],
   "active_locks_or_notes": "CI handles versioning (auto-increment + commit-back with [skip ci]). No manual local bump needed.",
-  "next_action": "Commit all Commit 3 files + push; await user approval for Commit 4"
+  "next_action": "Proceed to Commit 5: UI, Ktor, LLM, bridges, voice, attachments"
 }

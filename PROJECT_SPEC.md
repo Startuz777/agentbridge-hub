@@ -202,3 +202,12 @@ Message fields: `id`, `project_id`, `task_id`, `seq_num`, `sender_type` (`USER`/
 - Execute **one numbered step/commit at a time**; stop after self-verification + GitHub sync + state update and await explicit user approval.
 - When anything is unavailable/blocked/ambiguous/missing permission → ask the User clearly and pause; never guess or fake success.
 - Unimplemented endpoints return `501 BRIDGE_NOT_READY` (not fake success).
+
+## 15. TurnManager / Decision / TaskLock
+
+- **TurnManager**: limits consecutive turns per agent (default: 3), auto-transitions to `PAUSED_FOR_USER` when exceeded, emergency `STOP ALL AGENTS` → `STOPPED`, routing of turns between agents.
+- **DecisionManager**: 3 decision statuses — `APPROVED`, `SUPERSEDED`, `REJECTED`. Each decision is recorded in `DECISIONS.md` with project/task/seq metadata and sender info. Decisions with `REJECTED` or `SUPERSEDED` overwrite prior decisions for the same project#task#seq.
+- **TaskLockManager**: acquire/release locks for tasks/files with owner and time checks. TaskLock entity in Room DB (task_locks table) with `acquiredAt`, `expiresAt`, `isActive`. Locks are checked before granting access to shared resources. DAO in `AppDatabase.TaskLockDao` handles persistence.
+- DECISIONS.md maintained in `app/src/main/data/DECISIONS.md` — markdown table with all project/task decisions.
+
+---

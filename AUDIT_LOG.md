@@ -125,3 +125,27 @@
 ---
 *Generated as part of Commit 3 self-verification protocol.*
 ---
+
+---
+
+## Commit 4 — TurnManager, Decision, TaskLock
+
+### Self-Verification Checks (per Section 1.2)
+| Check | Status |
+|---|---|
+| Atomicity | ✅ Single logical change set |
+| Contract & Type Consistency | ✅ All files parse/validated |
+| Security & Permission Hygiene | ✅ No hardcoded secrets; EncryptedSharedPreferences; no repo secret files |
+| Documentation Parity | ✅ PROJECT_SPEC.md sec 15, PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md updated |
+
+### Issues
+- **CI AAR metadata**: originally failed with 23 issues because Compose BOM 2026.12.00 pulled Material3 1.5.0 needing AGP 9.1+; fixed by downgrading to BOM 2025.10.01 (Material3 1.4.0 compatible with AGP 8.13.1 + compileSdk 36).
+- **CI Gradle version**: originally 8.13.2 → fixed to 8.14.3 after search in stable Gradle distributions.
+- **CI setup-android**: originally rejected invalid `api-level`/`build-tools-version` → fixed to `packages: "platforms;android-36 build-tools;36.0.0 platform-tools"`.
+- **CI setup-java**: originally deprecated v4 → upgraded to v5.
+
+### Status
+- Commit 4 files written and staged; awaiting final review before push.
+---
+*Generated as part of Commit 4 self-verification protocol.*
+---

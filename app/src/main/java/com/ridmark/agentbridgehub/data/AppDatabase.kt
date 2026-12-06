@@ -101,6 +101,30 @@ class InstantConverter {
 }
 
 /**
+ * DAO for TaskLock entities.
+ */
+@Dao
+interface TaskLockDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(lock: TaskLock): Long
+
+    @Query("SELECT * FROM task_locks WHERE task_id = :taskId AND owner = :owner")
+    suspend fun getLock(taskId: String, owner: String): TaskLock?
+
+    @Query("SELECT * FROM task_locks WHERE task_id = :taskId")
+    suspend fun getLocksForTask(taskId: String): Flow<List<TaskLock>>
+
+    @Query("SELECT * FROM task_locks WHERE owner = :owner AND is_active = 1")
+    suspend fun getActiveLocksForOwner(owner: String): Flow<List<TaskLock>>
+
+    @Query("DELETE FROM task_locks WHERE task_id = :taskId AND owner = :owner")
+    suspend fun releaseLock(taskId: String, owner: String): Int
+
+    @Query("DELETE FROM task_locks WHERE expires_at < :now")
+    suspend fun cleanupExpiredLocks(now: Instant): Int
+}
+
+/**
  * Entity representing an API key stored in the Room database.
  */
 @Entity(tableName = "keys")

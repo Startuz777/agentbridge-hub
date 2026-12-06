@@ -111,3 +111,13 @@ data class AppSettings(
     val value: String,
     val type: String = "text"
 )
+@Entity(tableName = "task_locks")
+data class TaskLock(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val taskId: String,
+    val owner: String,
+    val lockType: String = "task",
+    val acquiredAt: Instant = Instant.now(),
+    val expiresAt: Instant,
+    val isActive: Boolean = true
+)

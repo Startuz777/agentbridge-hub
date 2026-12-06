@@ -40,9 +40,17 @@
 
 ## Exact starting file & function for next model
 
-- **File:** `app/src/main/java/com/ridmark/agentbridgehub/ui/composers/MainActivity.kt`
-- **Function:** `onCreate(savedInstanceState)` — placeholder scaffold showing "AgentBridge Hub — Запуск коммита 1"
-- **Next step:** Commit 3 — data models, Room schema, secure secret storage (SecretsManager), SecretRedactor, ContextSlicing completed. Next: Commit 4 — UI screens, Ktor server, LLM clients, bridges, voice, attachments.
+- **File:** `app/src/main/java/com/ridmark/agentbridgehub/core/TurnManager.kt`
+- **Function:** `registerTurn(agentId: String)` — manages turn limit, auto-pause, STOP ALL.
+- **Next step:** Commit 4 — TurnManager, DecisionManager, TaskLockManager completed. Next: Commit 5 — UI screens (Dashboard), Ktor server/client, LLM clients, bridges (Termux/Tasker/Shizuku), voice (STT/TTS), file attachments.
+
+## Commit 4 additions (just done)
+- TurnManager.kt: consecutive-turn limit (default 3), PAUSED_FOR_USER auto-transition, STOP ALL AGENTS → STOPPED, resume/reset.
+- DecisionManager.kt: APPROVED / SUPERSEDED / REJECTED statuses, record to DECISIONS.md.
+- TaskLockManager.kt + AppDatabase.TaskLockDao + TaskLock entity: acquire/release locks with owner+expiry checks.
+- Compose BOM 2025.10.01 fixed metadata check; security-crypto dependency added.
+
+## Working assumptions
 
 ## Commit 2 additions (just done)
 - `.github/workflows/android-ci.yml` — GitHub Actions workflow: version auto-increment (versionCode+1, versionName patch bump), `gradle assembleRelease`, APK size verify, sha256, artifact upload, GitHub Release (tag v<versionName>).
