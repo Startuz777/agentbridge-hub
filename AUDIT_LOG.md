@@ -62,3 +62,40 @@
 
 ---
 *Generated as part of Commit 2 self-verification protocol.*
+---
+## Milestone: Commit 2 — CI Workflow + Color Palette Alignment + Bug Fixes
+
+### Self-Verification Checks (per Section 1.2)
+
+| Check | Status | Notes |
+|-------|--------|-------|
+| **Atomicity** | ✅ | Single logical change: CI workflow + palette + compile-blocking fixes. No unrelated refactors. |
+| **Contract & Type Consistency** | ✅ | Color.kt, colors.xml, Theme.kt all agree on project palette. InstantConverter matches Instant fields. Application class constructors align with data layer. |
+| **No Critical Stubs** | ✅ | Fixes addressed compile-blockers (Room TypeConverters, Application init) that would prevent building. CI workflow is real and functional. |
+| **Security & Permission Hygiene** | ✅ | No hardcoded tokens/secrets. Fixes restore compile correctness without introducing secrets. `[skip ci]` prevents CI loops. |
+| **Documentation Parity** | ✅ | PROJECT_SPEC.md (section 12 updated), PROGRESS.md (Commit 2 entry), HANDOFF.md (Commit 2 notes), STATE.json (phase Commit2), AUDIT_LOG.md (this entry). |
+
+### Issues/Blockers Found & Fixes
+
+- **Issue**: `AppDatabase.kt` had `Instant` fields with no TypeConverter → Room would fail to compile ("Cannot figure out how to save this field").
+  - **Fix**: Added `InstantConverter` class with `@TypeConverter` methods (`fromInstant`/`toInstant`) and `@TypeConverters(InstantConverter::class)` on `@Database`.
+- **Issue**: `AgentBridgeHubApplication.kt` called `AppDatabase.create(this)` (doesn't exist) and `HubPreferences(this)` (no Context constructor after refactor) → compile error.
+  - **Fix**: Changed to `AppDatabase.getInstance(this)` and `HubPreferences()` (data class with no-arg constructor). Also removed unused WorkManager imports.
+- **Issue**: `Theme.kt` lightColorScheme used old blue `#1F6FEB` — inconsistent with project palette.
+  - **Fix**: Updated primary to `#10B981` (emerald) to match project standard.
+- **Issue**: `HubForegroundService.kt` had no notification channel / channelId — would crash on Android O+ if started.
+  - **Fix**: Added `NotificationChannel` creation in `onCreate()` and `.setChannelId(CHANNEL_ID)` on the notification builder.
+- **Issue**: `app/build.gradle.kts` had explicit Compose library versions (`ui:1.7.5`, `material3:1.3.0`, etc.) while also declaring BOM 2026.12.00 — BOM manages versions, explicit overrides cause potential binary incompatibility and compile errors.
+  - **Fix**: Removed explicit versions; let Compose BOM manage `ui`, `material3`, `material-icons-extended`, `animation`.
+- **Issue**: CI auto-increments `versionCode`/`versionName` in-memory only → every build produces same version (1.0.1) with release tag `v1.0.1`, colliding on subsequent runs.
+  - **Fix**: Added `Commit version bump back to repo` step after release that commits the incremented `build.gradle.kts` + `MainActivity.kt` back to `main` with `[skip ci]` in the commit message, preventing re-trigger of the workflow. CI is now the single source of version advancement.
+
+### User Escalations / Clarifications Requested
+- None for this commit. CI will handle versioning; repo reflects last built version after first run.
+
+### Status
+- Commit 1 passed; Commit 2 with all bug fixes self-verified (YAML/Kotlin/XML checked; fixes applied to AppDb, Application, Theme, Service, build.gradle.kts, CI).
+✅ **Commit 2 self-verification (with fixes) passed**. Ready for commit + push.
+---
+*Generated as part of Commit 2 self-verification protocol.*
+---

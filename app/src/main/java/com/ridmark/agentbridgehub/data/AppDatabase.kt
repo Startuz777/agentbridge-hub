@@ -9,6 +9,8 @@ import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
+import androidx.room.TypeConverter
+import androidx.room.TypeConverters
 import androidx.room.Update
 import java.time.Instant
 
@@ -67,6 +69,7 @@ interface KeyDao {
 }
 
 @Database(entities = [KeyEntity::class], version = 2, exportSchema = false)
+@TypeConverters(InstantConverter::class)
 abstract class AppDatabase : RoomDatabase() {
     abstract fun keyDao(): KeyDao
 
@@ -84,4 +87,16 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
     }
+}
+
+/**
+ * Room TypeConverter to persist [Instant] as epoch milliseconds (Long).
+ * Required because KeyEntity has Instant fields and Room cannot map them by default.
+ */
+class InstantConverter {
+    @TypeConverter
+    fun fromInstant(instant: Instant?): Long? = instant?.toEpochMilli()
+
+    @TypeConverter
+    fun toInstant(millis: Long?): Instant? = millis?.let { Instant.ofEpochMilli(it) }
 }

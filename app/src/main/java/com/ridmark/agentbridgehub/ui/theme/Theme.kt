@@ -26,7 +26,7 @@ fun AgentBridgeHubTheme(
         DarkColorScheme
     } else {
         lightColorScheme(
-            primary = Color(0xFF1F6FEB),
+            primary = Color(0xFF10B981),
             secondary = Color(0xFF238636),
             background = Color(0xFFFFFFFF),
             surface = Color(0xFFF6F8FA),

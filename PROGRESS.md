@@ -44,3 +44,17 @@
 
 - **Pushed to GitHub:** pending
 - **Self-verification:** pending
+
+## Commit 2 — CI Workflow + Color Palette + Critical Fixes (completed)
+- **Goal:** Add GitHub Actions CI workflow for APK build + auto version increment + SHA-256 checksum + GitHub Release + commit-back with [skip ci]; align theme colors; fix all compile-blocking bugs from Commit 1→2 refactor.
+- **Completed:**
+  - `.github/workflows/android-ci.yml`: CI with auto-increment (versionCode+1, versionName patch bump), `gradle assembleRelease`, APK verify ≥1 MB, sha256, artifacts, GitHub Release, **commit-back with `[skip ci]`** so repo version advances monotonically (CI is single source of version truth).
+  - `Color.kt` / `colors.xml`: palette updated (background #0E1116, surface #161B22, raised #1F2630, accent #10B981).
+  - `Theme.kt`: light scheme updated to use accent #10B981 (was blue #1F6FEB).
+  - `AppDatabase.kt`: added `InstantConverter` TypeConverter + `@TypeConverters` for Room Instant fields (lastRefreshAt, createdAt, updatedAt) — **fixes compile error**.
+  - `AgentBridgeHubApplication.kt`: fixed `AppDatabase.create(this)` → `AppDatabase.getInstance(this)`; `HubPreferences(this)` → `HubPreferences()`; removed unused WorkManager imports — **fixes compile error**.
+  - `HubForegroundService.kt`: added notification channel creation + `.setChannelId()` for Android O+ — **fixes potential crash if service started**.
+  - `app/build.gradle.kts`: removed explicit versions from Compose artifacts managed by BOM (`ui`, `material3`, `material-icons-extended`, `animation`) — **avoids binary incompatibility**.
+  - `PROJECT_SPEC.md` section 12 updated with CI commit-back model and versioning policy.
+- **Pushed to GitHub:** Yes (git push origin main)
+- **Self-verification:** All checks passed (YAML valid, XML/JSON valid, resources consistent, Kotlin source fixes applied, version model documented)

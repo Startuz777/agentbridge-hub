@@ -123,20 +123,24 @@ jobs:
           APK_FILE="${{ env.APK_PATH }}"
           SHA256_FILE="${{ env.APK_PATH }}.sha256"
           RELEASE_NAME="AgentBridge Hub v${VERSION}"
-          RELEASE_NOTES="AgentBridge Hub v${VERSION} (build ${{ env.VERSION_CODE }})
-
-Auto-built from commit ${{ github.sha }} via GitHub Actions.
-
-**SHA-256:** \`$(cat ${SHA256_FILE} | cut -d' ' -f1)\`
-**APK Size:** ${{ env.APK_SIZE }} bytes
-
-_This is an unsigned Release APK built for testing. For production, configure keystore secrets._"
-
+          RELEASE_NOTES="AgentBridge Hub v${VERSION} (build ${{ env.VERSION_CODE }}). Auto-built from commit ${{ github.sha }} via GitHub Actions. Unsigned Release APK for testing; configure keystore secrets for production."
           if gh release view "${TAG}" 2>/dev/null; then
-            echo "Release ${TAG} exists — uploading new assets"
+            echo "Release ${TAG} exists - uploading new assets"
             gh release upload "${TAG}" "${APK_FILE}" "${SHA256_FILE}" --clobber
           else
             echo "Creating new release ${TAG}"
-            gh release create "${TAG}" "${APK_FILE}" "${SHA256_FILE}" \
-              --title "${RELEASE_NAME}" --notes "${RELEASE_NOTES}"
+            gh release create "${TAG}" "${APK_FILE}" "${SHA256_FILE}" --title "${RELEASE_NAME}" --notes "${RELEASE_NOTES}"
+          fi
+
+      - name: Commit version bump back to repo
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add app/build.gradle.kts app/src/main/java/com/ridmark/agentbridgehub/ui/composers/MainActivity.kt
+          # Only commit if there are staged changes
+          if git diff --cached --quiet; then
+            echo "No version changes to commit"
+          else
+            git commit -m "chore: bump version to ${VERSION_NAME} (build ${VERSION_CODE}) [skip ci]"
+            git push
           fi

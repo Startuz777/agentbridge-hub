@@ -1,25 +1,30 @@
 {
   "phase": "Commit2",
-  "last_commit_goal": "Add GitHub Actions CI workflow (auto version increment, APK build, sha256, GitHub Release) and align theme colors with project standard",
+  "last_commit_goal": "CI workflow (auto version increment, APK build, sha256, GitHub Release, commit-back) + theme palette + compile-blocking bug fixes from Commit 1 refactor",
   "completed_modules": [
     "settings.gradle.kts",
     "root build.gradle.kts",
-    "app/build.gradle.kts",
+    "app/build.gradle.kts (Compose BOM managed, explicit versions removed)",
     "AndroidManifest.xml",
-    "Application class",
+    "Application class (fixed: AppDatabase.getInstance, HubPreferences())",
     "MainActivity skeleton (Compose placeholder)",
     "Gradle properties",
     ".gitignore",
-    ".github/workflows/android-ci.yml",
-    "Color.kt (palette: background #0E1116, surface #161B22, raised #1F2630, accent #10B981)",
-    "colors.xml (updated palette)"
-  ],
-  "pending_modules": [
-    "PROJECT_SPEC.md (CI workflow section)",
+    ".github/workflows/android-ci.yml (auto-increment + commit-back [skip ci] + sha256 + release)",
+    "Color.kt (palette: #0E1116, #161B22, #1F2630, #10B981)",
+    "colors.xml (updated palette)",
+    "Theme.kt (light scheme accent #10B981)",
+    "AppDatabase.kt (InstantConverter + @TypeConverters)",
+    "HubForegroundService.kt (notification channel + setChannelId)",
+    "PROJECT_SPEC.md (CI section updated)",
     "PROGRESS.md (Commit 2 entry)",
     "HANDOFF.md (Commit 2 notes)",
-    "AUDIT_LOG.md (Commit 2 verification)"
+    "AUDIT_LOG.md (Commit 2 + fixes)",
+    "STATE.json (this file)"
   ],
-  "active_locks_or_notes": "None",
-  "next_action": "Commit Commit 2 with all updated state files, push to GitHub, await approval"
+  "pending_modules": [
+    "Commit 3: Dashboard screen, Ktor API clients, Mode A cloud providers, Mode B external agents, bridges, memory vault, voice, attachments"
+  ],
+  "active_locks_or_notes": "CI handles versioning; repo version reflects last built version after push. No local manual bump needed.",
+  "next_action": "Commit all fixes + push to GitHub; await user approval for Commit 3"
 }

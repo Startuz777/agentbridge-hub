@@ -2,8 +2,6 @@ package com.ridmark.agentbridgehub
 
 import android.app.Application
 import android.os.Build
-import androidx.work.Configuration
-import androidx.work.WorkManager
 import com.ridmark.agentbridgehub.data.AppDatabase
 import com.ridmark.agentbridgehub.data.HubPreferences
 import kotlinx.coroutines.CoroutineScope
@@ -44,8 +42,8 @@ class AgentBridgeHubApplication : Application() {
             })
         }
 
-        database = AppDatabase.create(this)
-        preferences = HubPreferences(this)
+        database = AppDatabase.getInstance(this)
+        preferences = HubPreferences()
 
         Timber.i("AgentBridge Hub application created")
     }

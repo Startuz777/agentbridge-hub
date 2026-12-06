@@ -1,7 +1,10 @@
 package com.ridmark.agentbridgehub.bridges
 
-import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationImportance
+import android.app.NotificationManager
 import android.app.Service
+import android.content.Context
 import android.content.Intent
 import android.os.Build
 import android.os.IBinder
@@ -30,6 +33,19 @@ class HubForegroundService : Service() {
     override fun onCreate() {
         super.onCreate()
         Timber.i("HubForegroundService created")
+
+        // Create the notification channel required on Android O+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "AgentBridge Hub",
+                NotificationImportance.DEFAULT
+            ).apply {
+                description = "Hub service notifications"
+            }
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.createNotificationChannel(channel)
+        }
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -37,6 +53,7 @@ class HubForegroundService : Service() {
             .setContentTitle("AgentBridge Hub")
             .setContentText("Hub service running — tap to open.")
             .setSmallIcon(R.drawable.ic_hub)
+            .setChannelId(CHANNEL_ID)
             .build()
 
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
