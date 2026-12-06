@@ -3,36 +3,64 @@ package com.ridmark.agentbridgehub.data
 import android.content.Context
 import androidx.room.Dao
 import androidx.room.Database
+import androidx.room.Entity
 import androidx.room.Insert
+import androidx.room.OnConflictStrategy
+import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
-import androidx.room.Update
-import java.time.Instant
 import kotlinx.coroutines.flow.Flow
+import java.time.Instant
 
 /**
- * Room database for AgentBridge Hub — Commit 3 schema.
+ * AgentBridge Hub — Room database with all schema entities.
  *
- * Tables (entities):
- *   - keys (KeyEntity)
- *   - projects (Project)
- *   - tasks (Task)
- *   - messages (Message)
- *   - agents (AgentKey)
- *   - provider_configs (ProviderConfig)
- *   - memory_docs (MemoryDoc)
- *   - attached_files (AttachedFile)
- *   - prompt_templates (PromptTemplate)
- *   - task_locks (TaskLock)
- *   - bridge_configs (BridgeConfig)
- *   - app_settings (AppSettings)
- *
- * All entities use [Instant] timestamps, persisted via [InstantConverter].
- * No secrets/tokens are stored in any table.
+ * Version 3 (Commit 3): added all schema entities.
  */
+@Database(
+    entities = [
+        KeyEntity::class,
+        Project::class,
+        Task::class,
+        Message::class,
+        AgentKey::class,
+        ProviderConfig::class,
+        MemoryDoc::class,
+        AttachedFile::class,
+        PromptTemplate::class,
+        TaskLock::class,
+        BridgeConfig::class,
+        AppSettings::class
+    ],
+    version = 3,
+    exportSchema = false
+)
+@TypeConverters(InstantConverter::class)
+abstract class AppDatabase : RoomDatabase() {
+
+    abstract fun keyDao(): KeyDao
+
+    companion object {
+        @Volatile
+        private var INSTANCE: AppDatabase? = null
+
+        fun getInstance(context: Context): AppDatabase {
+            return INSTANCE ?: synchronized(this) {
+                INSTANCE ?: Room.databaseBuilder(
+                    context.applicationContext,
+                    AppDatabase::class.java,
+                    "agentbridge_hub.db"
+                )
+                .fallbackToDestructiveMigration()
+                .build().also { INSTANCE = it }
+            }
+        }
+    }
+}
+
 /**
  * DAO for API key entities.
  */
@@ -61,85 +89,8 @@ interface KeyDao {
     ): Int
 }
 
-@Database(
-    entities = [
-        KeyEntity::class,
-        Project::class,
-        Task::class,
-        Message::class,
-        AgentKey::class,
-        ProviderConfig::class,
-        MemoryDoc::class,
-        AttachedFile::class,
-        PromptTemplate::class,
-        TaskLock::class,
-        BridgeConfig::class,
-        AppSettings::class,
-    ],
-    version = 3,
-    exportSchema = false
-)
-@TypeConverters(InstantConverter::class)
-abstract class AppDatabase : RoomDatabase() {
-
-    abstract fun keyDao(): KeyDao
-
-    /**
-     * Project DAO.
-     */
-    @Dao
-    interface ProjectDao {
-        @Query("SELECT * FROM projects ORDER BY created_at DESC")
-        suspend fun getAllProjects(): Flow<List<Project>> = flow { Room.databaseBuilder(context, ProjectDatabase::class.java, "projects").query(Project::class.java).select().fetch().all() }
-
-        @Query("SELECT * FROM projects WHERE id = :id")
-        suspend fun getProjectById(id: Long): Project?
-
-        @Query("DELETE FROM projects WHERE id = :id")
-        suspend fun deleteProject(id: Long): Int
-
-        @Query("UPDATE projects SET label = :label, updated_at = :now WHERE id = :id")
-        suspend fun updateLabel(id: Long, label: String, now: Instant): Int
-    }
-
-    /**
-     * Task DAO.
-     */
-    @Dao
-    interface TaskDao {
-        @Query("SELECT * FROM tasks ORDER BY seqNum ASC")
-        suspend fun getAllTasks(): Flow<List<Task>> = flow { ... }
-
-        @Query("SELECT * FROM tasks WHERE projectId = :pid AND taskId = :tid")
-        suspend fun getTaskById(projectId: String, taskId: String): Task?
-
-        @Query("DELETE FROM tasks WHERE taskId = :tid")
-        suspend fun deleteTask(taskId: String): Int
-
-        @Query("UPDATE tasks SET status = :status, httpCode = :code, balanceUsd = :bal, freeDailyRequests = :fd, freeMonthlyCredits = :fm, usedDailyRequests = :ud, usedMonthlyCredits = :um, lastRefreshAt = :now, updatedAt = :now WHERE taskId = :tid")
-        suspend fun updateTask(taskId: String, status: String, code: Int, bal: Double, fd: Int, fm: Int, ud: Int, um: Int, now: Instant): Int
-    }
-    // ... etc for all entities ...
-        @Volatile
-        private var INSTANCE: AppDatabase? = null
-
-        fun getInstance(context: Context): AppDatabase {
-            return INSTANCE ?: synchronized(this) {
-                INSTANCE ?: Room.databaseBuilder(
-                    context.applicationContext,
-                    AppDatabase::class.java,
-                    "agentbridge_hub.db"
-                )
-                .fallbackToDestructiveMigration()
-                .build().also { INSTANCE = it }
-            }
-        }
-    }
-}
-
 /**
  * Room TypeConverter to persist [Instant] as epoch milliseconds (Long).
- * Required because entities have Instant fields and Room cannot map them by default.
  */
 class InstantConverter {
     @TypeConverter
@@ -148,3 +99,25 @@ class InstantConverter {
     @TypeConverter
     fun toInstant(millis: Long?): Instant? = millis?.let { Instant.ofEpochMilli(it) }
 }
+
+/**
+ * Entity representing an API key stored in the Room database.
+ */
+@Entity(tableName = "keys")
+data class KeyEntity(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val label: String,
+    val key: String,
+    val provider: String,
+    val quota_used: Long = 0L,
+    val quota_limit: Long = 0L,
+    val free_daily_requests: Long = 0L,
+    val free_monthly_credits: Long = 0L,
+    val used_daily_requests: Long = 0L,
+    val used_monthly_credits: Long = 0L,
+    val balance_usd: Double = 0.0,
+    val http_code: Int = -1,
+    val last_refresh_at: Instant = Instant.now(),
+    val created_at: Instant = Instant.now(),
+    val updated_at: Instant = Instant.now()
+)
