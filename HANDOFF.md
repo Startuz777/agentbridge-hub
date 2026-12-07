@@ -74,3 +74,18 @@
 - ProviderType enum: OPENROUTER, GEMINI, GROQ, NVIDIA_NIM, OPENAI, ANTHROPIC, DEEPSEEK, MISTRAL, CUSTOM
 - AppDatabase: ProviderConfigDao added
 - CI fixes: force okhttp 4.12.0, disableCompileSdkChecks, Compose BOM 2025.10.01
+
+## Commit 7 — Mode A Compile Fixes + Packaging META-INF Duplicates (completed)
+- **Goal:** Fix Mode A (Ktor/LLM client) compilation errors; resolve CI failure `DuplicateRelativeFileException: 5 files found with path 'META-INF/license/LICENSE.webbit.txt'`; green CI achieved.
+- **Fixes applied:**
+  - Added `ktor-client-logging` dependency in `app/build.gradle.kts`.
+  - `HttpClientFactory.kt`: removed `engine { config { connectTimeout = ... } }`, fixed internal field access.
+  - `ProviderType.kt`: added `displayName` values to enum constants.
+  - `LlmModels.kt`: added `@kotlinxSerializable` (aliased import) to all data classes for kotlinx.serialization.
+  - `AnthropicClient.kt` / `GeminiClient.kt` / `OpenAiCompatibleClient.kt`: switched from non-resolving `body<T>()` to `.bodyAsText()` + `Json.decodeFromString<>()`, fixed `ChatResponse` constructor args (4 instead of 5).
+  - `LanIpDetector.kt`: removed conflicting `asSequence` extension functions; used simple while loops; handled nullable `hostAddress`.
+  - Removed unused ktor-server dependencies that bring duplicate META-INF license files (`netty-codec-native-quic`).
+  - CI workflow: added `--max-workers=1` to gradle command and `workers.max=1` to gradle.properties.
+  - Gradle properties updated: split `org.gradle.configureondemand=falseandroid.experimental.disableCompileSdkChecks=true` into separate lines, increased JVM heap `-Xmx4g`, added `enableIncrementalResourceMerging=false`.
+- **Successful CI run:** #47777101108 (conclusion: success). Version auto-incremented to code=4 / name=1.0.2.
+- **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.

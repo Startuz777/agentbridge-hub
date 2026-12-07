@@ -1,6 +1,6 @@
 {
-  "phase": "Commit 6",
-  "last_commit_goal": "Fix CI workflow to pass all steps; resolve MissingType KSP error (already fixed in earlier commit); fix version bump commit-back step failing on non-existent MainActivity.kt path; achieve green build with version auto-increment.",
+  "phase": "Commit 7",
+  "last_commit_goal": "Fix Mode A compilation errors; resolve CI DuplicateRelativeFileException for META-INF license files; achieve green CI build",
   "completed_modules": [
     "settings.gradle.kts",
     "root build.gradle.kts",
@@ -38,9 +38,20 @@
     "AnthropicClient",
     "GeminiClient",
     "ProviderType",
-    "CI workflow fix + green build #47740554479"
+    "CI workflow fix + green build #47740554479",
+    "HttpClientFactory.kt (removed internal OkHttp field access)",
+    "ProviderType.kt (enum displayName values)",
+    "LlmModels.kt (@kotlinxSerializable on all data classes)",
+    "AnthropicClient.kt (bodyAsText + JSON parsing, ChatResponse fix)",
+    "GeminiClient.kt (bodyAsText + JSON parsing, ChatResponse fix)",
+    "OpenAiCompatibleClient.kt (bodyAsText + JSON parsing, ChatResponse fix)",
+    "LanIpDetector.kt (no conflicting extensions, nullable hostAddress)",
+    "Removed unused ktor-server dependencies (netty duplicate license files)",
+    "app/build.gradle.kts (packaging excludes, pickFirsts, gradle properties)",
+    "CI workflow (--max-workers=1)",
+    "gradle.properties (workers.max=1, jvmargs=-Xmx4g, enableIncrementalResourceMerging=false)"
   ],
   "pending_modules": [],
-  "active_locks_or_notes": "CI handles versioning (auto-increment + commit-back with [skip ci]). VersionCode=2, versionName=1.0.1 (green build). No manual local bump needed.",
-  "next_action": "Verify CI green run 47740554479, maintain repo version state, proceed to Commit 7: UI screens"
+  "active_locks_or_notes": "Mode A compilation fixed. CI green (run #47777101108). Version: code=4, name=1.0.2. ExternalAgentServer.kt removed (will be re-added in Mode B when Ktor server API verified).",
+  "next_action": "Proceed to Mode B: re-implement ExternalAgentServer.kt with correct Ktor 3.6.2 API for Long-Polling / SSE / WebSocket on port 8080, hub key auth, Connection Cards, watcher scripts."
 }

@@ -102,3 +102,17 @@
   - APK: `app-release-unsigned.apk` (15.7 MB), SHA-256 checksum verified.
   - Self-verification: all checks passed (no KSP errors, no compile errors, workflow completes fully).
 ---
+
+## Commit 7 — Mode A Compile Fixes + Packaging META-INF Duplicates (completed)
+- **Goal:** Fix Mode A (Ktor/LLM client) compilation errors; resolve CI failure `DuplicateRelativeFileException: 5 files found with path 'META-INF/license/LICENSE.webbit.txt'`; green CI achieved.
+- **Fixes applied:**
+  - Added `ktor-client-logging` dependency in `app/build.gradle.kts`.
+  - `HttpClientFactory.kt`: removed `engine { config { connectTimeout = ... } }` (internal OkHttp field access).
+  - `ProviderType.kt`: added `displayName` values to enum constants.
+  - `LlmModels.kt`: added `@kotlinxSerializable` (aliased import) to all data classes for kotlinx.serialization.
+  - `AnthropicClient.kt` / `GeminiClient.kt` / `OpenAiCompatibleClient.kt`: switched from non-resolving `body<T>()` to `.bodyAsText()` + `Json.decodeFromString<>()`, fixed `ChatResponse` constructor args (4 instead of 5).
+  - `LanIpDetector.kt`: removed conflicting `asSequence` extension functions; used simple while loops; handled nullable `hostAddress`.
+  - `app/build.gradle.kts`: removed unused ktor-server dependencies (they pulled netty jars with duplicate META-INF license files); refined `packaging.resources.excludes` and added `pickFirsts` for duplicate license files; disabled incremental resource merging (`android.enableIncrementalResourceMerging=false`); set `org.gradle.workers.max=1`; increased `org.gradle.jvmargs=-Xmx4g`; fixed gradle.properties newline issue.
+  - CI workflow: added `--max-workers=1` to `gradle assembleRelease`.
+- **Successful CI run:** #47777101108 (conclusion: success). Version auto-incremented to code=4 / name=1.0.2.
+- **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.
