@@ -1,50 +1,45 @@
 package com.ridmark.agentbridgehub.core
 
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-
 /**
- * TaskLockManager — manages task/lock state.
+ * TaskLockManager — acquires and releases task/file locks.
  *
- * Features:
- * - Acquire lock for a task (and optionally file) by owner, expires at given time.
- * - Release lock only if still held by same owner and not expired.
- * - Checks ownership and expiration before granting.
+ * Lock types: TASK, FILE
+ * Ownership: owner string, expiration Instant
  */
-object TaskLockManager {
-    data class TaskLock(
-        val id: Long = 0L,
-        val taskId: String,
-        val owner: String,
-        val lockType: String = "task",
-        val acquiredAt: Instant = Instant.now(),
-        val expiresAt: Instant,
-        val isActive: Boolean = true
-    )
 
-    private val _locks = MutableStateFlow(MutableMap<String, TaskLock>()) // keyed by taskId
-    val locks: StateFlow<MutableMap<String, TaskLock>> = _locks.asStateFlow()
+import java.time.Instant
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flow
 
-    /** Try to acquire the lock. Returns false if already held or expired or wrong owner. */
-    fun tryAcquire(taskId: String, owner: String, expiresAt: Instant): Boolean {
-        val current = locks.value.getOrPut(taskId) { emptyMap() } as? MutableMap<String, TaskLock> ?: return false
-        val existing = current[owner]
-        if (existing != null) {
-            if (!existing.isActive || !existing.acquiredAt?.after(expiresAt)) {
-                // expired or not active → release it first?
-                // For simplicity: check if currently held by this owner and not expired
-                if (existing.owner == owner && existing.acquiredAt?.let { it < expiresAt }) {
-                    // still held → we need to release? The method returns bool; let's just mark released
-                    // Actually TaskLockManager.releaseLock handles release. Here we just check availability.
-                    // Return false because it's held.
-                    return false
-                }
+data class TaskLock(
+    val taskId: String,
+    val owner: String,
+    val lockType: String = "TASK",
+    val acquiredAt: Instant = Instant.now(),
+    val expiresAt: Instant? = null,
+    val isActive: Boolean = true
+)
+
+class TaskLockManager {
+
+    private val locks = mutableMapOf<String, TaskLock>()
+
+    fun acquireLock(
+        taskId: String,
+        owner: String,
+        expiresAt: Instant? = null,
+        lockType: String = "TASK"
+    ): Boolean {
+        val existing = locks[taskId]
+        if (existing != null && existing.isActive) {
+            // Check if expired
+            if (existing.expiresAt != null && existing.expiresAt < Instant.now()) {
+                locks.remove(taskId)
+            } else {
+                return false // already locked
             }
         }
-        // Not held by this owner or expired → grant
-        val newLock = TaskLock(
-            id = System.currentTimeMillis(), // placeholder
+        locks[taskId] = TaskLock(
             taskId = taskId,
             owner = owner,
             lockType = lockType,
@@ -52,25 +47,24 @@ object TaskLockManager {
             expiresAt = expiresAt,
             isActive = true
         )
-        locks.value[taskId] = newLock
         return true
     }
 
-    suspend fun releaseLock(taskId: String, owner: String): Long {
-        val current = locks.value.getOrPut(taskId) { emptyMap() } as? MutableMap<String, TaskLock> ?: return 0L
-        val entry = current[owner]
-        if (entry != null && entry.isActive && entry.acquiredAt?.let { it >= expiresAt } == false) {
-            // expired or not active → remove
-            current.remove(owner)
-            return entry.id
-        }
-        // not held by this owner or expired → nothing to release
-        return 0L
+    fun releaseLock(taskId: String, owner: String): Boolean {
+        val existing = locks[taskId] ?: return false
+        if (existing.owner != owner) return false // not owner
+        return locks.remove(taskId) != null
     }
 
-    
-    fun getLocksForOwner(owner: String): Flow<List<TaskLock>> = flow { ... } // placeholder
-    
-    fun getActiveLocksForOwner(owner: String): Flow<List<TaskLock>> = flow { ... } // placeholder
-    suspend fun cleanupExpiredLocks(now: Instant): Int = 0L // placeholder
+    fun getLock(taskId: String): TaskLock? = locks[taskId]
+
+    fun getLocksForOwner(owner: String): Flow<List<TaskLock>> = flow {
+        emit(locks.values.filter { it.owner == owner && it.isActive })
+    }
+
+    fun cleanupExpiredLocks(now: Instant = Instant.now()): Int {
+        val expired = locks.filter { (_, lock) -> lock.expiresAt != null && lock.expiresAt < now }
+        expired.keys.forEach { locks.remove(it) }
+        return expired.size
+    }
 }

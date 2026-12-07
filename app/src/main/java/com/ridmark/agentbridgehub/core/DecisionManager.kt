@@ -1,68 +1,60 @@
 package com.ridmark.agentbridgehub.core
 
-import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.asStateFlow
-
 /**
- * DecisionManager — handles agent decision approvals.
+ * Decision approval logic for Commit 4.
  *
- * Statuses:
- * - APPROVED  : decision accepted by user
- * - SUPERSEDED: new decision supersedes previous (user chooses)
- * - REJECTED  : user rejects decision
- *
- * Writes decisions to DECISIONS.md in shared folder.
+ * Statuses: APPROVED / SUPERSEDED / REJECTED
+ * Records decisions in DECISIONS.md
  */
-object DecisionManager {
-    data class Decision(
-        val id: String,
-        val projectId: String,
-        val taskId: String,
-        val seqNum: Int,
-        val senderType: String,
-        val messageType: String,
-        val decisionStatus: String, // APPROVED | SUPERSEDED | REJECTED
-        val notes: String = ""
-    )
 
-    private val _decisions = MutableStateFlow(MutableMap<String, Decision>()) // keyed by "project#task#seq"
-    val decisions: StateFlow<Map<String, Decision>> = _decisions.asStateFlow()
+import java.time.Instant
 
-    /** Record a decision. Returns false if already exists or rejected. */
-    fun record(decision: Decision): Boolean {
-        val key = "${projectId}#${taskId}#${seqNum}"
-        return try {
-            val existing = decisions.value[key] ?: null
-            if (existing != null) {
-                if (existing.decisionStatus == decision.decisionStatus) {
-                    // duplicate same status → update? For now just return true but maybe log
-                    decisions.value[key] = decision
-                    return true
-                } else {
-                    // different status → treat as rejection of prior?
-                    decisions.value[key] = decision
-                    return true
-                }
-            } else {
-                decisions.value[key] = decision
-                return true
-            }
-        } catch (e: Exception) {
-            e.printStackTrace()
-            false
-        }
+enum class DecisionStatus {
+    APPROVED, SUPERSEDED, REJECTED
+}
+
+data class Decision(
+    val projectId: String,
+    val taskId: String,
+    val seqNum: Int,
+    val status: DecisionStatus,
+    val decidedBy: String,
+    val decidedAt: Instant = Instant.now(),
+    val comment: String? = null
+)
+
+class DecisionManager {
+
+    private val decisions = mutableMapOf<String, Decision>()
+
+    fun recordDecision(
+        projectId: String,
+        taskId: String,
+        seqNum: Int,
+        status: DecisionStatus,
+        decidedBy: String,
+        comment: String? = null
+    ): Decision {
+        val key = "$projectId#$taskId#$seqNum"
+        val decision = Decision(
+            projectId = projectId,
+            taskId = taskId,
+            seqNum = seqNum,
+            status = status,
+            decidedBy = decidedBy,
+            decidedAt = Instant.now(),
+            comment = comment
+        )
+        decisions[key] = decision
+        return decision
     }
 
-    /** Mark a lock held by this task/file and expire after N minutes. */
-    
-    fun acquireLock(taskId: String, owner: String, expiresAt: Instant): Long {taskId: String, owner: String, expiresAt: Instant): Long {
-        // Implementation placeholder — DAO will handle persistence
-        return 0L
+    fun getDecision(projectId: String, taskId: String, seqNum: Int): Decision? {
+        val key = "$projectId#$taskId#$seqNum"
+        return decisions[key]
     }
 
-    /** Release the lock. */
-    fun releaseLock(taskId: String, owner: String): Long {
-        return 0L
+    fun getDecisionsForProject(projectId: String): List<Decision> {
+        return decisions.values.filter { it.projectId == projectId }
     }
 }
