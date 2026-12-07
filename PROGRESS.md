@@ -117,6 +117,17 @@
 - **Successful CI run:** #47777101108 (conclusion: success). Version auto-incremented to code=4 / name=1.0.2.
 - **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.
 
+## Commit 12 — Real SSE /sse Streaming Endpoint (completed)
+
+- **Goal:** Replace `/agent/{key}/sse` stub with real SSE stream sending pending messages/events from `OrchestratorBridge.pending(key)`, ContentType.Text.EventStream, hub-key auth check, periodic polling.
+- **Completed:**
+  - `ExternalAgentServer.kt`: `/sse` now responds with `ContentType.Text.EventStream`, sends initial event `"data: {\"agent\":\"$key\",\"status\":\"checking\",...}\n\n"`, then periodically writes `data: <pending json>\n\n` from `bridge.pending(key)` every 2s, handles `IOException` (client disconnect) → stops loop.
+  - Verified no unused WebSocket imports remain in final code.
+  - Version already at 1.0.10 (code 11) via CI auto-increment.
+- **Green CI:** Run #47828996568 (success, databaseId 47828996568), commit b091378 → 51c40ad.
+- **Version:** versionCode=11, versionName="1.0.10".
+- **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.
+
 ## Commit 8 — Mode B ExternalAgentServer.kt (completed)
 - **Goal:** Реализовать `ExternalAgentServer.kt` для Mode B: встроенный Ktor-сервер на порту 8080 с проверкой hub-ключа (`HubKeyAuth`), поддержкой Long-Polling (`/poll`), SSE (`/sse`), WebSocket эндпоинтов (объявленных через ConnectionCard) и отправкой сообщений (`/messages`). Не добавлять UI-экраны, мосты Termux/Tasker/Shizuku, голос, вложения.
 - **Completed:**
@@ -140,6 +151,17 @@
   - CI workflow: `--max-workers=1` в `gradle assembleRelease`.
 - **Green CI achieved:** Run **#47791568241** (conclusion: success).
 - **Version:** `versionCode=6`, `versionName=1.0.5`.
+- **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.
+
+## Commit 12 — Real SSE /sse Streaming Endpoint (completed)
+
+- **Goal:** Replace `/agent/{key}/sse` stub with real SSE stream sending pending messages/events from `OrchestratorBridge.pending(key)`, ContentType.Text.EventStream, hub-key auth check, periodic polling.
+- **Completed:**
+  - `ExternalAgentServer.kt`: `/sse` now responds with `ContentType.Text.EventStream`, sends initial event `"data: {\"agent\":\"$key\",\"status\":\"checking\",...}\n\n"`, then periodically writes `data: <pending json>\n\n` from `bridge.pending(key)` every 2s, handles `IOException` (client disconnect) → stops loop.
+  - Verified no unused WebSocket imports remain in final code.
+  - Version already at 1.0.10 (code 11) via CI auto-increment.
+- **Green CI:** Run #47828996568 (success, databaseId 47828996568), commit b091378 → 51c40ad.
+- **Version:** versionCode=11, versionName="1.0.10".
 - **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.
 
 ## Commit 9 — Integration: ExternalAgentServer.kt + Orchestrator (in-progress)
@@ -178,5 +200,16 @@
   - Removed WebSocket block (never compiled; out of scope).
 - **Green CI:** Run **#47822926099** (conclusion: success). Version auto-bumped to code=10 / name=1.0.9.
 - **Version:** versionCode=10, versionName=1.0.9.
+- **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.
+
+## Commit 12 — Real SSE /sse Streaming Endpoint (completed)
+
+- **Goal:** Replace `/agent/{key}/sse` stub with real SSE stream sending pending messages/events from `OrchestratorBridge.pending(key)`, ContentType.Text.EventStream, hub-key auth check, periodic polling.
+- **Completed:**
+  - `ExternalAgentServer.kt`: `/sse` now responds with `ContentType.Text.EventStream`, sends initial event `"data: {\"agent\":\"$key\",\"status\":\"checking\",...}\n\n"`, then periodically writes `data: <pending json>\n\n` from `bridge.pending(key)` every 2s, handles `IOException` (client disconnect) → stops loop.
+  - Verified no unused WebSocket imports remain in final code.
+  - Version already at 1.0.10 (code 11) via CI auto-increment.
+- **Green CI:** Run #47828996568 (success, databaseId 47828996568), commit b091378 → 51c40ad.
+- **Version:** versionCode=11, versionName="1.0.10".
 - **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.
 

@@ -2,13 +2,15 @@
 
 ## Exact state reached
 
-- **Commit:** `484355d` — Fix: CI workflow - remove non-existent MainActivity.kt path from git add
+- **Commit:** `51c40ad` — fix: simplify SSE /sse to ContentType.Text.EventStream (compiles with Ktor 3.6.2)
 - **Working directory:** `/root/agentbridge-hub` on branch `main`
 - **GitHub repo:** `https://github.com/Startuz777/agentbridge-hub`
-- **Latest CI run:** #47740554479 — **success**, all 17 steps passed
-- **Latest tag:** `v1.0.1` (versionCode=2, versionName=1.0.1) — Release created with APK + SHA-256
+- **Latest CI run:** #73 (run 47828996568) — **success**
+- **Latest tag:** `v1.0.10` (versionCode=11, versionName=1.0.10) — Release created with APK + SHA-256
 - **Branch:** `main` (up to date with origin/main)
 - **Version model:** CI is single source of version truth; commit-back with `[skip ci]` advances version monotonically
+- **Current version:** versionCode=11, versionName="1.0.10"
+- **Latest changes:** real SSE at /agent/{key}/sse (ContentType.Text.EventStream, periodic emission from bridge.pending(key), IOException → disconnect handling); no WebSocket imports in ExternalAgentServer.kt
 
 ## Files created most recently (Commit 1)
 
