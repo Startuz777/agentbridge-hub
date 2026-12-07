@@ -424,3 +424,35 @@
 ### Status
 
 ✅ **Commit 16 self-verification passed.** Подписанный APK собран в CI, подпись проверена в CI и локально.
+## Commit 17–18 — восстановление запуска приложения (проверено на артефакте CI)
+
+### Проверено фактически (Run #84, databaseId 47926688419, headSha d8c8809)
+
+| Проверка | Результат | Как проверено |
+|---|---|---|
+| Сборка релиза | ✅ | `conclusion=success`; шаг `Build Release APK` зелёный |
+| APK подписан проектным ключом | ✅ | `APK Sig Block 42` присутствует; `Locate APK` → `APK signed: true` |
+| Подписант = keystore | ✅ | Разбор APK Signing Block v2 (`0x7109871a`): сертификат подписанта DER sha256 `409c09f52547ac277ef34ad181bfc44e8de6ebdaf502d8d8ad02c9868908d877` = `openssl x509 -outform DER` от `/var/minis/shared/agentbridge/keystore/cert.pem` (CN=AgentBridge Hub Release, serial `5C60C21EEE2F39B03AA9E5A665FA83EC6FEFBA8E`) |
+| `MainActivity` есть в dex | ✅ | `classes3.dex`: `class_def` `Lcom/ridmark/agentbridgehub/ui/composers/MainActivity;`, superclass `Landroidx/activity/ComponentActivity;` (разбор dex header → string_ids/type_ids/class_defs) |
+| `HubForegroundService` есть в dex | ✅ | `classes3.dex`: `class_def` `Lcom/ridmark/agentbridgehub/bridges/HubForegroundService;`, superclass `Landroid/app/Service;` |
+| Манифест соответствует коду | ✅ | В бинарном `AndroidManifest.xml` из APK оба имени найдены в кодировке UTF-16LE (`ui.composers.MainActivity`, `bridges.HubForegroundService`) |
+| SHA-256 APK | ✅ | `39e80a8e04cbaa61db9130bfd372b735a7d1206f2e2bc94a06b25fcd96764c14`, совпадает с `app-release.apk.sha256` релиза `v1.0.20`; размер 25 224 034 байт |
+| Мёртвый `/ws` | ✅ | `rg 'sampleWsCurl|ws://' app/src` — совпадений нет; описание режима `Long-Polling / SSE via port 8080` |
+| Run #83 (Commit 17) | ✅ | `databaseId` 47926074268, headSha `8f93897`, conclusion success |
+
+### Ограничения / что НЕ проверено
+
+- **Запуск на реальном устройстве не выполнялся.** Проверен только факт наличия классов и superclass-ов в dex; поведение Compose-экрана и старт foreground-сервиса на Android 13+/14+ вживую не проверялись.
+- **Локальная сборка невозможна** (PaX в песочнице), поэтому компиляция подтверждена только успешным прогоном GitHub Actions.
+- **`/agent/{key}/card`** теперь собирает JSON вручную (без kotlinx-сериализатора) — на устройстве/в рантайме не проверялось, только компиляцией.
+
+### Issues/Blockers Found & Fixes
+
+- **Issue:** в v1.0.18 в `classes*.dex` отсутствовали `ui.composers.MainActivity` и `bridges.HubForegroundService` при объявлении в манифесте → ClassNotFoundException на старте.
+  - **Fix:** пакеты `ui/` и `bridges/` восстановлены (Commit 18), сборка Run #84 подтверждает наличие обоих `class_def`.
+- **Issue:** `ui/theme/Color.kt` в удалённой ревизии лежал в пакете `ui.thetheme` — не совпадал с каталогом и не компилировался вместе с `Theme.kt`.
+  - **Fix:** пакет `ui.theme`.
+
+### Status
+
+✅ **Commit 17 и Commit 18 проверены по артефакту CI.** Приложение содержит объявленные в манифесте классы; APK подписан проектным ключом.

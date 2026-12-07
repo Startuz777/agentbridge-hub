@@ -272,7 +272,7 @@
   - `external/ExternalAgentServer.kt`: удалена передача `sampleWsCurl` в `ConnectionCard` при выдаче `/agent/{key}/card`.
   - Эндпоинты `/agent/{key}/poll`, `/agent/{key}/sse`, `/agent/{key}/messages`, `/health` не изменялись.
 - **Pushed to GitHub:** да
-- **CI verification:** ожидается (локальная сборка невозможна — PaX в песочнице).
+- **CI verification:** Run #83 (`databaseId` 47926074268, headSha `8f93897`) — success; версия после auto-bump: 1.0.19 (build 20).
 ## Commit 18 — Восстановление `ui/` и `bridges/` (в работе)
 
 - **Goal:** вернуть в дерево launcher-активность `.ui.composers.MainActivity` и сервис `.bridges.HubForegroundService`, объявленные в `AndroidManifest.xml`, чтобы приложение запускалось (в v1.0.18 оба класса отсутствовали в `classes*.dex` → ClassNotFoundException на старте).
@@ -287,4 +287,4 @@
   - `AgentBridgeHubApplication.kt`: сервер больше не стартует из `Application` (`CoroutineScope(IO).launch { server.start() }` с `wait=true` удалён); добавлен `database()`.
   - `data/AppDatabase.kt`: Flow-запросы `getAllAgentsFlow()`, `getRecentTasksFlow()`, `getRecentMessagesFlow()` для дашборда.
 - **Pushed to GitHub:** да
-- **CI verification:** ожидается.
+- **CI verification:** Run #84 (`databaseId` 47926688419, headSha `d8c8809`) — success; релиз `v1.0.20`, APK 25 224 034 байт, SHA-256 `39e80a8e04cbaa61db9130bfd372b735a7d1206f2e2bc94a06b25fcd96764c14`. Проверено по артефакту: `classes3.dex` содержит `class_def` для `Lcom/ridmark/agentbridgehub/ui/composers/MainActivity;` (superclass `Landroidx/activity/ComponentActivity;`) и `Lcom/ridmark/agentbridgehub/bridges/HubForegroundService;` (superclass `Landroid/app/Service;`); в бинарном `AndroidManifest.xml` оба имени присутствуют (UTF-16LE). Подпись: APK Signing Block v2 (`0x7109871a`), сертификат подписанта sha256 `409c09f5…d877` = DER-сертификат `agentbridge-release.jks` (CN=AgentBridge Hub Release, serial 5C60C21E…BA8E).
