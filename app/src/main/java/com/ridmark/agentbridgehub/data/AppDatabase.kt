@@ -31,6 +31,7 @@ import java.time.Instant
         MemoryDoc::class,
         AttachedFile::class,
         PromptTemplate::class,
+        TaskLock::class,
         BridgeConfig::class,
         AppSettings::class
     ],
