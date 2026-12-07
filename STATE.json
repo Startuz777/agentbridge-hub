@@ -52,6 +52,6 @@
     "Green CI achieved: Run #47821819462"
   ],
   "pending_modules": [],
-  "active_locks_or_notes": "Mode B integration complete — ExternalAgentServer endpoints (/health, /agent/{key}/card, /poll, /sse, /messages) wired to TurnManager/DecisionManager/TaskLockManager and Room DAOs. Real SSE at /agent/{key}/sse via respondTextWriter(ContentType.Text.EventStream, writer: suspend Writer.() -> Unit) with periodic bridge.pending(key) events as data: <json>\\n\\n; IOException -> disconnect handling; CancellationException rethrow; no WebSocket imports in ExternalAgentServer.kt. Version 1.0.13 (build 14). Green CI on run #75 (success), commit d051c5f → 48521de.",
-  "next_action": "CI green (#75 success) — version auto-bumped by CI to 1.0.13 (build 14); deliver APK to chat; phase complete"
+  "active_locks_or_notes": "Mode B integration complete — ExternalAgentServer endpoints (/health, /agent/{key}/card, /poll, /sse, /messages) wired to TurnManager/DecisionManager/TaskLockManager and Room DAOs. Real SSE at /agent/{key}/sse via respondTextWriter(ContentType.Text.EventStream, writer: suspend Writer.() -> Unit) with periodic bridge.pending(key) events as data: <json>\\n\\n; IOException -> disconnect handling; CancellationException rethrow; no WebSocket imports in ExternalAgentServer.kt. Version 1.0.14 (build 15). Green CI on run #75 (success, feat SSE), run #76 (success, docs sync), CI auto-bumps d051c5f (1.0.13 build 14) → 34d8475 (1.0.14 build 15).",
+  "next_action": "CI green (#75, #76 success) — version auto-bumped to 1.0.14 (build 15); state files synced; deliver APK to chat; phase complete"
 }

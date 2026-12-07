@@ -9,7 +9,7 @@
 - **Latest tag:** `v1.0.13` (versionCode=14, versionName=1.0.13) — Release created with APK + SHA-256
 - **Branch:** `main` (up to date with origin/main)
 - **Version model:** CI is single source of version truth; commit-back with `[skip ci]` advances version monotonically
-- **Current version:** versionCode=14, versionName="1.0.13"
+- **Current version:** versionCode=15, versionName="1.0.14"
 - **Latest changes:** real streaming SSE at /agent/{key}/sse via `respondTextWriter(ContentType.Text.EventStream, writer: suspend Writer.() -> Unit)`; periodic emission of `bridge.pending(key)` events as `data: <json>\n\n`; IOException → disconnect handling; CancellationException rethrow; no WebSocket imports in ExternalAgentServer.kt
 
 ## Files created most recently (Commit 1)

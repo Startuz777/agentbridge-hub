@@ -222,7 +222,7 @@
   - Client disconnect handled via `IOException` → `break`; coroutine cancellation via `CancellationException` rethrow; generic errors → 1s retry.
   - Kept `key` presence check and `HubKeyAuth.isValidHubKey(hubKey)` validation.
   - No `/ws` endpoint, no new UI screens.
-- **Commits:** `48521de` (feat: implement real streaming SSE) + CI auto-bump `d051c5f` (1.0.13, build 14).
-- **Green CI:** Run #75 — success (headSha `48521de`), no failure iterations.
-- **Version:** versionCode=14, versionName="1.0.13" (auto-bumped by CI after successful build).
+- **Commits:** `48521de` (feat: implement real streaming SSE) + CI auto-bump `d051c5f` (1.0.13, build 14) + CI auto-bump `34d8475` (1.0.14, build 15).
+- **Green CI:** Run #75 — success (headSha `48521de`); Run #76 — success (headSha `1e61324`).
+- **Version:** versionCode=15, versionName="1.0.14" (auto-bumped by CI after successful builds).
 - **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.
