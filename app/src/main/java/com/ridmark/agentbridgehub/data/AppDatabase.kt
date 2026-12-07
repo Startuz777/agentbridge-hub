@@ -132,10 +132,10 @@ interface ProviderConfigDao {
     suspend fun getByProviderId(providerId: String): ProviderConfig?
 
     @Query("SELECT * FROM provider_configs WHERE enabled = 1")
-    getEnabledProviders(): Flow<List<ProviderConfig>>
+    fun getEnabledProviders(): Flow<List<ProviderConfig>>
 
     @Query("SELECT * FROM provider_configs")
-    getAll(): Flow<List<ProviderConfig>>
+    fun getAll(): Flow<List<ProviderConfig>>
 
     @Query("DELETE FROM provider_configs WHERE providerId = :providerId")
     suspend fun delete(providerId: String): Int

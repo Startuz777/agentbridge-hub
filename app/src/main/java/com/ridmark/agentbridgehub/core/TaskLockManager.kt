@@ -68,7 +68,9 @@ object TaskLockManager {
         return 0L
     }
 
-    suspend fun getLocksForOwner(owner: String): Flow<List<TaskLock>> = flow { ... } // placeholder
-    suspend fun getActiveLocksForOwner(owner: String): Flow<List<TaskLock>> = flow { ... } // placeholder
+    
+    fun getLocksForOwner(owner: String): Flow<List<TaskLock>> = flow { ... } // placeholder
+    
+    fun getActiveLocksForOwner(owner: String): Flow<List<TaskLock>> = flow { ... } // placeholder
     suspend fun cleanupExpiredLocks(now: Instant): Int = 0L // placeholder
 }

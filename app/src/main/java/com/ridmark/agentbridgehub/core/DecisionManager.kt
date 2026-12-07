@@ -55,13 +55,14 @@ object DecisionManager {
     }
 
     /** Mark a lock held by this task/file and expire after N minutes. */
-    suspend fun acquireLock(taskId: String, owner: String, expiresAt: Instant): Long {
+    
+    fun acquireLock(taskId: String, owner: String, expiresAt: Instant): Long {taskId: String, owner: String, expiresAt: Instant): Long {
         // Implementation placeholder — DAO will handle persistence
         return 0L
     }
 
     /** Release the lock. */
-    suspend fun releaseLock(taskId: String, owner: String): Long {
+    fun releaseLock(taskId: String, owner: String): Long {
         return 0L
     }
 }
