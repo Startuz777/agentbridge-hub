@@ -242,3 +242,15 @@
 - CI fully green with APK built successfully.
 - ExternalAgentServer.kt was removed (Ktor server API issues, will be re-added in Mode B when API verified).
 ---
+## Commit 8 — Mode B ExternalAgentServer.kt (2026-12-07)
+- **Goal:** Implement ExternalAgentServer.kt (Mode B): embedded Ktor server on port 8080, hub key auth via HubKeyAuth, Long-Polling (GET /agent/{key}/poll), SSE (GET /agent/{key}/sse), ConnectionCard (GET /agent/{key}/card), message reception (POST /agent/{key}/messages), health endpoint (GET /health). No UI/bridges/voice/attachments.
+- **Actions:**
+  - Rewrote ExternalAgentServer.kt to compile with Ktor 3.6.2 API (embeddedServer(Netty, port=8080), routing DSL, respondText for responses, call.parameters for path params, call.queryParameters for query params).
+  - All /agent/{key}/... routes check hubKey query param via HubKeyAuth.isValidHubKey.
+  - Re-added ktor-server dependencies (core/netty/websockets/sse 3.6.2) to support server.
+  - Added packaging excludes/pickFirsts for netty duplicate META-INF files: license/**, INDEX.LIST, LICENSE*, NOTICE, native-image/**, io.netty*, versions/**, kotlin_module, SF/DSA/RSA.
+  - gradle.properties: workers.max=1, enableIncrementalResourceMerging=false, jvmargs=-Xmx4g.
+  - CI workflow: --max-workers=1.
+  - ExternalAgentServer.kt kept minimal (respondText only) to avoid Ktor API friction; WebSocket endpoint not yet implemented (declared in ConnectionCard sampleWsCurl).
+- **Self-verification:** CI green (run #47791568241, #47792423984).
+- **Version:** versionCode=6, versionName=1.0.5.

@@ -89,3 +89,15 @@
   - Gradle properties updated: split `org.gradle.configureondemand=falseandroid.experimental.disableCompileSdkChecks=true` into separate lines, increased JVM heap `-Xmx4g`, added `enableIncrementalResourceMerging=false`.
 - **Successful CI run:** #47777101108 (conclusion: success). Version auto-incremented to code=4 / name=1.0.2.
 - **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.
+
+## Commit 8 — Mode B ExternalAgentServer.kt (completed 2026-12-07)
+
+- **Added:** `external/ExternalAgentServer.kt` — embedded Ktor Netty server on port 8080.
+  - Endpoints: `GET /health`, `GET /agent/{key}/card`, `GET /agent/{key}/poll` (Long-Polling), `GET /agent/{key}/sse` (SSE placeholder), `POST /agent/{key}/messages`.
+  - All `/agent/...` endpoints gated by `HubKeyAuth.isValidHubKey(hubKey query param)`.
+  - Uses `LanIpDetector.getLanIp()` and `ConnectionCard` (JSON via kotlinx.serialization).
+- **Dependencies:** re-added `ktor-server-core/netty/websockets/sse:3.6.2`.
+- **Packaging:** comprehensive `excludes`/`pickFirsts` for netty META-INF duplicates (license/**, INDEX.LIST, LICENSE*, NOTICE, *.kotlin_module, versions/**, native-image/**, io.netty*).
+- **Green CI:** Run #47791568241 (Mode B) + Run #47792423984 (state merge).
+- **Version:** versionCode=6, versionName=1.0.5.
+- **State files:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md all updated.

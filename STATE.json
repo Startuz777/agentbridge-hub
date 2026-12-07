@@ -1,6 +1,6 @@
 {
-  "phase": "Commit 7",
-  "last_commit_goal": "Fix Mode A compilation errors; resolve CI DuplicateRelativeFileException for META-INF license files; achieve green CI build",
+  "phase": "Commit 8",
+  "last_commit_goal": "Mode B: ExternalAgentServer.kt (Ktor 3.6.2 embedded server, port 8080, hub key auth, Long-Polling/SSE endpoints), green CI",
   "completed_modules": [
     "settings.gradle.kts",
     "root build.gradle.kts",
@@ -49,9 +49,13 @@
     "Removed unused ktor-server dependencies (netty duplicate license files)",
     "app/build.gradle.kts (packaging excludes, pickFirsts, gradle properties)",
     "CI workflow (--max-workers=1)",
-    "gradle.properties (workers.max=1, jvmargs=-Xmx4g, enableIncrementalResourceMerging=false)"
+    "gradle.properties (workers.max=1, jvmargs=-Xmx4g, enableIncrementalResourceMerging=false)",
+    "ExternalAgentServer.kt (Mode B: embedded server, /health, /agent/{key}/card, /poll, /sse, /messages; hub key auth)",
+    "packaging excludes for netty META-INF duplicates (license, INDEX.LIST, native-image, io.netty*)"
   ],
-  "pending_modules": [],
-  "active_locks_or_notes": "Mode A compilation fixed. CI green (run #47777101108). Version: code=4, name=1.0.2. ExternalAgentServer.kt removed (will be re-added in Mode B when Ktor server API verified).",
-  "next_action": "Proceed to Mode B: re-implement ExternalAgentServer.kt with correct Ktor 3.6.2 API for Long-Polling / SSE / WebSocket on port 8080, hub key auth, Connection Cards, watcher scripts."
+  "pending_modules": [
+    "WebSocket endpoint (requires ktor-server-websockets plugin DSL)"
+  ],
+  "active_locks_or_notes": "Mode B ExternalAgentServer.kt implemented and green CI achieved (run #47791568241 + #47792423984). Version: code=6, name=1.0.5. WebSocket endpoint not yet implemented.",
+  "next_action": "Verify green CI, report Mode B completion; consider WebSocket plugin integration in a future block."
 }
