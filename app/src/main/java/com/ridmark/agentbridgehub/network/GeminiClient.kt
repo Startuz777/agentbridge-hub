@@ -2,7 +2,7 @@ package com.ridmark.agentbridgehub.network
 
 import io.ktor.client.*
 import io.ktor.client.request.*
-import io.ktor.client.response.*
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.*
 import kotlinx.serialization.json.Json
 
@@ -22,7 +22,7 @@ class GeminiClient(
             val body = httpClient.get(config.baseUrl + "/models") {
                 header("x-goog-api-key", config.apiKey)
                 contentType(ContentType.Application.Json)
-            }.bodyAsString()
+            }.bodyAsText()
             val resp = Json.decodeFromString<ModelListResponse>(body)
             resp.data ?: emptyList()
         } catch (e: Exception) {
@@ -36,7 +36,7 @@ class GeminiClient(
             header("x-goog-api-key", config.apiKey)
             contentType(ContentType.Application.Json)
             setBody(request)
-        }.bodyAsString()
+        }.bodyAsText()
         return Json.decodeFromString<ChatResponse>(body) ?: ChatResponse(null, null, null, null)
     }
 }

@@ -2,7 +2,7 @@ package com.ridmark.agentbridgehub.network
 
 import io.ktor.client.*
 import io.ktor.client.request.*
-import io.ktor.client.response.bodyAsString
+import io.ktor.client.statement.bodyAsText
 import io.ktor.http.*
 import kotlinx.serialization.json.Json
 
@@ -23,7 +23,7 @@ class OpenAiCompatibleClient(
         val body = httpClient.get(config.baseUrl + "/models") {
             header("Authorization", "Bearer ${config.apiKey}")
             contentType(ContentType.Application.Json)
-        }.bodyAsString()
+        }.bodyAsText()
         val response = Json.decodeFromString<ModelsResponse>(body)
         return response.data ?: emptyList()
     }
@@ -34,7 +34,7 @@ class OpenAiCompatibleClient(
             header("Authorization", "Bearer ${config.apiKey}")
             contentType(ContentType.Application.Json)
             setBody(request)
-        }.bodyAsString()
+        }.bodyAsText()
         return Json.decodeFromString<ChatResponse>(body) ?: ChatResponse(null, null, null, null)
     }
 }
