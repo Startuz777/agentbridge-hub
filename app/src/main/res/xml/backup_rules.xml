@@ -3,7 +3,4 @@
     <!-- Include database and preferences -->
     <include domain="database" path="agentbridge_hub.db"/>
     <include domain="sharedpref" path="agentbridge_hub_preferences.xml"/>
-    <!-- Exclude cache and tmp -->
-    <exclude domain="cache"/>
-    <exclude domain="file" path="tmp/"/>
 </full-backup-content>
