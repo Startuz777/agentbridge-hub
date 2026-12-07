@@ -42,6 +42,8 @@ import java.time.Instant
 abstract class AppDatabase : RoomDatabase() {
 
     abstract fun keyDao(): KeyDao
+    abstract fun providerConfigDao(): ProviderConfigDao
+    abstract fun taskLockDao(): TaskLockDao
 
     companion object {
         @Volatile
@@ -145,3 +147,24 @@ data class KeyEntity(
     val created_at: Instant = Instant.now(),
     val updated_at: Instant = Instant.now()
 )
+
+/**
+ * DAO for ProviderConfig entities.
+ */
+@Dao
+interface ProviderConfigDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(config: ProviderConfig): Long
+
+    @Query("SELECT * FROM provider_configs WHERE providerId = :providerId")
+    suspend fun getByProviderId(providerId: String): ProviderConfig?
+
+    @Query("SELECT * FROM provider_configs WHERE enabled = 1")
+    suspend fun getEnabledProviders(): Flow<List<ProviderConfig>>
+
+    @Query("SELECT * FROM provider_configs")
+    suspend fun getAll(): Flow<List<ProviderConfig>>
+
+    @Query("DELETE FROM provider_configs WHERE providerId = :providerId")
+    suspend fun delete(providerId: String): Int
+}
