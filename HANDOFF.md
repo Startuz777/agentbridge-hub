@@ -63,3 +63,13 @@
 - GitHub PAT (`GITHUB_TOKEN`) is valid with `repo` scope — verified (user `Startuz777`).
 - Maven Central + Google Maven reachable from this environment — verified (HTTP 200).
 - Local `./gradlew` cannot run due to PaX on Alpine PRoot Android — CI must build APKs.
+---
+
+## Commit 5 summary
+- Ktor HttpClientFactory (OkHttp engine, JSON content negotiation, logging, timeouts)
+- ProviderClient interface + ProviderConfig
+- LlmModels: ChatMessage, ChatRequest, ChatChoice, ChatResponse, Usage, ModelInfo, ModelListResponse
+- OpenAiCompatibleClient (Bearer), AnthropicClient (x-api-key), GeminiClient (x-goog-api-key)
+- ProviderType enum: OPENROUTER, GEMINI, GROQ, NVIDIA_NIM, OPENAI, ANTHROPIC, DEEPSEEK, MISTRAL, CUSTOM
+- AppDatabase: ProviderConfigDao added
+- CI fixes: force okhttp 4.12.0, disableCompileSdkChecks, Compose BOM 2025.10.01

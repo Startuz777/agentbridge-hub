@@ -1,5 +1,5 @@
 {
-  "phase": "Commit4",
+  "phase": "Commit5",
   "last_commit_goal": "Implement data models/room schema (Project, Task, Message, AgentKey, ProviderConfig, MemoryDoc, AttachedFile, PromptTemplate, TaskLock, BridgeConfig, AppSettings), secure secret storage (EncryptedSharedPreferences/Keystore), SecretRedactor, ContextSlicing; fix CI Gradle version + setup-android inputs.",
   "completed_modules": [
     "settings.gradle.kts",
@@ -24,11 +24,18 @@
     "TurnManager",
     "DecisionManager",
     "TaskLockDao",
-    "TaskLockEntity"
+    "TaskLockEntity",
+    "HttpClientFactory",
+    "ProviderClient",
+    "LlmModels",
+    "OpenAiCompatibleClient",
+    "AnthropicClient",
+    "GeminiClient",
+    "ProviderType"
   ],
   "pending_modules": [
     "Commit 4: UI screens (Dashboard etc.), Ktor server/client, LLM clients, bridges (Termux/Tasker/Shizuku), voice (STT/TTS), file attachments"
   ],
   "active_locks_or_notes": "CI handles versioning (auto-increment + commit-back with [skip ci]). No manual local bump needed.",
-  "next_action": "Proceed to Commit 5: UI, Ktor, LLM, bridges, voice, attachments"
+  "next_action": "Verify CI green, proceed to Commit 6"
 }

@@ -75,3 +75,21 @@
 - **Pushed to GitHub:** pending
 - **Self-verification:** YAML/Kotlin/XML/JSON checks in progress; task-lock compiles; decision statuses documented
 ---
+
+## Commit 5 — Ktor HTTP client + LLM clients (Mode A) (audit pending)
+- **Goal:** Ktor HTTP-клиент/серверная база + прямые облачные LLM-клиенты (Mode A: OpenRouter, Gemini, Groq, NVIDIA NIM, OpenAI, Anthropic, DeepSeek, Mistral, custom OpenAI-compatible) с загрузкой списка моделей и учётом ContextSlicing / SecretRedactor.
+- **Implemented:**
+  - network/HttpClientFactory.kt (Ktor OkHttp, JSON, logging, 30s timeouts)
+  - network/ProviderClient.kt (interface + ProviderConfig)
+  - network/LlmModels.kt (ChatRequest/ChatResponse/Usage/ModelInfo/ModelListResponse)
+  - network/OpenAiCompatibleClient.kt (Bearer auth, /models + /chat/completions)
+  - network/AnthropicClient.kt (x-api-key, /v1/messages)
+  - network/GeminiClient.kt (x-goog-api-key, /models + :generateContent)
+  - network/ProviderType.kt (9 provider types)
+  - AppDatabase: added ProviderConfigDao + abstract providerConfigDao()
+- **CI fixes applied:**
+  - force okhttp-android 4.12.0 (5.5.1 requires compileSdk 37)
+  - added android.experimental.disableCompileSdkChecks=true
+  - Compose BOM downgraded to 2025.10.01 (compatible with AGP 8.13.1/compileSdk 36)
+- **PENDING:** self-verification and green CI run confirmation.
+---

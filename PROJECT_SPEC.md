@@ -210,4 +210,20 @@ Message fields: `id`, `project_id`, `task_id`, `seq_num`, `sender_type` (`USER`/
 - **TaskLockManager**: acquire/release locks for tasks/files with owner and time checks. TaskLock entity in Room DB (task_locks table) with `acquiredAt`, `expiresAt`, `isActive`. Locks are checked before granting access to shared resources. DAO in `AppDatabase.TaskLockDao` handles persistence.
 - DECISIONS.md maintained in `app/src/main/data/DECISIONS.md` — markdown table with all project/task decisions.
 
+## 16. Ktor HTTP client & LLM clients (Mode A)
+
+- **HttpClientFactory**: builds a Ktor `HttpClient` with OkHttp engine, JSON content negotiation (kotlinx), logging (INFO/ANDROID), 30s connect/read/write timeouts, redirects.
+- **ProviderType**: enum of 9 providers (OPENROUTER, GEMINI, GROQ, NVIDIA_NIM, OPENAI, ANTHROPIC, DEEPSEEK, MISTRAL, CUSTOM), each with base URL, default model, and auth header scheme (Bearer, x-api-key, x-goog-api-key).
+- **ProviderClient** interface: `suspend fun listModels(): List<ModelInfo>` and `suspend fun chat(request: ChatRequest): ChatResponse`.
+- **OpenAiCompatibleClient**: for OpenAI-compatible endpoints (OpenRouter, Groq, NVIDIA NIM, OpenAI, DeepSeek, Mistral, custom). Uses `GET {baseUrl}/models` (Authorization: Bearer) and `POST {baseUrl}/chat/completions` with OpenAI schema.
+- **AnthropicClient**: Anthropic Messages API — `POST {baseUrl}/v1/messages` with `x-api-key` and `anthropic-version: 2023-06-01` headers. No public model-list endpoint (returns empty list).
+- **GeminiClient**: Google Gemini — `GET {baseUrl}/models` (x-goog-api-key) and `POST {baseUrl}/models/{model}:generateContent` with x-goog-api-key.
+- **LlmModels**: wire models `ChatMessage`, `ChatRequest`, `ChatChoice`, `ChatResponse`, `Usage`, `ModelInfo`, `ModelListResponse`.
+- **Secrets integration**: API keys are read from `SecretsManager` (EncryptedSharedPreferences) at client construction; never hardcoded or stored in repo.
+- **SecretRedactor & ContextSlicing**: redact secrets in logs (`SecretRedactor.redactIn`), isolate data access per project/task via `ContextSlicing.slice(projectId, taskId)`.
+- **ProviderConfig**: data class `ProviderConfig(providerId, baseUrl, apiKey, authType)` — built from encrypted secret store.
+- No UI screens, bridges, voice, or attachments in this commit.
+
+---
+
 ---
