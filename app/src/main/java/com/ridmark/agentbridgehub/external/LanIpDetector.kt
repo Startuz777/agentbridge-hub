@@ -49,7 +49,8 @@ object LanIpDetector {
                 while (addrs.hasMoreElements()) {
                     val addr = addrs.nextElement()
                     if (addr is Inet4Address && !addr.isLoopbackAddress && !addr.isLinkLocalAddress) {
-                        result.add(addr.hostAddress)
+                        val ip = addr.hostAddress
+                        if (ip != null) result.add(ip)
                     }
                 }
             }
