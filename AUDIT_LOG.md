@@ -282,7 +282,7 @@
   - KSP `no such column: updated_at/created_at` → corrected DAO queries and added missing fields.
   - Unresolved reference 'seq' → 'seqNum'.
   - Unresolved references 'websockets', 'webSocket', 'incoming', 'Frame.Text', 'readText' → proper Ktor WebSockets plugin usage.
-- **Successful CI run:** #47821819462 (conclusion: success). Version auto-incremented to code=9 / name=1.0.8.
+- **Successful CI run:** #47822926099 (conclusion: success). Version auto-incremented to code=10 / name=1.0.9.
 - **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.
 
 ## Commit 9 — ExternalAgentServer.kt Integration (in-progress)

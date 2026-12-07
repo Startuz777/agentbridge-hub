@@ -176,7 +176,7 @@
   - **HubKeyAuth.kt**: added `maskedKey(key)` helper (used for ConnectionCard token).
   - **OrchestratorBridge.kt**: fixed `dec.seq` → `dec.seqNum` (Decision field is `seqNum`).
   - Removed WebSocket block (never compiled; out of scope).
-- **Green CI:** Run **#47821819462** (conclusion: success). Version auto-bumped to code=9 / name=1.0.8.
-- **Version:** versionCode=9, versionName=1.0.8.
+- **Green CI:** Run **#47822926099** (conclusion: success). Version auto-bumped to code=10 / name=1.0.9.
+- **Version:** versionCode=10, versionName=1.0.9.
 - **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.
 

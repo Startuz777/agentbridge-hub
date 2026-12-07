@@ -49,6 +49,6 @@
     "Green CI achieved: Run #47821819462"
   ],
   "pending_modules": [],
-  "active_locks_or_notes": "Mode B integration complete — ExternalAgentServer endpoints (/health, /agent/{key}/card, /poll, /sse, /messages) wired to TurnManager/DecisionManager/TaskLockManager and Room DAOs. Green CI on run #47821819462. Version 1.0.8 (build 9).",
+  "active_locks_or_notes": "Mode B integration complete — ExternalAgentServer endpoints (/health, /agent/{key}/card, /poll, /sse, /messages) wired to TurnManager/DecisionManager/TaskLockManager and Room DAOs. Green CI on run #47822926099. Version 1.0.9 (build 10).",
   "next_action": "CI green — commit version bump back to repo; deliver APK to chat; phase complete"
 }
