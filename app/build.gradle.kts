@@ -72,6 +72,12 @@ dependencies {
     implementation("io.ktor:ktor-client-content-negotiation:3.6.2")
     implementation("io.ktor:ktor-serialization-kotlinx-json:3.6.2")
 
+    // Ktor server (Mode B: embedded server for external agents)
+    implementation("io.ktor:ktor-server-core:3.6.2")
+    implementation("io.ktor:ktor-server-netty:3.6.2")
+    implementation("io.ktor:ktor-server-websockets:3.6.2")
+    implementation("io.ktor:ktor-server-sse:3.6.2")
+
     // Timber logging
     implementation("com.jakewharton.timber:timber:5.0.1")
 
