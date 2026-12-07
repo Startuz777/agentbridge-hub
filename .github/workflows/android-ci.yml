@@ -14,6 +14,12 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
+    env:
+      # Secrets are mapped to env vars at job level: the `secrets` context is not
+      # available inside step-level `if` conditions.
+      RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+      KEYSTORE_PATH: ${{ runner.temp }}/agentbridge-release.jks
+
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
@@ -69,10 +75,7 @@ jobs:
           grep 'v' app/src/main/java/com/ridmark/agentbridgehub/ui/composers/MainActivity.kt || echo "MainActivity version text not found (expected in Commit 3+)"
 
       - name: Decode release keystore
-        if: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
-        env:
-          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
-          KEYSTORE_PATH: ${{ runner.temp }}/agentbridge-release.jks
+        if: env.RELEASE_KEYSTORE_BASE64 != ''
         run: |
           printf '%s' "${RELEASE_KEYSTORE_BASE64}" | base64 -d > "${KEYSTORE_PATH}"
           chmod 600 "${KEYSTORE_PATH}"
@@ -94,8 +97,6 @@ jobs:
 
       - name: Remove temporary keystore
         if: always()
-        env:
-          KEYSTORE_PATH: ${{ runner.temp }}/agentbridge-release.jks
         run: |
           rm -f "${KEYSTORE_PATH}"
           if [ -e "${KEYSTORE_PATH}" ]; then
@@ -106,8 +107,6 @@ jobs:
 
       - name: Locate APK
         id: apk
-        env:
-          SIGNING_EXPECTED: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
         run: |
           APK_PATH=$(find app/build/outputs/apk -name "app-release.apk" -type f | head -n 1)
           if [ -z "$APK_PATH" ]; then
@@ -128,7 +127,7 @@ jobs:
             APK_SIGNED=true
           fi
           echo "APK signed: $APK_SIGNED"
-          if [ "${SIGNING_EXPECTED}" = "true" ] && [ "$APK_SIGNED" != "true" ]; then
+          if [ -n "${RELEASE_KEYSTORE_BASE64}" ] && [ "$APK_SIGNED" != "true" ]; then
             echo "ERROR: RELEASE_KEYSTORE_BASE64 is configured, but the produced APK has no signature"
             exit 1
           fi
