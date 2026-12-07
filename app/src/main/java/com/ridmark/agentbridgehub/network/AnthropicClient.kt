@@ -17,13 +17,13 @@ class AnthropicClient(
     override suspend fun listModels(): List<ModelInfo> = emptyList() // Anthropic has no public list endpoint
 
     override suspend fun chat(request: ChatRequest): ChatResponse {
-        if (!enabled) return ChatResponse(null, null, null, null, null)
+        if (!enabled) return ChatResponse(null, null, null, null)
         val resp = httpClient.post(config.baseUrl + "/v1/messages") {
             header("x-api-key", config.apiKey)
             header("anthropic-version", "2023-06-01")
             contentType(ContentType.Application.Json)
             setBody(request)
-        }.body<ChatResponse>() ?: ChatResponse(null, null, null, null, null)
+        }.body<ChatResponse>() ?: ChatResponse(null, null, null, null)
         return resp
     }
 }

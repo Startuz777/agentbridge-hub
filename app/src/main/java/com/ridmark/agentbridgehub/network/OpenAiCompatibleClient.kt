@@ -34,12 +34,12 @@ class OpenAiCompatibleClient(
     }
 
     override suspend fun chat(request: ChatRequest): ChatResponse {
-        if (!enabled) return ChatResponse(null, null, null, null, null)
+        if (!enabled) return ChatResponse(null, null, null, null)
         val response = httpClient.post(config.baseUrl + "/chat/completions") {
             header("Authorization", "Bearer ${config.apiKey}")
             contentType(ContentType.Application.Json)
             setBody(request)
         }.body<ChatResponse>()
-        return response ?: ChatResponse(null, null, null, null, null)
+        return response ?: ChatResponse(null, null, null, null)
     }
 }

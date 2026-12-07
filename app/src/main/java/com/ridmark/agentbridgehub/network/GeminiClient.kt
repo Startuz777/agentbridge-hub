@@ -28,12 +28,12 @@ class GeminiClient(
     }
 
     override suspend fun chat(request: ChatRequest): ChatResponse {
-        if (!enabled) return ChatResponse(null, null, null, null, null)
+        if (!enabled) return ChatResponse(null, null, null, null)
         val resp = httpClient.post(config.baseUrl + "/models/" + request.model + ":generateContent") {
             header("x-goog-api-key", config.apiKey)
             contentType(ContentType.Application.Json)
             setBody(request)
-        }.body<ChatResponse>() ?: ChatResponse(null, null, null, null, null)
+        }.body<ChatResponse>() ?: ChatResponse(null, null, null, null)
         return resp
     }
 }
