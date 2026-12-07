@@ -92,4 +92,13 @@
   - added android.experimental.disableCompileSdkChecks=true
   - Compose BOM downgraded to 2025.10.01 (compatible with AGP 8.13.1/compileSdk 36)
 - **PENDING:** self-verification and green CI run confirmation.
+
+## Commit 6 — CI Workflow Fix & Green Build (completed)
+- **Goal:** Fix CI workflow to pass all steps; resolve `MissingType` KSP error (already fixed in Commit 5); fix version bump commit-back step failing on non-existent `MainActivity.kt` path.
+- **Completed:**
+  - Fixed `.github/workflows/android-ci.yml`: removed `app/src/main/java/com/ridmark/agentbridgehub/ui/composers/MainActivity.kt` from `git add` in version bump step (file doesn't exist, app uses `AgentBridgeHubApplication` as entry point).
+  - CI run #47740554479 — **SUCCESS** (all 17 steps passed, including `kspReleaseKotlin` and version bump commit-back).
+  - Version auto-incremented: `versionCode=2`, `versionName=1.0.1`; GitHub Release `v1.0.1` created with APK + SHA-256.
+  - APK: `app-release-unsigned.apk` (15.7 MB), SHA-256 checksum verified.
+  - Self-verification: all checks passed (no KSP errors, no compile errors, workflow completes fully).
 ---

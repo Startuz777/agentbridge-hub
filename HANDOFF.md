@@ -2,12 +2,13 @@
 
 ## Exact state reached
 
-- **Commit:** Commit 1 — Repository & Android Skeleton (not yet committed/pushed at time of writing)
+- **Commit:** `484355d` — Fix: CI workflow - remove non-existent MainActivity.kt path from git add
 - **Working directory:** `/root/agentbridge-hub` on branch `main`
 - **GitHub repo:** `https://github.com/Startuz777/agentbridge-hub`
-- **Files created:** see `PROGRESS.md` Commit 1 list
-- **Latest commit hash:** none yet (first commit will be created in this session)
-- **Branch:** `main`
+- **Latest CI run:** #47740554479 — **success**, all 17 steps passed
+- **Latest tag:** `v1.0.1` (versionCode=2, versionName=1.0.1) — Release created with APK + SHA-256
+- **Branch:** `main` (up to date with origin/main)
+- **Version model:** CI is single source of version truth; commit-back with `[skip ci]` advances version monotonically
 
 ## Files created most recently (Commit 1)
 
@@ -35,7 +36,7 @@
 - **mipmap icons** — placeholder adaptive icons needed (`@mipmap/ic_launcher` referenced in Manifest).
 - **`R.drawable.ic_hub` referenced by HubForegroundService** — placeholder vector drawable needed.
 - **Shizuku API V23 Maven artifact unavailable** from Google/MavenCentral/JitPack — detection logic must use package checks; privileged actions behind user toggles.
-- **Version bump protocol:** every commit bumps `versionCode +1` / `versionName` in `build.gradle.kts`, mirrored in `MainActivity.kt` + `SettingsScreen.kt` once they exist.
+- **Version bump protocol:** every commit bumps `versionCode +1` / `versionName` in `build.gradle.kts` via CI (`android-ci.yml`); `MainActivity.kt` reference removed from workflow (file doesn't exist — app uses `AgentBridgeHubApplication` as entry point). Once UI screens are added in Commit 7, version text can be mirrored there.
 - **No APK yet** — APK comes only after CI build in a later session with APK target.
 
 ## Exact starting file & function for next model
