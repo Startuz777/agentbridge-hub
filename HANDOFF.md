@@ -143,5 +143,7 @@
 - **Изменение кода:** удалена единственная заглушка — ветка `bridge == null`, отдававшая выдуманные `{"status":"checking","messages":0,"pending":0}`; теперь в этом случае отдаётся один error-эвент `data: {"agent":"<key>","error":"bridge_unavailable"}\n\n` и хендлер завершается. Обработка обрыва сохранена: `IOException` → `break`, `CancellationException` → rethrow, прочие исключения → `delay(1000)`.
 - **Файл:** `app/src/main/java/com/ridmark/agentbridgehub/external/ExternalAgentServer.kt` (дифф: +13/−2 в блоке `/sse`). `/ws` не добавлялся, UI-экраны не добавлялись, версия в `build.gradle.kts` вручную не менялась.
 - **Commit:** `b295c60`; CI Run **#78** (`databaseId` 47909820153) — conclusion: success.
-- **Version:** versionCode=17, versionName="1.0.16" (авто-bump CI → `7576f39`, `[skip ci]`). Release `v1.0.16` содержит `app-release-unsigned.apk` (25 174 878 байт).
+- **Docs-коммит:** `b37ed2d`; CI Run **#79** (`databaseId` 47910900259) — conclusion: success.
+- **Version (HEAD):** versionCode=18, versionName="1.0.17" (авто-bump CI → `5564f35`, `[skip ci]`). Release `v1.0.17` содержит `app-release-unsigned.apk` (25 174 878 байт).
 - **Next:** замечание на будущее — `pending()` отдаёт только счётчики (`messages`, `pending`), а не тела самих сообщений; расширение схемы ответа затронет и `/poll`, поэтому в этот шаг не входило.
+- **Замечание по процессу:** любой пуш в `main` запускает CI, который авто-инкрементирует версию и коммитит bump обратно (`[skip ci]`). Поэтому docs-коммит, помеченный `[skip ci]`, оставляет state-файлы синхронными с деревом; без него state-файлы сразу отстают на один билд (как было на `0ba05e0`/`677b485`).

@@ -368,7 +368,7 @@
 | **No Critical Stubs** | ✅ | В `/sse` не осталось выдуманных значений: проверено `rg 'checking\|messages":0'` по файлу — совпадений нет. |
 | **Security & Permission Hygiene** | ✅ | Проверка `key` + `HubKeyAuth.isValidHubKey(hubKey)` перед стримом сохранена. Секретов не добавлено. |
 | **Documentation Parity** | ✅ | STATE.json, HANDOFF.md, PROGRESS.md, AUDIT_LOG.md обновлены под Commit 15. |
-| **CI Verification** | ✅ | Run #78 (`databaseId` 47909820153, headSha `b295c60`) — `status: completed`, `conclusion: success`; все шаги job «Build & Release APK» зелёные. |
+| **CI Verification** | ✅ | Run #78 (`databaseId` 47909820153, headSha `b295c60`) — `status: completed`, `conclusion: success`; все шаги job «Build & Release APK» зелёные. Run #79 (`databaseId` 47910900259, headSha `b37ed2d`, docs-коммит) — `status: completed`, `conclusion: success`. |
 
 ### Issues/Blockers Found & Fixes
 
@@ -379,8 +379,12 @@
 
 ### Successful Run Details
 - **Run #78** — conclusion: success, headSha `b295c60` → CI commit-back `7576f39` (`chore: bump version to 1.0.16 (build 17) [skip ci]`).
-- **Version at HEAD:** versionCode=17, versionName="1.0.16".
-- **Release:** `AgentBridge Hub v1.0.16` — `app-release-unsigned.apk` (25 174 878 байт), `app-release-unsigned.apk.sha256` (121 байт).
+- **Run #79** — conclusion: success, headSha `b37ed2d` (docs-коммит state-файлов) → CI commit-back `5564f35` (`chore: bump version to 1.0.17 (build 18) [skip ci]`).
+- **Version at HEAD (`5564f35`):** versionCode=18, versionName="1.0.17".
+- **Release:** `AgentBridge Hub v1.0.17` — `app-release-unsigned.apk` (25 174 878 байт, sha256 `0f6ec31def9ef3bdc0e0a54f47bbb3a31da7929b59287967e56aece32c6a2e3f`), `app-release-unsigned.apk.sha256` (121 байт).
+
+### Known process caveat (verified, not a defect)
+- Workflow `.github/workflows/android-ci.yml` запускается на любой push в `main`, инкрементирует versionCode/versionName и коммитит bump обратно с `[skip ci]`. Из-за этого state-файлы, обновлённые обычным (не `[skip ci]`) коммитом, оказываются на один билд позади HEAD. Финальная синхронизация сделана отдельным коммитом `[skip ci]`.
 
 ### Status
 

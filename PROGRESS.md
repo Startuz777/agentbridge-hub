@@ -240,7 +240,8 @@
 - **Исправлено:** единственная заглушка — ветка `bridge == null`, отдававшая выдуманные `{"status":"checking","messages":0,"pending":0}`. Заменена на явный error-эвент `data: {"agent":"<key>","error":"bridge_unavailable"}\n\n` с выходом из хендлера; основной поток работает через локальную non-null ссылку `bridgeRef.pending(key)`. В продакшене bridge всегда не-null (`AgentBridgeHubApplication.onCreate` → `OrchestratorBridge(db)` → `ExternalAgentServer.getInstance(bridge)`).
 - **Вне scope не делалось:** эндпоинт `/ws` не добавлялся, UI-экраны не добавлялись, версия в `build.gradle.kts` вручную не менялась.
 - **Commit:** `b295c60` — `fix: /agent/{key}/sse — убрана заглушка при bridge == null, в поток идут только реальные данные bridge.pending(key)`.
-- **Green CI:** Run #78 — success (`databaseId` 47909820153, headSha `b295c60`), все шаги job «Build & Release APK» зелёные.
-- **Version:** versionCode=17, versionName="1.0.16" (авто-bump CI, коммит `7576f39`).
-- **Release:** `AgentBridge Hub v1.0.16` — ассеты `app-release-unsigned.apk` (25 174 878 байт) и `app-release-unsigned.apk.sha256`.
-- **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.
+- **Green CI (код):** Run #78 — success (`databaseId` 47909820153, headSha `b295c60`), все шаги job «Build & Release APK» зелёные.
+- **Green CI (docs-коммит):** Run #79 — success (`databaseId` 47910900259, headSha `b37ed2d`); после него CI авто-бампнул версию коммитом `5564f35` (`chore: bump version to 1.0.17 (build 18) [skip ci]`).
+- **Version (HEAD `5564f35`):** versionCode=18, versionName="1.0.17".
+- **Release:** `AgentBridge Hub v1.0.17` — `app-release-unsigned.apk` (25 174 878 байт, sha256 `0f6ec31def9ef3bdc0e0a54f47bbb3a31da7929b59287967e56aece32c6a2e3f`) и `app-release-unsigned.apk.sha256`.
+- **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md — сначала коммитом `b37ed2d` (Run #79, зелёный), затем финальная синхронизация под HEAD `5564f35` с `[skip ci]`, чтобы state-файлы не разъехались с авто-бампом версии.
