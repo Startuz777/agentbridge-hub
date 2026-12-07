@@ -135,3 +135,13 @@
 - **Version:** versionCode=10, versionName=1.0.9.
 - **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.
 
+
+## Commit 15 — SSE Real-Data Verification + Stub Removal (completed 2026-12-07)
+
+- **Goal:** Проверить, какие реальные данные отдаёт `OrchestratorBridge.pending(key)` и подставляются ли они в SSE-события `/agent/{key}/sse`; убрать оставшиеся захардкоженные значения; зелёный CI.
+- **Результат проверки:** `/sse` уже стримил реальные данные — в `respondTextWriter(ContentType.Text.EventStream)` каждые 2000 мс вызывается `bridge.pending(key)` и пишется `data: <json>\n\n` + `flush()`. `pending(key)` читает Room: `messageDao.getByTaskId("task-$key", 100)` + `taskDao.getByTaskId("task-$key", 100)` и возвращает `{"agent":...,"status":<status задачи или "NONE">,"messages":<кол-во>,"pending":<кол-во, где sender != agentKey>}`.
+- **Изменение кода:** удалена единственная заглушка — ветка `bridge == null`, отдававшая выдуманные `{"status":"checking","messages":0,"pending":0}`; теперь в этом случае отдаётся один error-эвент `data: {"agent":"<key>","error":"bridge_unavailable"}\n\n` и хендлер завершается. Обработка обрыва сохранена: `IOException` → `break`, `CancellationException` → rethrow, прочие исключения → `delay(1000)`.
+- **Файл:** `app/src/main/java/com/ridmark/agentbridgehub/external/ExternalAgentServer.kt` (дифф: +13/−2 в блоке `/sse`). `/ws` не добавлялся, UI-экраны не добавлялись, версия в `build.gradle.kts` вручную не менялась.
+- **Commit:** `b295c60`; CI Run **#78** (`databaseId` 47909820153) — conclusion: success.
+- **Version:** versionCode=17, versionName="1.0.16" (авто-bump CI → `7576f39`, `[skip ci]`). Release `v1.0.16` содержит `app-release-unsigned.apk` (25 174 878 байт).
+- **Next:** замечание на будущее — `pending()` отдаёт только счётчики (`messages`, `pending`), а не тела самих сообщений; расширение схемы ответа затронет и `/poll`, поэтому в этот шаг не входило.

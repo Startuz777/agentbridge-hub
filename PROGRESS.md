@@ -226,3 +226,21 @@
 - **Green CI:** Run #75 — success (headSha `48521de`); Run #76 — success (headSha `1e61324`).
 - **Version:** versionCode=15, versionName="1.0.14" (auto-bumped by CI after successful builds).
 - **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.
+
+## Commit 15 — SSE Real-Data Verification + Stub Removal (completed 2026-12-07)
+
+- **Goal:** Проверить `OrchestratorBridge.kt` и эндпоинт `/agent/{key}/sse` в `ExternalAgentServer.kt`: какие реальные данные возвращает `bridge.pending(key)` и уходят ли они в SSE-поток; убрать оставшиеся захардкоженные значения.
+- **Проверено — `OrchestratorBridge.pending(key)` читает реальные данные из Room:**
+  - `val taskId = "task-$agentKey"`;
+  - `MessageDao.getByTaskId(taskId, 100)` — `SELECT * FROM messages WHERE taskId = :taskId ORDER BY timestamp DESC LIMIT :limit`;
+  - `TaskDao.getByTaskId(taskId, 100)` — `SELECT * FROM tasks WHERE taskId = :taskId ORDER BY createdAt DESC LIMIT :limit`;
+  - `status = tasks.first().status` или `"NONE"` при пустом списке;
+  - возвращает `{"agent":<key>,"status":<status>,"messages":<кол-во сообщений>,"pending":<кол-во сообщений, где sender != agentKey>}`.
+- **Проверено — `/sse` уже отдавал реальные значения:** в `respondTextWriter(ContentType.Text.EventStream)` цикл каждые 2000 мс вызывает `bridge.pending(key)` и пишет `data: <json>\n\n` + `flush()`; `IOException` → `break` (обрыв клиента), `CancellationException` → rethrow, прочие исключения → `delay(1000)` и повтор. Хардкода реальных полей нет.
+- **Исправлено:** единственная заглушка — ветка `bridge == null`, отдававшая выдуманные `{"status":"checking","messages":0,"pending":0}`. Заменена на явный error-эвент `data: {"agent":"<key>","error":"bridge_unavailable"}\n\n` с выходом из хендлера; основной поток работает через локальную non-null ссылку `bridgeRef.pending(key)`. В продакшене bridge всегда не-null (`AgentBridgeHubApplication.onCreate` → `OrchestratorBridge(db)` → `ExternalAgentServer.getInstance(bridge)`).
+- **Вне scope не делалось:** эндпоинт `/ws` не добавлялся, UI-экраны не добавлялись, версия в `build.gradle.kts` вручную не менялась.
+- **Commit:** `b295c60` — `fix: /agent/{key}/sse — убрана заглушка при bridge == null, в поток идут только реальные данные bridge.pending(key)`.
+- **Green CI:** Run #78 — success (`databaseId` 47909820153, headSha `b295c60`), все шаги job «Build & Release APK» зелёные.
+- **Version:** versionCode=17, versionName="1.0.16" (авто-bump CI, коммит `7576f39`).
+- **Release:** `AgentBridge Hub v1.0.16` — ассеты `app-release-unsigned.apk` (25 174 878 байт) и `app-release-unsigned.apk.sha256`.
+- **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.

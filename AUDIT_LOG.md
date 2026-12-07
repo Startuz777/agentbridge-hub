@@ -354,3 +354,34 @@
 ## Commit 9 — ExternalAgentServer.kt Integration (in-progress)
 ...
 
+
+---
+
+## Milestone: Commit 15 — SSE Real-Data Verification + Stub Removal
+
+### Self-Verification Checks
+
+| Check | Status | Notes |
+|-------|--------|-------|
+| **Atomicity** | ✅ | Одно изменение: блок `/sse` в `ExternalAgentServer.kt`. Прочие эндпоинты и файлы не тронуты. |
+| **Contract & Type Consistency** | ✅ | Использована существующая сигнатура `OrchestratorBridge.pending(agentKey: String): String`; локальная `bridgeRef` даёт non-null тип без изменения конструктора класса. |
+| **No Critical Stubs** | ✅ | В `/sse` не осталось выдуманных значений: проверено `rg 'checking\|messages":0'` по файлу — совпадений нет. |
+| **Security & Permission Hygiene** | ✅ | Проверка `key` + `HubKeyAuth.isValidHubKey(hubKey)` перед стримом сохранена. Секретов не добавлено. |
+| **Documentation Parity** | ✅ | STATE.json, HANDOFF.md, PROGRESS.md, AUDIT_LOG.md обновлены под Commit 15. |
+| **CI Verification** | ✅ | Run #78 (`databaseId` 47909820153, headSha `b295c60`) — `status: completed`, `conclusion: success`; все шаги job «Build & Release APK» зелёные. |
+
+### Issues/Blockers Found & Fixes
+
+- **Issue**: в `/sse` оставалась ветка `bridge == null`, отдававшая захардкоженные `{"status":"checking","messages":0,"pending":0}` — то есть выдуманные метрики в потоке.
+  - **Fix**: ветка заменена на явный error-эвент `data: {"agent":"<key>","error":"bridge_unavailable"}\n\n` с выходом из хендлера; реальный поток идёт через `bridgeRef.pending(key)`.
+- **Issue (проверено, не требует правки)**: ранее предполагалось, что SSE может отдавать заглушки. Фактически основной цикл уже вызывал `bridge.pending(key)` и писал реальные значения — правка касается только ветки с отсутствующим bridge.
+- **Issue (наблюдение, вне scope)**: `pending()` возвращает только счётчики (`messages`, `pending`), не тела сообщений; `/poll` использует тот же метод, поэтому изменение схемы ответа в этот шаг не входило.
+
+### Successful Run Details
+- **Run #78** — conclusion: success, headSha `b295c60` → CI commit-back `7576f39` (`chore: bump version to 1.0.16 (build 17) [skip ci]`).
+- **Version at HEAD:** versionCode=17, versionName="1.0.16".
+- **Release:** `AgentBridge Hub v1.0.16` — `app-release-unsigned.apk` (25 174 878 байт), `app-release-unsigned.apk.sha256` (121 байт).
+
+### Status
+
+✅ **Commit 15 self-verification passed.** CI зелёный на Run #78.
