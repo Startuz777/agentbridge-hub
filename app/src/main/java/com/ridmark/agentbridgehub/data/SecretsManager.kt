@@ -1,4 +1,5 @@
 package com.ridmark.agentbridgehub.data
+import android.content.SharedPreferences
 
 import android.content.Context
 import androidx.security.crypto.EncryptedSharedPreferences
@@ -6,7 +7,7 @@ import androidx.security.crypto.MasterKey
 
 object SecretsManager {
     private const val PREF_NAME = "agentbridge_secrets"
-    private lateinit var prefs: EncryptedSharedPreferences
+    private lateinit var prefs: android.content.SharedPreferences
 
     fun init(context: Context) {
         val masterKey = MasterKey.Builder(context)
