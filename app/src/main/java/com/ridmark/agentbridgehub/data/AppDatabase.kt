@@ -84,10 +84,10 @@ interface KeyDao {
     @Query("DELETE FROM keys WHERE id = :id")
     suspend fun deleteKey(id: Long): Int
 
-    @Query("UPDATE keys SET label = :label, updated_at = :now WHERE id = :id")
+    @Query("UPDATE keys SET label = :label, last_refresh_at = :now WHERE id = :id")
     suspend fun updateLabel(id: Long, label: String, now: Instant): Int
 
-    @Query("UPDATE keys SET quota_used = :used, quota_limit = :limit, free_daily_requests = :fd, free_monthly_credits = :fm, used_daily_requests = :ud, used_monthly_credits = :um, balance_usd = :bal, http_code = :code, last_refresh_at = :now, updated_at = :now WHERE id = :id")
+    @Query("UPDATE keys SET quota_used = :used, quota_limit = :limit, free_daily_requests = :fd, free_monthly_credits = :fm, used_daily_requests = :ud, used_monthly_credits = :um, balance_usd = :bal, http_code = :code, last_refresh_at = :now WHERE id = :id")
     suspend fun updateQuotaResult(
         id: Long, used: Long, limit: Long,
         fd: Int, fm: Int, ud: Int, um: Int,
@@ -124,10 +124,10 @@ interface TaskDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(task: Task): Long
 
-    @Query("SELECT * FROM tasks WHERE taskId = :taskId ORDER BY created_at DESC LIMIT :limit")
+    @Query("SELECT * FROM tasks WHERE taskId = :taskId ORDER BY createdAt DESC LIMIT :limit")
     suspend fun getByTaskId(taskId: String, limit: Int = 100): List<Task>
 
-    @Query("UPDATE tasks SET status = :status, updated_at = :now WHERE taskId = :taskId")
+    @Query("UPDATE tasks SET status = :status, updatedAt = :now WHERE taskId = :taskId")
     suspend fun updateStatus(taskId: String, status: String, now: Instant): Int
 
     @Query("SELECT * FROM tasks WHERE taskId = :taskId")
@@ -226,5 +226,6 @@ data class KeyEntity(
     val balance_usd: Double = 0.0,
     val http_code: Int = -1,
     val last_refresh_at: Instant = Instant.now(),
-    val created_at: Instant = Instant.now()
+    val created_at: Instant = Instant.now(),
+    val updatedAt: Instant = Instant.now()
 )

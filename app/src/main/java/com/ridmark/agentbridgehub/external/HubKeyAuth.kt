@@ -22,6 +22,11 @@ object HubKeyAuth {
     }
 
     /**
+     * Returns the masked auth token for an external agent (prefix stripped).
+     */
+    fun maskedKey(key: String): String = if (key != null && key.startsWith(HUB_KEY_PREFIX)) { key.substring(HUB_KEY_PREFIX.length) } else { key }
+
+    /**
      * Extracts a hub key from connection parameters (query/header).
      * For WebSocket/SSE/long-polling, the key is typically passed as URL parameter or handshake header.
      */
