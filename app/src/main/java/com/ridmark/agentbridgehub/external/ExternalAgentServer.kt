@@ -9,6 +9,7 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.ContentType
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 
 class ExternalAgentServer(private val bridge: OrchestratorBridge? = null) {
@@ -74,7 +75,25 @@ class ExternalAgentServer(private val bridge: OrchestratorBridge? = null) {
                             call.respond(HttpStatusCode.Unauthorized, "{\"error\":\"invalid hub key\"}")
                             return@get
                         }
-                        call.respondText("data: {\"agent\":\"$key\",\"stream\":\"sse\",\"status\":\"ready\"}\n\n", ContentType.Application.Json)
+                        // SSE streaming: periodically emit pending messages/events from bridge.pending(key)
+                        call.respondText(
+                            suspend sink -> {
+                                var closed = false
+                                while (!closed) {
+                                    try {
+                                        val pending = bridge?.pending(key) ?: "{\"agent\":\"$key\",\"status\":\"checking\",\"messages\":0,\"pending\":0}"
+                                        sink.writeText("data: $pending\n\n")
+                                        delay(2000)
+                                    } catch (e: IOException) {
+                                        // Client disconnected – exit loop
+                                        closed = true
+                                    } catch (e: Exception) {
+                                        delay(1000)
+                                    }
+                                }
+                            },
+                            ContentType.Text.EventStream
+                        )
                     }
 
                     post("/messages") {
