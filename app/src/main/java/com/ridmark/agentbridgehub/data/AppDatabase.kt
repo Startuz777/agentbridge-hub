@@ -133,6 +133,10 @@ interface TaskDao {
     @Query("SELECT * FROM tasks WHERE taskId = :taskId")
     fun getByTaskIdFlow(taskId: String): Flow<List<Task>>
 
+    /** All recent tasks, newest first — used by the hub dashboard. */
+    @Query("SELECT * FROM tasks ORDER BY updatedAt DESC LIMIT :limit")
+    fun getRecentTasksFlow(limit: Int = 20): Flow<List<Task>>
+
     @Query("DELETE FROM tasks WHERE taskId = :taskId")
     suspend fun deleteTask(taskId: String): Int
 }
@@ -150,6 +154,10 @@ interface MessageDao {
 
     @Query("DELETE FROM messages WHERE taskId = :taskId AND id < :keepFromId")
     suspend fun trimOldMessages(taskId: String, keepFromId: Long): Int
+
+    /** Latest messages across all tasks — used by the hub dashboard. */
+    @Query("SELECT * FROM messages ORDER BY timestamp DESC LIMIT :limit")
+    fun getRecentMessagesFlow(limit: Int = 20): Flow<List<Message>>
 }
 
 /**
@@ -168,6 +176,10 @@ interface AgentKeyDao {
 
     @Query("UPDATE agents SET status = :status WHERE agentId = :agentId")
     suspend fun updateStatus(agentId: String, status: String): Int
+
+    /** All registered agents — used by the hub dashboard. */
+    @Query("SELECT * FROM agents ORDER BY agentId ASC")
+    fun getAllAgentsFlow(): Flow<List<AgentKey>>
 }
 
 /**

@@ -273,3 +273,18 @@
   - Эндпоинты `/agent/{key}/poll`, `/agent/{key}/sse`, `/agent/{key}/messages`, `/health` не изменялись.
 - **Pushed to GitHub:** да
 - **CI verification:** ожидается (локальная сборка невозможна — PaX в песочнице).
+## Commit 18 — Восстановление `ui/` и `bridges/` (в работе)
+
+- **Goal:** вернуть в дерево launcher-активность `.ui.composers.MainActivity` и сервис `.bridges.HubForegroundService`, объявленные в `AndroidManifest.xml`, чтобы приложение запускалось (в v1.0.18 оба класса отсутствовали в `classes*.dex` → ClassNotFoundException на старте).
+- **Причина регрессии:** коммит `39c0945` удалил `ui/` (MainActivity, Color.kt, Theme.kt) и `bridges/HubForegroundService.kt` при чистке «лишних» каталогов; манифест при этом остался с прежними именами классов.
+- **Completed:**
+  - `ui/theme/Color.kt`: тёмная схема Material3 (background `#0E1116`, surface `#161B22`, raised `#1F2630`, accent `#10B981`) — **исправлен пакет** (`ui.thetheme` → `ui.theme`), из-за которого тема не собиралась вместе с `Theme.kt`.
+  - `ui/theme/Theme.kt`: `AgentBridgeHubTheme` с тёмной схемой по умолчанию.
+  - `ui/composers/MainActivity.kt`: экран хаба — статус сервера (порт/IP/URL/состояние), кнопки «Запустить»/«Остановить», списки агентов, задач и сообщений из Room, панель настроек с реальным списком эндпоинтов; запрос `POST_NOTIFICATIONS` на Android 13+.
+  - `bridges/HubForegroundService.kt`: `NotificationChannel` (IMPORTANCE_LOW), `startForeground` (guard от ForegroundServiceDidNotStartInTime), владение жизненным циклом сервера, обновление уведомления, `stopService` → остановка сервера.
+  - `core/HubServerRuntime.kt`: `StateFlow<HubServerStatus>` (running, port, lanIp, lastError).
+  - `external/ExternalAgentServer.kt`: неблокирующий `startAsync(port)` (`engine.start(wait = false)`), `stop()`, `attachBridge()`; карточка агента собирается вручную (без сериализатора); `/poll`, `/sse`, `/messages`, `/health` — прежняя логика.
+  - `AgentBridgeHubApplication.kt`: сервер больше не стартует из `Application` (`CoroutineScope(IO).launch { server.start() }` с `wait=true` удалён); добавлен `database()`.
+  - `data/AppDatabase.kt`: Flow-запросы `getAllAgentsFlow()`, `getRecentTasksFlow()`, `getRecentMessagesFlow()` для дашборда.
+- **Pushed to GitHub:** да
+- **CI verification:** ожидается.

@@ -1,0 +1,180 @@
+package com.ridmark.agentbridgehub.bridges
+
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.PendingIntent
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.os.Build
+import android.os.IBinder
+import android.util.Log
+import androidx.core.app.NotificationCompat
+import androidx.core.content.ContextCompat
+import com.ridmark.agentbridgehub.AgentBridgeHubApplication
+import com.ridmark.agentbridgehub.R
+import com.ridmark.agentbridgehub.core.HUB_DEFAULT_PORT
+import com.ridmark.agentbridgehub.core.HubServerRuntime
+import com.ridmark.agentbridgehub.core.OrchestratorBridge
+import com.ridmark.agentbridgehub.external.ExternalAgentServer
+import com.ridmark.agentbridgehub.ui.composers.MainActivity
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+
+/**
+ * Owns the embedded Ktor hub server for the whole app lifetime.
+ *
+ * Declared in AndroidManifest.xml as `.bridges.HubForegroundService`; its absence in the
+ * release APK was one of the two missing classes.
+ *
+ * The service is the single owner of [ExternalAgentServer]: the Application no longer starts
+ * the server, so `assembleRelease` produces a foreground service that keeps port 8080 alive
+ * when the app leaves the foreground.
+ */
+class HubForegroundService : Service() {
+
+    private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+
+    @Volatile
+    private var server: ExternalAgentServer? = null
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        createNotificationChannel()
+        Log.d(TAG, "HubForegroundService created")
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        val port = intent?.getIntExtra(EXTRA_PORT, HUB_DEFAULT_PORT) ?: HUB_DEFAULT_PORT
+
+        // Must be called within a few seconds of the service start, otherwise the system
+        // kills the process with ForegroundServiceDidNotStartInTimeException.
+        val promoted = try {
+            startForeground(NOTIFICATION_ID, buildNotification("Hub на порту $port"))
+            true
+        } catch (t: Throwable) {
+            HubServerRuntime.markFailed(t.message ?: "start_foreground_failed")
+            Log.e(TAG, "startForeground failed", t)
+            false
+        }
+        if (!promoted) {
+            stopSelf()
+            return START_NOT_STICKY
+        }
+
+        ensureServerRunning(port)
+        return START_STICKY
+    }
+
+    override fun onDestroy() {
+        Log.d(TAG, "HubForegroundService destroyed")
+        val runningServer = server
+        server = null
+        serviceScope.cancel()
+        if (runningServer == null) {
+            HubServerRuntime.markStopped()
+        } else {
+            // Stop off the main thread: Netty needs a few hundred ms to release the port.
+            Thread({ runningServer.stop() }, "hub-server-stop").start()
+        }
+        super.onDestroy()
+    }
+
+    private fun ensureServerRunning(port: Int) {
+        val current = server
+        if (current != null && current.isRunning) {
+            notifyStatus("Hub на порту $port")
+            return
+        }
+
+        val app = application as? AgentBridgeHubApplication
+        if (app == null) {
+            HubServerRuntime.markFailed("application_unavailable")
+            notifyStatus("Ошибка: приложение недоступно")
+            return
+        }
+
+        val srv = ExternalAgentServer.getInstance()
+        srv.attachBridge(OrchestratorBridge(app.database()))
+        server = srv
+
+        serviceScope.launch {
+            val started = srv.startAsync(port)
+            notifyStatus(
+                if (started) "Hub на порту $port — запущен"
+                else "Hub: ошибка запуска (${HubServerRuntime.status.value.lastError ?: "unknown"})"
+            )
+        }
+    }
+
+    private fun notifyStatus(text: String) {
+        try {
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+            manager.notify(NOTIFICATION_ID, buildNotification(text))
+        } catch (t: Throwable) {
+            Log.w(TAG, "Failed to update hub notification", t)
+        }
+    }
+
+    private fun createNotificationChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
+        val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
+        val channel = NotificationChannel(
+            CHANNEL_ID,
+            "AgentBridge Hub",
+            NotificationManager.IMPORTANCE_LOW
+        ).apply {
+            description = "Статус встроенного хаба (порт $HUB_DEFAULT_PORT)"
+            setShowBadge(false)
+        }
+        manager.createNotificationChannel(channel)
+    }
+
+    private fun buildNotification(text: String): Notification {
+        val intent = Intent(this, MainActivity::class.java).apply {
+            flags = Intent.FLAG_ACTIVITY_SINGLE_TOP or Intent.FLAG_ACTIVITY_CLEAR_TOP
+        }
+        val pendingIntent = PendingIntent.getActivity(
+            this,
+            0,
+            intent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
+        return NotificationCompat.Builder(this, CHANNEL_ID)
+            .setContentTitle(getString(R.string.app_name))
+            .setContentText(text)
+            .setSmallIcon(R.drawable.ic_hub)
+            .setContentIntent(pendingIntent)
+            .setOngoing(true)
+            .setOnlyAlertOnce(true)
+            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .build()
+    }
+
+    companion object {
+        private const val TAG = "HubForegroundService"
+
+        const val CHANNEL_ID = "agentbridge_hub_channel"
+        const val NOTIFICATION_ID = 1
+        const val EXTRA_PORT = "extra_port"
+
+        /** Starts (or re-promotes) the hub foreground service on [port]. */
+        fun start(context: Context, port: Int = HUB_DEFAULT_PORT) {
+            val intent = Intent(context, HubForegroundService::class.java)
+                .putExtra(EXTRA_PORT, port)
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        /** Stops the service; the embedded server is shut down in [onDestroy]. */
+        fun stop(context: Context) {
+            context.stopService(Intent(context, HubForegroundService::class.java))
+        }
+    }
+}
