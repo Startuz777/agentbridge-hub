@@ -88,30 +88,6 @@ data class PromptTemplate(
     val updatedAt: Instant = Instant.now()
 )
 
-@Entity(tableName = "task_locks")
-data class TaskLock(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
-    val taskId: String,
-    val lockedBy: String,
-    val lockedAt: Instant = Instant.now()
-)
-
-@Entity(tableName = "bridge_configs")
-data class BridgeConfig(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
-    val bridgeId: String,
-    val config: String,
-    val enabled: Boolean = false
-)
-
-@Entity(tableName = "app_settings")
-data class AppSettings(
-    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
-    val settingKey: String,
-    val value: String,
-    val type: String = "text"
-)
-@Entity(tableName = "task_locks")
 data class TaskLock(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val taskId: String,

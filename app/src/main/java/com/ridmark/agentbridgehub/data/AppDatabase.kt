@@ -31,7 +31,6 @@ import java.time.Instant
         MemoryDoc::class,
         AttachedFile::class,
         PromptTemplate::class,
-        TaskLock::class,
         BridgeConfig::class,
         AppSettings::class
     ],
@@ -43,7 +42,6 @@ abstract class AppDatabase : RoomDatabase() {
 
     abstract fun keyDao(): KeyDao
     abstract fun providerConfigDao(): ProviderConfigDao
-    abstract fun taskLockDao(): TaskLockDao
 
     companion object {
         @Volatile
@@ -99,36 +97,6 @@ class InstantConverter {
     fun fromInstant(instant: Instant?): Long? = instant?.toEpochMilli()
 
     @TypeConverter
-    fun toInstant(millis: Long?): Instant? = millis?.let { Instant.ofEpochMilli(it) }
-}
-
-/**
- * DAO for TaskLock entities.
- */
-@Dao
-interface TaskLockDao {
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(lock: TaskLock): Long
-
-    @Query("SELECT * FROM task_locks WHERE task_id = :taskId AND owner = :owner")
-    suspend fun getLock(taskId: String, owner: String): TaskLock?
-
-    @Query("SELECT * FROM task_locks WHERE task_id = :taskId")
-    suspend fun getLocksForTask(taskId: String): Flow<List<TaskLock>>
-
-    @Query("SELECT * FROM task_locks WHERE owner = :owner AND is_active = 1")
-    suspend fun getActiveLocksForOwner(owner: String): Flow<List<TaskLock>>
-
-    @Query("DELETE FROM task_locks WHERE task_id = :taskId AND owner = :owner")
-    suspend fun releaseLock(taskId: String, owner: String): Int
-
-    @Query("DELETE FROM task_locks WHERE expires_at < :now")
-    suspend fun cleanupExpiredLocks(now: Instant): Int
-}
-
-/**
- * Entity representing an API key stored in the Room database.
- */
 @Entity(tableName = "keys")
 data class KeyEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
