@@ -98,6 +98,9 @@ class InstantConverter {
     fun fromInstant(instant: Instant?): Long? = instant?.toEpochMilli()
 
     @TypeConverter
+    fun toEpochMilli(instant: Instant?): Long = instant?.toEpochMilli()
+}
+
 @Entity(tableName = "keys")
 data class KeyEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
