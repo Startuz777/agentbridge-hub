@@ -33,7 +33,7 @@ jobs:
       - name: Set up Gradle
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.14.3'
+          gradle-version: "8.14.3"
 
       - name: Resolve current version
         id: resolve_version
@@ -70,7 +70,7 @@ jobs:
 
       - name: Build Release APK
         run: |
-          gradle assembleRelease --no-daemon --stacktrace
+          gradle assembleRelease --no-daemon --stacktrace --max-workers=1
 
       - name: Locate APK
         id: apk
