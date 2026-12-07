@@ -7,6 +7,23 @@ plugins {
     id("com.google.devtools.ksp")
 }
 
+// --- Release signing --------------------------------------------------------
+// The release keystore is injected through environment variables (CI secrets or a local shell).
+// If any required value is missing (or the keystore file does not exist), the release build
+// simply stays unsigned instead of failing.
+val releaseKeystorePath: String? = System.getenv("RELEASE_KEYSTORE_PATH")
+val releaseStorePassword: String? = System.getenv("RELEASE_STORE_PASSWORD")
+val releaseKeyAlias: String? = System.getenv("RELEASE_KEY_ALIAS")
+val releaseKeyPassword: String? = System.getenv("RELEASE_KEY_PASSWORD") ?: releaseStorePassword
+val releaseStoreType: String = System.getenv("RELEASE_STORE_TYPE") ?: "PKCS12"
+val releaseKeystoreFile = releaseKeystorePath?.let { file(it) }?.takeIf { it.isFile }
+val releaseSigningConfigured: Boolean =
+    releaseKeystoreFile != null &&
+        !releaseStorePassword.isNullOrBlank() &&
+        !releaseKeyAlias.isNullOrBlank() &&
+        !releaseKeyPassword.isNullOrBlank()
+// ---------------------------------------------------------------------------
+
 android {
     namespace = "com.ridmark.agentbridgehub"
     compileSdk = 37
@@ -14,6 +31,26 @@ android {
     buildFeatures {
         compose = true
         buildConfig = true
+    }
+
+    signingConfigs {
+        if (releaseSigningConfigured) {
+            create("release") {
+                storeFile = releaseKeystoreFile
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+                storeType = releaseStoreType
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            if (releaseSigningConfigured) {
+                signingConfig = signingConfigs.getByName("release")
+            }
+        }
     }
 
     defaultConfig {

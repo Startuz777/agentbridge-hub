@@ -68,20 +68,71 @@ jobs:
           grep 'versionCode\|versionName' app/build.gradle.kts
           grep 'v' app/src/main/java/com/ridmark/agentbridgehub/ui/composers/MainActivity.kt || echo "MainActivity version text not found (expected in Commit 3+)"
 
+      - name: Decode release keystore
+        if: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
+        env:
+          RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
+          KEYSTORE_PATH: ${{ runner.temp }}/agentbridge-release.jks
+        run: |
+          printf '%s' "${RELEASE_KEYSTORE_BASE64}" | base64 -d > "${KEYSTORE_PATH}"
+          chmod 600 "${KEYSTORE_PATH}"
+          if [ ! -s "${KEYSTORE_PATH}" ]; then
+            echo "ERROR: decoded keystore is empty"
+            exit 1
+          fi
+          echo "Decoded keystore: ${KEYSTORE_PATH} ($(stat -c%s "${KEYSTORE_PATH}") bytes)"
+
       - name: Build Release APK
+        env:
+          RELEASE_KEYSTORE_PATH: ${{ runner.temp }}/agentbridge-release.jks
+          RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
+          RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
+          RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
+          RELEASE_STORE_TYPE: PKCS12
         run: |
           gradle assembleRelease --no-daemon --stacktrace --max-workers=1
 
+      - name: Remove temporary keystore
+        if: always()
+        env:
+          KEYSTORE_PATH: ${{ runner.temp }}/agentbridge-release.jks
+        run: |
+          rm -f "${KEYSTORE_PATH}"
+          if [ -e "${KEYSTORE_PATH}" ]; then
+            echo "ERROR: temporary keystore ${KEYSTORE_PATH} still exists"
+            exit 1
+          fi
+          echo "Temporary keystore removed"
+
       - name: Locate APK
         id: apk
+        env:
+          SIGNING_EXPECTED: ${{ secrets.RELEASE_KEYSTORE_BASE64 != '' }}
         run: |
-          APK_PATH=$(find app/build/outputs/apk -name "*.apk" -type f | head -n 1)
+          APK_PATH=$(find app/build/outputs/apk -name "app-release.apk" -type f | head -n 1)
+          if [ -z "$APK_PATH" ]; then
+            APK_PATH=$(find app/build/outputs/apk -name "*.apk" -type f | head -n 1)
+          fi
           if [ -z "$APK_PATH" ] || [ ! -f "$APK_PATH" ]; then
             echo "ERROR: APK not found in app/build/outputs/apk"
             find app/build -type f -name "*.apk" 2>/dev/null
             exit 1
           fi
           echo "Found APK: $APK_PATH"
+
+          # Verify the APK is actually signed: APK Signing Block (v2/v3) or v1 JAR signature.
+          APK_SIGNED=false
+          if grep -qa "APK Sig Block 42" "$APK_PATH"; then
+            APK_SIGNED=true
+          elif unzip -l "$APK_PATH" 2>/dev/null | grep -qE 'META-INF/.*\.(RSA|DSA|EC|SF)$'; then
+            APK_SIGNED=true
+          fi
+          echo "APK signed: $APK_SIGNED"
+          if [ "${SIGNING_EXPECTED}" = "true" ] && [ "$APK_SIGNED" != "true" ]; then
+            echo "ERROR: RELEASE_KEYSTORE_BASE64 is configured, but the produced APK has no signature"
+            exit 1
+          fi
+
           SIZE=$(stat -c%s "$APK_PATH" 2>/dev/null || echo 0)
           if [ "$SIZE" -lt 1000000 ]; then
             echo "ERROR: APK size $SIZE bytes is less than 1 MB"
@@ -90,9 +141,11 @@ jobs:
           echo "APK verified: $APK_PATH ($SIZE bytes)"
           echo "APK_PATH=$APK_PATH" >> $GITHUB_ENV
           echo "APK_SIZE=$SIZE" >> $GITHUB_ENV
+          echo "APK_SIGNED=$APK_SIGNED" >> $GITHUB_ENV
 
       - name: Generate SHA-256 checksum
         run: |
+          echo "Hashing: ${{ env.APK_PATH }} (signed=${{ env.APK_SIGNED }})"
           sha256sum "${{ env.APK_PATH }}" > "${{ env.APK_PATH }}.sha256"
           cat "${{ env.APK_PATH }}.sha256"
 
@@ -119,7 +172,12 @@ jobs:
           APK_FILE="${{ env.APK_PATH }}"
           SHA256_FILE="${{ env.APK_PATH }}.sha256"
           RELEASE_NAME="AgentBridge Hub v${VERSION}"
-          RELEASE_NOTES="AgentBridge Hub v${VERSION} (build ${{ env.VERSION_CODE }}). Auto-built from commit ${{ github.sha }} via GitHub Actions. Unsigned Release APK for testing; configure keystore secrets for production."
+          if [ "${{ env.APK_SIGNED }}" = "true" ]; then
+            SIGN_NOTE="Signed release APK (project release keystore)."
+          else
+            SIGN_NOTE="UNSIGNED release APK: keystore secrets are not configured."
+          fi
+          RELEASE_NOTES="AgentBridge Hub v${VERSION} (build ${{ env.VERSION_CODE }}). Auto-built from commit ${{ github.sha }} via GitHub Actions. ${SIGN_NOTE}"
           if gh release view "${TAG}" 2>/dev/null; then
             echo "Release ${TAG} exists - uploading new assets"
             gh release upload "${TAG}" "${APK_FILE}" "${SHA256_FILE}" --clobber
