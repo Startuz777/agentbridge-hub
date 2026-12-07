@@ -44,6 +44,7 @@ android {
             pickFirsts += "/META-INF/NOTICE"
             pickFirsts += "/META-INF/LICENSE*"
             pickFirsts += "/META-INF/license/**"
+            pickFirsts += "/META-INF/INDEX.LIST"
         }
         excludes += "/META-INF/{*.kotlin_module,*.SF,*.DSA,*.RSA}"
         excludes += "/META-INF/versions/**"
