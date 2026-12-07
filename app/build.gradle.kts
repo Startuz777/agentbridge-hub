@@ -36,10 +36,11 @@ android {
     packaging {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
-            excludes += "/META-INF/license/LICENSE.webbit.txt"
-            excludes += "/META-INF/license/LICENSE.jbzip2.txt"
-            excludes += "/META-INF/license/LICENSE"
-            excludes += "/META-INF/license/LICENSE.txt"
+            pickFirsts += "/META-INF/license/LICENSE.webbit.txt"
+            pickFirsts += "/META-INF/license/LICENSE.jbzip2.txt"
+            pickFirsts += "/META-INF/license/LICENSE"
+            pickFirsts += "/META-INF/license/LICENSE.txt"
+            pickFirsts += "/META-INF/NOTICE"
         }
         excludes += "/META-INF/{*.kotlin_module,*.SF,*.DSA,*.RSA}"
         excludes += "/META-INF/versions/**"
