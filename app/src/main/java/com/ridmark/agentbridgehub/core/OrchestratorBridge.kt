@@ -49,7 +49,7 @@ class OrchestratorBridge(private val db: AppDatabase) {
                 isActive = true
             ))
             val dec = decisions.recordDecision("default", taskId, (now.toEpochMilli() % 100000).toInt(), com.ridmark.agentbridgehub.core.DecisionStatus.APPROVED, agentKey)
-            return "{\"agent\":\"$agentKey\",\"accepted\":true,\"taskId\":\"$taskId\",\"seq\":${dec.seq},\"status\":\"APPROVED\"}"
+            return "{\"agent\":\"$agentKey\",\"accepted\":true,\"taskId\":\"$taskId\",\"seq\":${dec.seqNum},\"status\":\"APPROVED\"}"
         } catch (e: Exception) {
             return "{\"agent\":\"$agentKey\",\"accepted\":false,\"error\":\"${e.message}\"}"
         } finally {
