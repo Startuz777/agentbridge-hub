@@ -1,22 +1,25 @@
 package com.ridmark.agentbridgehub.external
 
 import io.ktor.server.application.*
-import io.ktor.server.engine.*
-import io.ktor.server.netty.*
-import io.ktor.server.plugins.websockets.*
-import io.ktor.server.routing.*
-import io.ktor.server.request.*
-import io.ktor.server.response.*
-import io.ktor.client.request.*
+import io.ktor.server.engine.embeddedServer
+import io.ktor.server.netty.Netty
+import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.server.routing.route
+import io.ktor.server.request.parameters
+import io.ktor.server.response.respond
+import io.ktor.server.plugins.websockets.ws
+import io.ktor.server.plugins.websockets.execute
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.Serializable
+import java.net.InetAddress
 
 class ExternalAgentServer(applicationContext: ApplicationContext) {
 
     private val lanIp: String = LanIpDetector.getLanIp() ?: "127.0.0.1"
 
-    @Suppress("LongMethod")
     fun start(port: Int = 8080) {
         embeddedServer(Netty, port = port) {
             routing {
@@ -45,9 +48,8 @@ class ExternalAgentServer(applicationContext: ApplicationContext) {
                         if (!HubKeyAuth.isValidHubKey(queryKey)) {
                             return@get call.respond(401, "Invalid or missing hub key")
                         }
-                        val conn = AgentConnection(key)
-                        AgentConnections.register(key, conn)
-                        call.respond(HttpStatusCode.OK, Json.encodeToString(PollResponse(conn.sessionId)))
+                        val sessionId = java.util.UUID.randomUUID().toString()
+                        call.respond(HttpStatusCode.OK, Json.encodeToString(PollResponse(sessionId)))
                     }
                     get("/ssevents") {
                         val key = call.parameters["key"] ?: return@get call.respond(400, "Missing key")
@@ -56,11 +58,8 @@ class ExternalAgentServer(applicationContext: ApplicationContext) {
                             return@get call.respond(401, "Invalid or missing hub key")
                         }
                         call.respond(HttpStatusCode.OK) {
-                            conn = AgentConnection(key)
-                            AgentConnections.register(key, conn)
                             while (true) {
-                                // keep connection alive
-                                kotlinx.coroutines.delay(5000L)
+                                delay(5000L)
                             }
                         }
                     }
@@ -69,8 +68,6 @@ class ExternalAgentServer(applicationContext: ApplicationContext) {
                         if (!HubKeyAuth.isValidHubKey(call.parameters["key"] ?: "")) {
                             return@ws call.close(4001, "Invalid hub key")
                         }
-                        val conn = AgentConnection(key)
-                        AgentConnections.register(key, conn)
                         call.execute {
                             incoming.receive() {
                                 println("WS incoming message from $key: $it")
@@ -94,9 +91,5 @@ class ExternalAgentServer(applicationContext: ApplicationContext) {
     companion object {
         @Serializable
         data class PollResponse(val sessionId: String)
-
-        private data class AgentConnection(val key: String) {
-            val sessionId = java.util.UUID.randomUUID().toString()
-        }
     }
 }

@@ -42,6 +42,8 @@ android {
             pickFirsts += "/META-INF/license/LICENSE"
             pickFirsts += "/META-INF/license/LICENSE.txt"
             pickFirsts += "/META-INF/NOTICE"
+            pickFirsts += "/META-INF/LICENSE*"
+            pickFirsts += "/META-INF/license/**"
         }
         excludes += "/META-INF/{*.kotlin_module,*.SF,*.DSA,*.RSA}"
         excludes += "/META-INF/versions/**"
@@ -80,6 +82,12 @@ dependencies {
     implementation("io.ktor:ktor-client-content-negotiation:3.6.2")
     implementation("io.ktor:ktor-client-logging:3.6.2")
     implementation("io.ktor:ktor-serialization-kotlinx-json:3.6.2")
+
+    // Ktor server (Mode B: embedded server for external agents)
+    implementation("io.ktor:ktor-server-core:3.6.2")
+    implementation("io.ktor:ktor-server-netty:3.6.2")
+    implementation("io.ktor:ktor-server-websockets:3.6.2")
+    implementation("io.ktor:ktor-server-sse:3.6.2")
 
 
     // Timber logging
