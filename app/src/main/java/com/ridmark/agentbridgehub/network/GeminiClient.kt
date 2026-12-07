@@ -22,7 +22,7 @@ class GeminiClient(
             val body = httpClient.get(config.baseUrl + "/models") {
                 header("x-goog-api-key", config.apiKey)
                 contentType(ContentType.Application.Json)
-            }.bodyAsText()
+            }.bodyAsString()
             val resp = Json.decodeFromString<ModelListResponse>(body)
             resp.data ?: emptyList()
         } catch (e: Exception) {
@@ -36,7 +36,7 @@ class GeminiClient(
             header("x-goog-api-key", config.apiKey)
             contentType(ContentType.Application.Json)
             setBody(request)
-        }.bodyAsText()
+        }.bodyAsString()
         return Json.decodeFromString<ChatResponse>(body) ?: ChatResponse(null, null, null, null)
     }
 }

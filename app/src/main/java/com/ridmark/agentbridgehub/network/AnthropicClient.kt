@@ -2,6 +2,7 @@ package com.ridmark.agentbridgehub.network
 
 import io.ktor.client.*
 import io.ktor.client.request.*
+import io.ktor.client.response.*
 import io.ktor.http.*
 import kotlinx.serialization.json.Json
 
@@ -24,7 +25,7 @@ class AnthropicClient(
             header("anthropic-version", "2023-06-01")
             contentType(ContentType.Application.Json)
             setBody(request)
-        }.bodyAsText()
+        }.bodyAsString()
         return Json.decodeFromString<ChatResponse>(body) ?: ChatResponse(null, null, null, null)
     }
 }
