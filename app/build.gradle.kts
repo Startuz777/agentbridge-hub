@@ -49,6 +49,7 @@ android {
         excludes += "/META-INF/{*.kotlin_module,*.SF,*.DSA,*.RSA}"
         excludes += "/META-INF/versions/**"
             excludes += "/META-INF/native-image/**"
+            excludes += "/META-INF/io.netty*"
     }
 }
 
