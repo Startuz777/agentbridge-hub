@@ -7,7 +7,7 @@
     <com.google.android.material.appbar.CustomView
         android:id="@+id/custom_view"
         android:layout_width="match_parent"
-        android:layout_height="?attr/actionBarSize"
+        android:layout_height="64dp"
         android:background="@color/background"
         android:elevation="4dp" />
 
@@ -23,12 +23,11 @@
             android:id="@+id/tv_placeholder"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:text="AgentBridge Hub — Запуск коммита 1"
+            android:text="AgentBridge Hub"
             android:textSize="18sp"
             android:textStyle="bold"
             android:padding="24dp"
-            android:background="#FFF6F8FA"
-            android:rounded="emphasized"/>
+            android:background="@color/surface_container_low"/>
 
     </androidx.constraintlayout.widget.ConstraintLayout>
 
