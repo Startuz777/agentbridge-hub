@@ -380,7 +380,7 @@
 ### Successful Run Details
 - **Run #78** — conclusion: success, headSha `b295c60` → CI commit-back `7576f39` (`chore: bump version to 1.0.16 (build 17) [skip ci]`).
 - **Run #79** — conclusion: success, headSha `b37ed2d` (docs-коммит state-файлов) → CI commit-back `5564f35` (`chore: bump version to 1.0.17 (build 18) [skip ci]`).
-- **Version at HEAD (`5564f35`):** versionCode=18, versionName="1.0.17".
+- **Version (авто-bump коммит `5564f35`):** versionCode=18, versionName="1.0.17".
 - **Release:** `AgentBridge Hub v1.0.17` — `app-release-unsigned.apk` (25 174 878 байт, sha256 `0f6ec31def9ef3bdc0e0a54f47bbb3a31da7929b59287967e56aece32c6a2e3f`), `app-release-unsigned.apk.sha256` (121 байт).
 
 ### Known process caveat (verified, not a defect)
