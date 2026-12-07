@@ -1,9 +1,14 @@
 package com.ridmark.agentbridgehub.network
 
 import io.ktor.client.*
+import io.ktor.client.plugins.contentnegotiation.*
+import io.ktor.client.plugins.logging.*
 import io.ktor.client.request.*
-import io.ktor.client.response.*
 import io.ktor.http.*
+import io.ktor.serialization.kotlinx.json.*
+import kotlinx.coroutines.flow.flow
+import kotlinx.serialization.Serializable
+import kotlinx.serialization.encodeToString
 import kotlinx.serialization.json.Json
 
 /**
@@ -21,21 +26,20 @@ class OpenAiCompatibleClient(
 
     override suspend fun listModels(): List<ModelInfo> {
         if (!enabled) return emptyList()
-        val body = httpClient.get(config.baseUrl + "/models") {
+        val response = httpClient.get(config.baseUrl + "/models") {
             header("Authorization", "Bearer ${config.apiKey}")
             contentType(ContentType.Application.Json)
-        }.bodyAsText()
-        val resp = Json.decodeFromString<ModelsResponse>(body)
-        return resp.data ?: emptyList()
+        }.body<ModelsResponse>()
+        return response?.data ?: emptyList()
     }
 
     override suspend fun chat(request: ChatRequest): ChatResponse {
         if (!enabled) return ChatResponse(null, null, null, null)
-        val body = httpClient.post(config.baseUrl + "/chat/completions") {
+        val response = httpClient.post(config.baseUrl + "/chat/completions") {
             header("Authorization", "Bearer ${config.apiKey}")
             contentType(ContentType.Application.Json)
             setBody(request)
-        }.bodyAsText()
-        return Json.decodeFromString<ChatResponse>(body) ?: ChatResponse(null, null, null, null)
+        }.body<ChatResponse>()
+        return response ?: ChatResponse(null, null, null, null)
     }
 }
