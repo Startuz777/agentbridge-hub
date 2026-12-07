@@ -81,10 +81,3 @@ dependencies {
     // Lifecycle runtime
     implementation("androidx.lifecycle:lifecycle-runtime-ktx:2.8.7")
 }
-
-configurations.all {
-    resolutionStrategy {
-        // okhttp-android 5.5.1 requires compileSdk 37; force 4.12.0 compatible with compileSdk 36
-        force("com.squareup.okhttp3:okhttp-android:4.12.0")
-    }
-}
