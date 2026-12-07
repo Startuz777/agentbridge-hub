@@ -1,4 +1,3 @@
-
 package com.ridmark.agentbridgehub.network
 
 import io.ktor.client.*
@@ -10,7 +9,7 @@ import kotlinx.serialization.json.Json
 
 /**
  * Factory for creating a configured Ktor HttpClient.
- * Uses OkHttp engine (works with OkHttp 5.x after compileSdk check disabled).
+ * Uses OkHttp engine with default timeouts (avoids internal field access).
  * ContentNegotiation with kotlinx JSON.
  */
 object HttpClientFactory {
@@ -26,14 +25,6 @@ object HttpClientFactory {
         install(Logging) {
             level = LogLevel.INFO
             logger = Logger.ANDROID
-        }
-        engine {
-            config {
-                connectTimeout = 30_000
-                readTimeout   = 30_000
-                writeTimeout  = 30_000
-                followRedirects(true)
-            }
         }
     }
 }
