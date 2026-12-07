@@ -23,12 +23,15 @@ data class ConnectionCard(
     /** Sample cURL request for SSE. */
     val sampleSseCurl: String,
 
-    /** Sample cURL request for WebSocket. */
-    val sampleWsCurl: String,
-
     /** Ready-to-paste system instruction for the agent. */
     val systemInstruction: String,
 
-    /** Brief description of the connection mode. */
-    val modeDescription: String = "Long-Polling / SSE / WebSocket via port 8080"
+    /**
+     * Brief description of the connection mode.
+     *
+     * Only the endpoints that really exist on [ExternalAgentServer] are advertised:
+     * long-polling (`/agent/{key}/poll`) and SSE (`/agent/{key}/sse`). There is no
+     * WebSocket endpoint, so a `ws://.../ws` sample must never be offered again.
+     */
+    val modeDescription: String = "Long-Polling / SSE via port 8080"
 )

@@ -28,7 +28,7 @@ object HubKeyAuth {
 
     /**
      * Extracts a hub key from connection parameters (query/header).
-     * For WebSocket/SSE/long-polling, the key is typically passed as URL parameter or handshake header.
+     * For SSE / long-polling the key is passed as a URL query parameter.
      */
     fun extractHubKey(params: Map<String, String>?): String? {
         return params?.get("key") ?: params?.get("hub_key")

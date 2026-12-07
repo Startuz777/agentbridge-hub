@@ -264,3 +264,12 @@
 - **Release:** `AgentBridge Hub v1.0.18` — ассеты `app-release.apk` (подписанный, 25 191 266 байт) и `app-release.apk.sha256` (SHA-256 `5b93e64f4bc5dec97cb88eba200fa133c0e5505b70ba12f70295b6cffa330d3c`).
 - **Независимая проверка (локально, openssl + python):** в APK найден APK Signing Block с ID `0x7109871a` (v2); SHA-256 публичного ключа подписанта `eb4bd06e0dad49fe2a2bd3be568453a1146c921affdc975f70b4f72525ea21c9` совпадает с SHA-256 публичного ключа сертификата нашего keystore → APK подписан именно проектным ключом. SHA-256 скачанного APK совпал с `.sha256` из релиза.
 - **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.
+## Commit 17 — Удаление мёртвой ссылки на несуществующий `/ws` (в работе)
+
+- **Goal:** убрать из Connection Card рекламу WebSocket-эндпоинта, которого сервер не реализует, и привести описание режимов к фактическим (`Long-Polling / SSE via port 8080`).
+- **Completed:**
+  - `external/ConnectionCard.kt`: удалено поле `sampleWsCurl` (`ws://.../ws`); `modeDescription` по умолчанию = `"Long-Polling / SSE via port 8080"` с комментарием, что WebSocket-эндпоинта нет.
+  - `external/ExternalAgentServer.kt`: удалена передача `sampleWsCurl` в `ConnectionCard` при выдаче `/agent/{key}/card`.
+  - Эндпоинты `/agent/{key}/poll`, `/agent/{key}/sse`, `/agent/{key}/messages`, `/health` не изменялись.
+- **Pushed to GitHub:** да
+- **CI verification:** ожидается (локальная сборка невозможна — PaX в песочнице).

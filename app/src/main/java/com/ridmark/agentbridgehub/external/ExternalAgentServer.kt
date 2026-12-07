@@ -44,7 +44,6 @@ class ExternalAgentServer(private val bridge: OrchestratorBridge? = null) {
                             token = HubKeyAuth.maskedKey(key),
                             sampleLongPollCurl = "curl -s \"http://$lanIp:$port/agent/$key/poll?hubKey=$hubKey\"",
                             sampleSseCurl = "curl -N -s \"http://$lanIp:$port/agent/$key/sse?hubKey=$hubKey\"",
-                            sampleWsCurl = "ws://$lanIp:$port/agent/$key/ws?hubKey=$hubKey",
                             systemInstruction = "Use the above endpoints to poll, stream, or send messages. Include hubKey query param.",
                             modeDescription = "Long-Polling / SSE via port $port"
                         )
