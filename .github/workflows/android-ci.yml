@@ -18,7 +18,6 @@ jobs:
       # Secrets are mapped to env vars at job level: the `secrets` context is not
       # available inside step-level `if` conditions.
       RELEASE_KEYSTORE_BASE64: ${{ secrets.RELEASE_KEYSTORE_BASE64 }}
-      KEYSTORE_PATH: ${{ runner.temp }}/agentbridge-release.jks
 
     steps:
       - name: Checkout repository
@@ -75,8 +74,12 @@ jobs:
           grep 'v' app/src/main/java/com/ridmark/agentbridgehub/ui/composers/MainActivity.kt || echo "MainActivity version text not found (expected in Commit 3+)"
 
       - name: Decode release keystore
-        if: env.RELEASE_KEYSTORE_BASE64 != ''
         run: |
+          if [ -z "${RELEASE_KEYSTORE_BASE64}" ]; then
+            echo "RELEASE_KEYSTORE_BASE64 is not configured — the release APK will stay unsigned"
+            exit 0
+          fi
+          KEYSTORE_PATH="${RUNNER_TEMP}/agentbridge-release.jks"
           printf '%s' "${RELEASE_KEYSTORE_BASE64}" | base64 -d > "${KEYSTORE_PATH}"
           chmod 600 "${KEYSTORE_PATH}"
           if [ ! -s "${KEYSTORE_PATH}" ]; then
@@ -87,17 +90,18 @@ jobs:
 
       - name: Build Release APK
         env:
-          RELEASE_KEYSTORE_PATH: ${{ runner.temp }}/agentbridge-release.jks
           RELEASE_STORE_PASSWORD: ${{ secrets.RELEASE_STORE_PASSWORD }}
           RELEASE_KEY_ALIAS: ${{ secrets.RELEASE_KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.RELEASE_KEY_PASSWORD }}
           RELEASE_STORE_TYPE: PKCS12
         run: |
+          export RELEASE_KEYSTORE_PATH="${RUNNER_TEMP}/agentbridge-release.jks"
           gradle assembleRelease --no-daemon --stacktrace --max-workers=1
 
       - name: Remove temporary keystore
         if: always()
         run: |
+          KEYSTORE_PATH="${RUNNER_TEMP}/agentbridge-release.jks"
           rm -f "${KEYSTORE_PATH}"
           if [ -e "${KEYSTORE_PATH}" ]; then
             echo "ERROR: temporary keystore ${KEYSTORE_PATH} still exists"
