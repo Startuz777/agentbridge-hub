@@ -101,3 +101,11 @@
 - **Green CI:** Run #47791568241 (Mode B) + Run #47792423984 (state merge).
 - **Version:** versionCode=6, versionName=1.0.5.
 - **State files:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md all updated.
+
+## Commit 9 — ExternalAgentServer.kt Integration (in-progress)
+
+- **Attempted:** Connected `ExternalAgentServer.kt` endpoints (`/agent/{key}/messages`, `/poll`, `/sse`) to `TurnManager`, `DecisionManager`, `TaskLockManager`, Room DAOs.
+- **Obstacle:** KSP `MissingType: KeyEntity references non-present type`. Root cause: duplicate entity definitions between `Project.kt` and `AppDatabase.kt` causing unresolved types during compilation.
+- **Status:** Blocked by KSP/Meta-Inf duplicate errors; Mode B not yet green CI.
+- **Next:** Report status; consider whether to continue or reset.
+

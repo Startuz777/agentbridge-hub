@@ -1,6 +1,6 @@
 {
-  "phase": "Commit 8",
-  "last_commit_goal": "Mode B: ExternalAgentServer.kt (Ktor 3.6.2 embedded server, port 8080, hub key auth, Long-Polling/SSE endpoints), green CI",
+  "phase": "Commit 9 (integration blocked)",
+  "last_commit_goal": "Mode B: connect ExternalAgentServer.kt to orchestrator/Room — blocked by KSP MissingType",
   "completed_modules": [
     "settings.gradle.kts",
     "root build.gradle.kts",
@@ -51,11 +51,13 @@
     "CI workflow (--max-workers=1)",
     "gradle.properties (workers.max=1, jvmargs=-Xmx4g, enableIncrementalResourceMerging=false)",
     "ExternalAgentServer.kt (Mode B: embedded server, /health, /agent/{key}/card, /poll, /sse, /messages; hub key auth)",
-    "packaging excludes for netty META-INF duplicates (license, INDEX.LIST, native-image, io.netty*)"
+    "packaging excludes for netty META-INF duplicates (license, INDEX.LIST, native-image, io.netty*)",
+    "ExternalAgentServer.kt minimal Long-Polling/SSE implementation (no WebSocket)"
   ],
   "pending_modules": [
-    "WebSocket endpoint (requires ktor-server-websockets plugin DSL)"
+    "Full orchestrator integration (TurnManager/DecisionManager/TaskLockManager/Room)",
+    "WebSocket endpoint"
   ],
-  "active_locks_or_notes": "Mode B ExternalAgentServer.kt implemented and green CI achieved (run #47791568241 + #47792423984). Version: code=6, name=1.0.5. WebSocket endpoint not yet implemented.",
-  "next_action": "Verify green CI, report Mode B completion; consider WebSocket plugin integration in a future block."
+  "active_locks_or_notes": "Mode B integration blocked by KSP MissingType on KeyEntity (Instant type resolution). Requires dedicated fix beyond incremental scope.",
+  "next_action": "Report status, decide on reset or dedicated investigation"
 }

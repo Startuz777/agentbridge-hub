@@ -141,3 +141,11 @@
 - **Green CI achieved:** Run **#47791568241** (conclusion: success).
 - **Version:** `versionCode=6`, `versionName=1.0.5`.
 - **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.
+
+## Commit 9 — Integration: ExternalAgentServer.kt + Orchestrator (in-progress)
+
+- **Attempted:** Wired `ExternalAgentServer.kt` endpoints (`/poll`, `/sse`, `/messages`) to `TurnManager`, `DecisionManager`, `TaskLockManager` and Room (`AppDatabase` v3 DAOs: TaskDao, MessageDao, AgentKeyDao, TaskLockDao, ProjectDao).
+- **Obstacle:** KSP `MissingType` error on `KeyEntity` references non-present type, persisting across multiple attempts to integrate Mode B server. Root cause appears to be KSP/Kotlin version mismatch with Room/Meta-Inf duplicate handling and Instant type resolution.
+- **Status:** Integration block blocked by KSP/Meta-Inf duplicate errors. Will require dedicated investigation beyond incremental blocks.
+- **Next:** Report status; consider whether to continue Mode B integration in future incremental blocks or reset to last known green state.
+

@@ -254,3 +254,11 @@
   - ExternalAgentServer.kt kept minimal (respondText only) to avoid Ktor API friction; WebSocket endpoint not yet implemented (declared in ConnectionCard sampleWsCurl).
 - **Self-verification:** CI green (run #47791568241, #47792423984).
 - **Version:** versionCode=6, versionName=1.0.5.
+
+## Commit 9 — ExternalAgentServer.kt Integration (in-progress)
+
+- **Attempted:** Connected `ExternalAgentServer.kt` endpoints (`/poll`, `/sse`, `/messages`) to `TurnManager`, `DecisionManager`, `TaskLockManager`, Room DAOs.
+- **Obstacle:** KSP `MissingType: KeyEntity references non-present type`. Root cause: duplicate entity definitions between Project.kt and AppDatabase.kt, plus unresolved Instant type resolution in KSP/Kotlin.
+- **Status:** Blocked by KSP/Meta-Inf duplicate errors; Mode B not yet green CI.
+- **Next:** Report status; consider whether to continue or reset.
+
