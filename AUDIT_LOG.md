@@ -262,3 +262,11 @@
 - **Status:** Blocked by KSP/Meta-Inf duplicate errors; Mode B not yet green CI.
 - **Next:** Report status; consider whether to continue or reset.
 
+
+## Commit 10 — ExternalAgentServer.kt Integration (in-progress)
+
+- **Attempted:** Connected ExternalAgentServer endpoints to orchestrator/Room.
+- **Obstacle:** KSP MissingType on KeyEntity; duplicate entity definitions.
+- **Status:** Blocked; not green CI.
+- **Next:** Report status; consider reset or dedicated investigation.
+

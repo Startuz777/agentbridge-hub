@@ -1,5 +1,5 @@
 {
-  "phase": "Commit 9 (integration blocked)",
+  "phase": "Commit 10 (integration blocked)",
   "last_commit_goal": "Mode B: connect ExternalAgentServer.kt to orchestrator/Room — blocked by KSP MissingType",
   "completed_modules": [
     "settings.gradle.kts",
@@ -52,7 +52,8 @@
     "gradle.properties (workers.max=1, jvmargs=-Xmx4g, enableIncrementalResourceMerging=false)",
     "ExternalAgentServer.kt (Mode B: embedded server, /health, /agent/{key}/card, /poll, /sse, /messages; hub key auth)",
     "packaging excludes for netty META-INF duplicates (license, INDEX.LIST, native-image, io.netty*)",
-    "ExternalAgentServer.kt minimal Long-Polling/SSE implementation (no WebSocket)"
+    "ExternalAgentServer.kt minimal Long-Polling/SSE implementation (no WebSocket)",
+    "ExternalAgentServer.kt minimal Long-Polling/SSE implementation"
   ],
   "pending_modules": [
     "Full orchestrator integration (TurnManager/DecisionManager/TaskLockManager/Room)",

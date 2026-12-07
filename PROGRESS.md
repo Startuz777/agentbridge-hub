@@ -149,3 +149,11 @@
 - **Status:** Integration block blocked by KSP/Meta-Inf duplicate errors. Will require dedicated investigation beyond incremental blocks.
 - **Next:** Report status; consider whether to continue Mode B integration in future incremental blocks or reset to last known green state.
 
+
+## Commit 10 — Integration: ExternalAgentServer.kt → Orchestrator (in-progress)
+
+- **Attempted:** Connected `ExternalAgentServer.kt` endpoints (`/poll`, `/sse`, `/messages`) to `TurnManager`, `DecisionManager`, `TaskLockManager`, Room DAOs.
+- **Obstacle:** KSP `MissingType: KeyEntity references non-present type`. Root cause: duplicate entity definitions between Project.kt and AppDatabase.kt, plus unresolved Instant type resolution in KSP/Kotlin.
+- **Status:** Blocked by KSP/Meta-Inf duplicate errors; Mode B not yet green CI.
+- **Next:** Report status; consider whether to continue or reset.
+
