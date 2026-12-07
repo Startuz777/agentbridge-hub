@@ -1,6 +1,6 @@
 {
-  "phase": "Commit 12 (Real SSE /sse streaming endpoint)",
-  "last_commit_goal": "Mode B: implement real SSE on /agent/{key}/sse (ContentType.Text.EventStream, bridge.pending(key) polling, disconnect handling) and clean unused WebSocket imports in ExternalAgentServer.kt; green CI achieved",
+  "phase": "Commit 14 (Real streaming SSE via respondTextWriter)",
+  "last_commit_goal": "Mode B: implement real streaming SSE on /agent/{key}/sse using respondTextWriter with periodic bridge.pending(key) events and disconnect/cancellation handling; clean unused WebSocket imports in ExternalAgentServer.kt; green CI achieved",
   "completed_modules": [
     "settings.gradle.kts",
     "root build.gradle.kts",
@@ -43,6 +43,7 @@
     "gradle.properties (workers.max=1, jvmargs=-Xmx4g, enableIncrementalResourceMerging=false)",
     "ExternalAgentServer.kt (embedded Ktor server port 8080, hub key auth, /poll, /sse, /messages, /card)",
     "ExternalAgentServer.kt (/sse real SSE: ContentType.Text.EventStream, bridge.pending(key) polling, IOException client disconnect handling)",
+    "ExternalAgentServer.kt (/sse real streaming via respondTextWriter: periodic bridge.pending(key) events, data: <json>\\n\\n, IOException -> disconnect, CancellationException rethrow)",
     "Removed unused WebSocket imports from ExternalAgentServer.kt (webSocket, incoming, outgoing, Frame, CloseReason)",
     "packaging excludes for netty META-INF duplicates",
     "OrchestratorBridge (TurnManager integration, Decision recording, TaskLock acquire/release)",
@@ -51,6 +52,6 @@
     "Green CI achieved: Run #47821819462"
   ],
   "pending_modules": [],
-  "active_locks_or_notes": "Mode B integration complete — ExternalAgentServer endpoints (/health, /agent/{key}/card, /poll, /sse, /messages) wired to TurnManager/DecisionManager/TaskLockManager and Room DAOs. Real SSE at /agent/{key}/sse via ContentType.Text.EventStream polling bridge.pending(key); no WebSocket imports in ExternalAgentServer.kt. Version 1.0.10 (build 11). Green CI on run #73 (success), commit b091378 → 51c40ad.",
-  "next_action": "CI green (#73 success) — commit version bump back to repo if needed; deliver APK to chat; phase complete"
+  "active_locks_or_notes": "Mode B integration complete — ExternalAgentServer endpoints (/health, /agent/{key}/card, /poll, /sse, /messages) wired to TurnManager/DecisionManager/TaskLockManager and Room DAOs. Real SSE at /agent/{key}/sse via respondTextWriter(ContentType.Text.EventStream, writer: suspend Writer.() -> Unit) with periodic bridge.pending(key) events as data: <json>\\n\\n; IOException -> disconnect handling; CancellationException rethrow; no WebSocket imports in ExternalAgentServer.kt. Version 1.0.13 (build 14). Green CI on run #75 (success), commit d051c5f → 48521de.",
+  "next_action": "CI green (#75 success) — version auto-bumped by CI to 1.0.13 (build 14); deliver APK to chat; phase complete"
 }

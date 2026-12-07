@@ -213,3 +213,16 @@
 - **Version:** versionCode=11, versionName="1.0.10".
 - **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.
 
+
+## Commit 13 — Real Streaming SSE via respondTextWriter (completed)
+
+- **Goal:** Implement genuine streaming SSE at `/agent/{key}/sse` using Ktor 3.6.2 `respondTextWriter(ContentType.Text.EventStream, writer: suspend Writer.() -> Unit)`.
+- **Completed:**
+  - `ExternalAgentServer.kt`: `/sse` now streams real events from `bridge.pending(key)` in a `while (true)` loop, writing `data: <json>\n\n` and `flush()` every 2s.
+  - Client disconnect handled via `IOException` → `break`; coroutine cancellation via `CancellationException` rethrow; generic errors → 1s retry.
+  - Kept `key` presence check and `HubKeyAuth.isValidHubKey(hubKey)` validation.
+  - No `/ws` endpoint, no new UI screens.
+- **Commits:** `48521de` (feat: implement real streaming SSE) + CI auto-bump `d051c5f` (1.0.13, build 14).
+- **Green CI:** Run #75 — success (headSha `48521de`), no failure iterations.
+- **Version:** versionCode=14, versionName="1.0.13" (auto-bumped by CI after successful build).
+- **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.

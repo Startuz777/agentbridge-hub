@@ -320,6 +320,37 @@
 
 ---
 
+## Commit 14 — Real Streaming SSE via respondTextWriter (completed)
+
+### Self-Verification Checks (per Section 1.2)
+
+| Check | Status | Notes |
+|-------|--------|-------|
+| **Atomicity** | ✅ | Single logical change: replace single-respondText SSE stub with genuine streaming via `respondTextWriter`. No unrelated refactors. |
+| **Contract & Type Consistency** | ✅ | `ContentType.Text.EventStream`; `bridge.pending(key)` returns `String`; SSE line format `data: <json>\n\n` via `Writer.write(String)`. |
+| **No Critical Stubs** | ✅ | `/sse` now streams real pending events from `OrchestratorBridge.pending(key)` in a loop instead of a one-off constant. |
+| **Security & Permission Hygiene** | ✅ | SSE endpoint guarded by `key` presence check + `HubKeyAuth.isValidHubKey(hubKey)`. No hardcoded tokens/secrets. |
+| **Documentation Parity** | ✅ | STATE.json, HANDOFF.md, PROGRESS.md, AUDIT_LOG.md updated for Commit 14. |
+
+### Issues/Blockers Found & Fixes
+
+- **Issue**: Prior suspend-lambda SSE (`suspend sink -> { ... sink.writeText(...) ... delay(...) }`) did not compile with Ktor 3.6.2 (KSP/Kotlin compiler rejection).
+  - **Fix**: Switched to `call.respondTextWriter(ContentType.Text.EventStream, writer = { ... })` with `Writer.write(String)`, `flush()`, `kotlinx.coroutines.delay(2000)`, plus `IOException`/`CancellationException` handling.
+- **Issue**: Version auto-bumped by CI to `1.0.13` (build 14) after successful build; state files were stale at `1.0.10` (build 11).
+  - **Fix**: State files synced to versionCode=14 / versionName="1.0.13" and run #75 result.
+
+### Successful Run Details
+- **Run #75** — conclusion: success, headSha `48521de` → CI commit-back `d051c5f`.
+- **CI steps:** all passed including `kspReleaseKotlin` and `gradle assembleRelease`.
+- **APK:** built and uploaded via GitHub Actions; SHA-256 verified.
+- **Version:** versionCode=14, versionName="1.0.13".
+
+### Status
+
+✅ **Commit 14 self-verification passed**. CI green on run #75.
+
+---
+
 ## Commit 9 — ExternalAgentServer.kt Integration (in-progress)
 ...
 
