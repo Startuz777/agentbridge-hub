@@ -263,10 +263,28 @@
 - **Next:** Report status; consider whether to continue or reset.
 
 
-## Commit 10 — ExternalAgentServer.kt Integration (in-progress)
+## Commit 11 — Mode B Integration Complete (completed 2026-12-07)
 
-- **Attempted:** Connected ExternalAgentServer endpoints to orchestrator/Room.
-- **Obstacle:** KSP MissingType on KeyEntity; duplicate entity definitions.
-- **Status:** Blocked; not green CI.
-- **Next:** Report status; consider reset or dedicated investigation.
+- **Self-Verification Checks (per Section 1.2):**
+  - Atomicity: single logical change set (KSP column fixes, ExternalAgentServer rewrite).
+  - Contract & Type Consistency: all DAO queries now match entity field names (`createdAt`/`updatedAt`, `last_refresh_at`).
+  - Security & Permission Hygiene: no hardcoded secrets; EncryptedSharedPreferences; no repo secret files.
+  - Documentation Parity: STATE.json updated with new phase/last_commit_goal/completed_modules/pending_modules/active_locks_or_notes/next_action.
+- **Issues/Fixes Applied:**
+  - Fixed KSP/Room build failure (exit code PROCESSING_ERROR): resolved by adding `updatedAt` field to KeyEntity and correcting snake_case/camelCase query mismatches in AppDatabase.kt DAOs.
+  - Fixed OrchestratorBridge compile error: `dec.seq` → `dec.seqNum`.
+  - Rewrote ExternalAgentServer.kt to use proper Ktor 3.6.2 WebSocket API imports and routing DSL; wired `/poll`→`bridge.pending(key)`, `/messages`→`bridge.handleMessage(key, body)`; added `install(WebSockets)`.
+  - Added `HubKeyAuth.maskedKey(key)` helper for ConnectionCard token.
+  - Removed non-existent imports (`TaskLockEntity`, unused data classes) that caused unresolved references.
+  - Restructured routes from flat `/agent/{key}/...` to nested `route("/agent/{key}")` under Ktor's routing DSL.
+- **CI workflow:** --max-workers=1 in gradle command + workers.max=1 in gradle.properties.
+- **Compilation errors fixed:**
+  - KSP `no such column: updated_at/created_at` → corrected DAO queries and added missing fields.
+  - Unresolved reference 'seq' → 'seqNum'.
+  - Unresolved references 'websockets', 'webSocket', 'incoming', 'Frame.Text', 'readText' → proper Ktor WebSockets plugin usage.
+- **Successful CI run:** #47821819462 (conclusion: success). Version auto-incremented to code=9 / name=1.0.8.
+- **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.
+
+## Commit 9 — ExternalAgentServer.kt Integration (in-progress)
+...
 

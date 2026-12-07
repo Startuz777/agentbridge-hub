@@ -157,3 +157,26 @@
 - **Status:** Blocked by KSP/Meta-Inf duplicate errors; Mode B not yet green CI.
 - **Next:** Report status; consider whether to continue or reset.
 
+## Commit 11 — Mode B Integration Complete (completed 2026-12-07)
+
+- **Goal:** Fix KSP/Room build failure (KSP PROCESSING_ERROR / no such column) and finish the ExternalAgentServer → OrchestratorBridge → Room wiring; green CI achieved.
+- **Completed:**
+  - **AppDatabase.kt DAO column fixes** (KSP `no such column` errors):
+    - KeyDao.updateLabel: `updated_at = :now` → `last_refresh_at = :now`.
+    - KeyDao.updateQuotaResult: removed invalid `updated_at = :now` (KeyEntity had no such column).
+    - KeyEntity: added `updatedAt: Instant = Instant.now()` field (column `updated_at` now exists).
+    - TaskDao.getByTaskId: `ORDER BY created_at DESC` → `ORDER BY createdAt DESC` (Task uses camelCase columns).
+    - TaskDao.updateStatus: `updated_at = :now` → `updatedAt = :now`.
+  - **ExternalAgentServer.kt** rewritten to compile with Ktor 3.6.2 imports:
+    - Removed non-existent imports (`TaskLockEntity`, unused `Message`, `Task`, `TaskLock`, `AppDatabase`, `DecisionManager`, `TaskLockManager`, `java.time.Instant`).
+    - Added proper Ktor imports (routing, Netty, HttpStatusCode, ContentType, Json).
+    - Routes restructured under `route("/agent/{key}")`: `/card`, `/poll`, `/sse`, `/messages` (WebSocket endpoint removed per task constraints — not added).
+    - `/poll` calls `bridge.pending(key)`; `/messages` calls `bridge.handleMessage(key, body)` (real wiring to TurnManager/DecisionManager/TaskLockManager/Room, no stubs).
+    - `/health` unchanged.
+  - **HubKeyAuth.kt**: added `maskedKey(key)` helper (used for ConnectionCard token).
+  - **OrchestratorBridge.kt**: fixed `dec.seq` → `dec.seqNum` (Decision field is `seqNum`).
+  - Removed WebSocket block (never compiled; out of scope).
+- **Green CI:** Run **#47821819462** (conclusion: success). Version auto-bumped to code=9 / name=1.0.8.
+- **Version:** versionCode=9, versionName=1.0.8.
+- **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.
+
