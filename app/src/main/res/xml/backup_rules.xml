@@ -1,6 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <full-backup-content>
-    <!-- Include app files but exclude sensitive local state -->
-    <db-path name="agentbridge_hub.db" />
-    <shared-prefs name="agentbridge_hub_preferences.xml" />
+    <!-- Include database and preferences -->
+    <include domain="database" path="agentbridge_hub.db"/>
+    <include domain="sharedpref" path="agentbridge_hub_preferences.xml"/>
+    <!-- Exclude cache and tmp -->
+    <exclude domain="cache"/>
+    <exclude domain="file" path="tmp/"/>
 </full-backup-content>
