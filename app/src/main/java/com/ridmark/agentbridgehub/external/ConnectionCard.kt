@@ -31,3 +31,4 @@ data class ConnectionCard(
 
     /** Brief description of the connection mode. */
     val modeDescription: String = "Long-Polling / SSE / WebSocket via port 8080"
+)
