@@ -98,7 +98,7 @@ class InstantConverter {
     fun fromInstant(instant: Instant?): Long? = instant?.toEpochMilli()
 
     @TypeConverter
-    fun toEpochMilli(instant: Instant?): Long = instant?.toEpochMilli()
+    fun fromEpochMillis(millis: Long?): Instant? = millis?.let { Instant.ofEpochMilli(it) }
 }
 
 @Entity(tableName = "keys")
