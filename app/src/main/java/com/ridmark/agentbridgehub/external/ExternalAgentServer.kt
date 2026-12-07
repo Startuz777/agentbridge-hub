@@ -37,7 +37,11 @@ fun startServer(mode: String = "local", port: Int = DEFAULT_PORT) {
                 /** Long-Polling endpoint: GET /agent/{key}/poll */
                 route("/agent/{key}/poll") {
                     get {
-                        val key = call.pathParameters["key"] ?: return@get call.respond(HttpStatusCode.BadRequest)
+                        val key = call.pathParameters["key"]
+                        if (key == null) {
+                            call.respond(HttpStatusCode.BadRequest)
+                            return@get
+                        }
                         if (!HubKeyAuth.isValidHubKey(call.queryParameters["key"] ?: "")) {
                             call.respond(HttpStatusCode.Unauthorized, "Invalid or missing hub key")
                             return@get
@@ -53,7 +57,11 @@ fun startServer(mode: String = "local", port: Int = DEFAULT_PORT) {
                 /** SSE endpoint: GET /agent/{key}/ssevents */
                 route("/agent/{key}/ssevents") {
                     get {
-                        val key = call.pathParameters["key"] ?: return@get call.respond(HttpStatusCode.BadRequest)
+                        val key = call.pathParameters["key"]
+                        if (key == null) {
+                            call.respond(HttpStatusCode.BadRequest)
+                            return@get
+                        }
                         if (!HubKeyAuth.isValidHubKey(call.queryParameters["key"] ?: "")) {
                             call.respond(HttpStatusCode.Unauthorized, "Invalid or missing hub key")
                             return@get
@@ -68,7 +76,11 @@ fun startServer(mode: String = "local", port: Int = DEFAULT_PORT) {
                 /** WebSocket endpoint: GET /agent/{key}/ws */
                 route("/agent/{key}/ws") {
                     webSocket {
-                        val key = call.pathParameters["key"] ?: return@webSocket
+                        val key = call.pathParameters["key"]
+                        if (key == null) {
+                            close(CloseReason(CloseReason.Codes.UnexpectedCondition, "Missing key"))
+                            return@webSocket
+                        }
                         if (!HubKeyAuth.isValidHubKey(call.queryParameters["key"] ?: "")) {
                             close(CloseReason(CloseReason.Codes.PolicyViolation, "Invalid hub key"))
                             return@webSocket
