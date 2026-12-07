@@ -389,3 +389,38 @@
 ### Status
 
 ✅ **Commit 15 self-verification passed.** CI зелёный на Run #78.
+
+---
+
+## Milestone: Commit 16 — Release APK Signing with Project Keystore
+
+### Self-Verification Checks
+
+| Check | Status | Notes |
+|-------|--------|-------|
+| **Atomicity** | ⚠️ | Три коммита вместо одного: `88d8ef9` (feat) + два fix-коммита по CI (`3ca939e`, `f4b4051`). Причина: первые две попытки упали на валидации workflow (GitHub запрещает `secrets` в step-level `if` и `runner` в job-level `env`) — исправление потребовало отдельных коммитов, чтобы не переписывать историю force-push'ем. |
+| **No secrets in git** | ✅ | `agentbridge-release.jks` не коммитился; `.gitignore` содержит `*.jks` (строка 12) и `*.keystore`; `git status` не содержит keystore-файлов. Пароли есть только в секретах GitHub и во вложениях чата. |
+| **Safe fallback** | ✅ | `signingConfigs.create("release")` и присвоение `buildTypes.release.signingConfig` выполняются только при наличии всех env-переменных и существующего файла keystore. Иначе `assembleRelease` даёт `app-release-unsigned.apk` без падения. |
+| **Signature verified in CI** | ✅ | Шаг `Locate APK` проверяет `APK Sig Block 42` (v2/v3) или v1-подпись в `META-INF`, и падает, если `RELEASE_KEYSTORE_BASE64` задан, а подписи нет. В Run #82 вывод: `APK signed: true`. |
+| **Signature verified locally** | ✅ | Разбор APK Signing Block: ID `0x7109871a`; SHA-256 SPKI подписанта `eb4bd06e0dad49fe2a2bd3be568453a1146c921affdc975f70b4f72525ea21c9` = SHA-256 SPKI сертификата keystore. SHA-256 APK совпал с `.sha256` релиза. |
+| **Temporary keystore cleanup** | ✅ | Шаг `Remove temporary keystore` с `if: always()`: в Run #82 вывод `Temporary keystore removed`; шаг падает, если файл остался. |
+| **Security & Permission Hygiene** | ✅ | В workflow нет значений секретов в открытом виде: только ссылки `${{ secrets.* }}`; в логах значение base64 не печатается. Keystore в `${RUNNER_TEMP}`, не в рабочей копии репозитория. |
+| **Documentation Parity** | ✅ | STATE.json, HANDOFF.md, PROGRESS.md, AUDIT_LOG.md обновлены под Commit 16. |
+
+### Issues/Blockers Found & Fixes
+
+- **Issue (Run #80):** `Invalid workflow file … (Line: 72, Col: 13): Unrecognized named-value: 'secrets'` — контекст `secrets` недоступен в step-level `if`.
+  - **Fix:** секрет вынесен в `env` уровня job (`3ca939e`).
+- **Issue (Run #81):** `Invalid workflow file … (Line: 21, Col: 22): Unrecognized named-value: 'runner'` — контекст `runner` недоступен в `env` уровня job.
+  - **Fix:** путь временного keystore переведён на shell-переменную `${RUNNER_TEMP}`; проверка наличия секрета перенесена внутрь `run` (`f4b4051`).
+- **Issue:** локальная проверка `keytool`/`apksigner` невозможна — JVM не запускается в песочнице («Failed to mark memory page as executable — check if grsecurity/PaX is enabled»), поэтому keystore создан через openssl в формате PKCS12.
+  - **Следствие:** `storePassword` и `keyPassword` совпадают (ограничение PKCS12); задокументировано в HANDOFF.md и в файле реквизитов.
+
+### Successful Run Details
+- **Run #82** — `databaseId` 47916352392, headSha `f4b4051`, conclusion: success. Все шаги зелёные, включая `Decode release keystore` (2762 байта), `Build Release APK`, `Remove temporary keystore`, `Locate APK` («APK signed: true»).
+- **Version at HEAD (`d973ae2`):** versionCode=19, versionName="1.0.18".
+- **Release:** `AgentBridge Hub v1.0.18` — `app-release.apk` (25 191 266 байт, SHA-256 `5b93e64f4bc5dec97cb88eba200fa133c0e5505b70ba12f70295b6cffa330d3c`), `app-release.apk.sha256` (112 байт).
+
+### Status
+
+✅ **Commit 16 self-verification passed.** Подписанный APK собран в CI, подпись проверена в CI и локально.

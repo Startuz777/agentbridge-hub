@@ -147,3 +147,15 @@
 - **Version (HEAD):** versionCode=18, versionName="1.0.17" (авто-bump CI → `5564f35`, `[skip ci]`). Release `v1.0.17` содержит `app-release-unsigned.apk` (25 174 878 байт).
 - **Next:** замечание на будущее — `pending()` отдаёт только счётчики (`messages`, `pending`), а не тела самих сообщений; расширение схемы ответа затронет и `/poll`, поэтому в этот шаг не входило.
 - **Замечание по процессу:** любой пуш в `main` запускает CI, который авто-инкрементирует версию и коммитит bump обратно (`[skip ci]`). Поэтому docs-коммит, помеченный `[skip ci]`, оставляет state-файлы синхронными с деревом; без него state-файлы сразу отстают на один билд (как было на `0ba05e0`/`677b485`).
+
+## Commit 16 — Release APK Signing with Project Keystore (completed 2026-12-07)
+
+- **Goal:** подпись релизного APK проектным keystore в CI, keystore вне git, пароли в секретах репозитория.
+- **Keystore (файл вне репозитория):** `agentbridge-release.jks` — PKCS12 (openssl 3.3.7; `keytool` недоступен, JVM в песочнице блокируется PaX), RSA 2048, validity 10000 дней (до 2054-04-24), alias `agentbridge`, 2762 байта, SHA-256 `8f01b2872fc5853d0af1c1ed40cb28cc15142cb67ee0d329b06d2d9204a79704`. Рабочая копия: `/var/minis/shared/agentbridge/keystore/`; копии для пользователя: `/var/minis/attachments/agentbridge-release.jks`, `agentbridge-release.jks.b64`, `agentbridge-release-credentials.txt`.
+- **Секреты репозитория (записаны через `gh secret set`):** `RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`. Проверено `gh secret list`.
+- **Gradle:** `app/build.gradle.kts` — signing из env (`RELEASE_KEYSTORE_PATH`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`, опционально `RELEASE_STORE_TYPE`, default `PKCS12`) с безопасным fallback: если чего-то нет или файла нет — релиз собирается без подписи и не падает.
+- **Workflow:** decode base64 → `${RUNNER_TEMP}/agentbridge-release.jks`; сборка получает секреты через `env`; cleanup-шаг `if: always()` удаляет временный keystore; `Locate APK` предпочитает `app-release.apk` и проверяет реальную подпись; SHA-256 и ассет релиза — по подписанному файлу.
+- **CI:** Run #82 (`47916352392`, headSha `f4b4051`) — success, «APK signed: true». До него: Run #80 и Run #81 — failure на валидации workflow (`secrets` в step-level `if`; `runner` в job-level `env`) — исправлено.
+- **Release:** `v1.0.18` — `app-release.apk` (25 191 266 байт) + `.sha256`; SHA-256 `5b93e64f4bc5dec97cb88eba200fa133c0e5505b70ba12f70295b6cffa330d3c`.
+- **Проверка подписи:** публичный ключ подписанта из APK Signing Block совпадает с публичным ключом сертификата keystore (SHA-256 SPKI `eb4bd06e0dad49fe2a2bd3be568453a1146c921affdc975f70b4f72525ea21c9`).
+- **Замечания на будущее:** формат PKCS12 ⇒ `storePassword` и `keyPassword` обязаны совпадать; если keystore будет заменён на настоящий JKS, нужно задать `RELEASE_STORE_TYPE=JKS`. Если `keyPassword` не задан, Gradle берёт значение `storePassword`.

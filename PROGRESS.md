@@ -245,3 +245,22 @@
 - **Version:** versionCode=18, versionName="1.0.17" (авто-bump CI, коммит `5564f35`; docs-коммиты версию не меняют).
 - **Release:** `AgentBridge Hub v1.0.17` — `app-release-unsigned.apk` (25 174 878 байт, sha256 `0f6ec31def9ef3bdc0e0a54f47bbb3a31da7929b59287967e56aece32c6a2e3f`) и `app-release-unsigned.apk.sha256`.
 - **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md — сначала коммитом `b37ed2d` (Run #79, зелёный), затем финальная синхронизация state-файлов с авто-бампом версии (коммит `5564f35`) с `[skip ci]`, чтобы state-файлы не разъехались с версией в дереве.
+
+## Commit 16 — Release APK Signing with Project Keystore (completed 2026-12-07)
+
+- **Goal:** подписывать релизный APK проектным keystore в GitHub Actions; keystore и пароли — в секретах репозитория, файл keystore — не в git.
+- **Keystore:** `agentbridge-release.jks` — RSA 2048, срок действия 10000 дней (2026-12-07 → 2054-04-24), alias `agentbridge`, формат PKCS12 (openssl 3.3.7; JVM в песочнице не запускается из-за PaX, поэтому `keytool` недоступен), размер 2762 байт, SHA-256 `8f01b2872fc5853d0af1c1ed40cb28cc15142cb67ee0d329b06d2d9204a79704`. Пароли — случайные 32 символа; в PKCS12 пароль хранилища и пароль ключа совпадают (`RELEASE_STORE_PASSWORD == RELEASE_KEY_PASSWORD`).
+- **Git:** файл keystore не коммитился. `.gitignore` уже содержал `*.jks` (строка 12) и `*.keystore` — правок не потребовалось.
+- **Секреты GitHub Actions (записаны `gh secret set`, 2026-12-07 20:48 UTC):** `RELEASE_KEYSTORE_BASE64`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`.
+- **`app/build.gradle.kts`:** подпись настраивается из переменных окружения `RELEASE_KEYSTORE_PATH`, `RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD` (+ опциональная `RELEASE_STORE_TYPE`, по умолчанию `PKCS12`). `signingConfigs.create("release")` и `buildTypes.release.signingConfig` создаются только если все значения заданы и файл keystore существует; иначе релизная сборка просто остаётся неподписанной и не падает.
+- **Workflow `.github/workflows/android-ci.yml`:**
+  - шаг `Decode release keystore`: base64 → `${RUNNER_TEMP}/agentbridge-release.jks`, `chmod 600`, проверка непустого файла; при отсутствии секрета шаг завершается без ошибки с пометкой «release APK will stay unsigned»;
+  - шаг `Build Release APK`: секреты передаются через `env` (`RELEASE_STORE_PASSWORD`, `RELEASE_KEY_ALIAS`, `RELEASE_KEY_PASSWORD`, `RELEASE_STORE_TYPE=PKCS12`), `RELEASE_KEYSTORE_PATH` экспортируется в shell;
+  - шаг `Remove temporary keystore` с `if: always()`: удаляет временный `.jks` и падает, если файл остался;
+  - шаг `Locate APK`: сначала ищет подписанный `app-release.apk`, затем любой APK; проверяет фактическую подпись (наличие `APK Sig Block 42` или v1-подписи в `META-INF`), и завершается ошибкой, если `RELEASE_KEYSTORE_BASE64` задан, а APK не подписан;
+  - SHA-256 считается для найденного (подписанного) APK; заметки релиза отражают статус подписи.
+- **Commits:** `88d8ef9` (feat: signing config + workflow), `3ca939e` (fix: `secrets` нельзя использовать в step-level `if`), `f4b4051` (fix: `runner` context недоступен в `env` уровня job → `RUNNER_TEMP`), авто-bump CI `d973ae2` (1.0.18, build 19).
+- **CI:** Run #80 (`47915890661`) — failure: «Invalid workflow file … Unrecognized named-value: 'secrets'» (строка 72); Run #81 (`47916145705`) — failure: «Unrecognized named-value: 'runner'» (строка 21); Run #82 (`47916352392`) — **success**: `Decode release keystore` (2762 байт), `Build Release APK`, `Remove temporary keystore`, `Locate APK` → «APK signed: true», `app-release.apk` (25 191 266 байт), все шаги зелёные.
+- **Release:** `AgentBridge Hub v1.0.18` — ассеты `app-release.apk` (подписанный, 25 191 266 байт) и `app-release.apk.sha256` (SHA-256 `5b93e64f4bc5dec97cb88eba200fa133c0e5505b70ba12f70295b6cffa330d3c`).
+- **Независимая проверка (локально, openssl + python):** в APK найден APK Signing Block с ID `0x7109871a` (v2); SHA-256 публичного ключа подписанта `eb4bd06e0dad49fe2a2bd3be568453a1146c921affdc975f70b4f72525ea21c9` совпадает с SHA-256 публичного ключа сертификата нашего keystore → APK подписан именно проектным ключом. SHA-256 скачанного APK совпал с `.sha256` из релиза.
+- **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.
