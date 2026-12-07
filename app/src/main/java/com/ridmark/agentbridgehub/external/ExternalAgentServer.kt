@@ -11,7 +11,7 @@ import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.Serializable
 
-class ExternalAgentServer(applicationContext: ApplicationContext) {
+class ExternalAgentServer {
 
     private val lanIp: String = LanIpDetector.getLanIp() ?: "127.0.0.1"
 
@@ -20,7 +20,7 @@ class ExternalAgentServer(applicationContext: ApplicationContext) {
             routing {
                 route("/agent/{key}") {
                     get {
-                        val key = call.pathParameters["key"] ?: return@get call.respond(400, "Missing key")
+                        val key = call.parameters["key"]?.value ?: return@get call.respond(400, "Missing key")
                         val queryKey = call.queryParameters["key"] ?: return@get call.respond(401, "Missing query key")
                         if (!HubKeyAuth.isValidHubKey(queryKey)) {
                             return@get call.respond(401, "Invalid or missing hub key")
@@ -38,7 +38,7 @@ class ExternalAgentServer(applicationContext: ApplicationContext) {
                         ))
                     }
                     get("/poll") {
-                        val key = call.pathParameters["key"] ?: return@get call.respond(400, "Missing key")
+                        val key = call.parameters["key"]?.value ?: return@get call.respond(400, "Missing key")
                         val queryKey = call.queryParameters["key"] ?: return@get call.respond(401, "Missing query key")
                         if (!HubKeyAuth.isValidHubKey(queryKey)) {
                             return@get call.respond(401, "Invalid or missing hub key")
@@ -47,8 +47,8 @@ class ExternalAgentServer(applicationContext: ApplicationContext) {
                         call.respond(Json.encodeToString(PollResponse(sessionId)))
                     }
                     get("/ssevents") {
-                        val key = call.pathParameters["key"] ?: return@get call.respond(400, "Missing key")
-                        val queryKey = call.queryParameters["key"] ?: return@get call.respond(401, "Missing query key")
+                        val key = call.parameters["key"]?.value ?: return@get call.respond(400, "Missing key")
+                        val queryKey = call.queryParameters["key"] ?: return@get call.respond(401, "Missing hub key")
                         if (!HubKeyAuth.isValidHubKey(queryKey)) {
                             return@get call.respond(401, "Invalid or missing hub key")
                         }
@@ -59,22 +59,15 @@ class ExternalAgentServer(applicationContext: ApplicationContext) {
                         }
                     }
                     ws("/ws") {
-                        val key = call.pathParameters["key"] ?: return@ws call.close(4001, "Missing key")
-                        val queryKey = call.queryParameters["key"] ?: return@ws call.close(4001, "Missing query key")
+                        val key = call.parameters["key"]?.value ?: return@ws
+                        val queryKey = call.queryParameters["key"] ?: return@ws
                         if (!HubKeyAuth.isValidHubKey(queryKey)) {
-                            return@ws call.close(4001, "Invalid hub key")
+                            return@ws
                         }
-                        val incoming = this.incoming
-                        val outgoing = this.outgoing
-                        launch {
-                            incoming.receive() {
-                                println("WS incoming message from $key: $it")
-                                outgoing.send("ACK: $it")
-                            }
-                        }
+                        // keep connection open
                     }
                     post("/messages") {
-                        val key = call.pathParameters["key"] ?: return@post call.respond(400, "Missing key")
+                        val key = call.parameters["key"]?.value ?: return@post call.respond(400, "Missing key")
                         val queryKey = call.queryParameters["key"] ?: return@post call.respond(401, "Missing query key")
                         if (!HubKeyAuth.isValidHubKey(queryKey)) {
                             return@post call.respond(401, "Invalid or missing hub key")
