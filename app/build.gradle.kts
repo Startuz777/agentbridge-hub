@@ -37,6 +37,9 @@ android {
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             excludes += "/META-INF/license/LICENSE.webbit.txt"
+            excludes += "/META-INF/license/LICENSE.jbzip2.txt"
+            excludes += "/META-INF/license/LICENSE"
+            excludes += "/META-INF/license/LICENSE.txt"
         }
         excludes += "/META-INF/{*.kotlin_module,*.SF,*.DSA,*.RSA}"
         excludes += "/META-INF/versions/**"
