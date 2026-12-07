@@ -31,11 +31,18 @@
     "OpenAiCompatibleClient",
     "AnthropicClient",
     "GeminiClient",
+    "ProviderType",
+    "HttpClientFactory",
+    "ProviderClient",
+    "LlmModels",
+    "OpenAiCompatibleClient",
+    "AnthropicClient",
+    "GeminiClient",
     "ProviderType"
   ],
   "pending_modules": [
     "Commit 4: UI screens (Dashboard etc.), Ktor server/client, LLM clients, bridges (Termux/Tasker/Shizuku), voice (STT/TTS), file attachments"
   ],
   "active_locks_or_notes": "CI handles versioning (auto-increment + commit-back with [skip ci]). No manual local bump needed.",
-  "next_action": "Verify CI green, proceed to Commit 6"
+  "next_action": "Verify CI green run c90db3e, proceed to Commit 6"
 }

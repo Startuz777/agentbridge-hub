@@ -88,6 +88,7 @@ data class PromptTemplate(
     val updatedAt: Instant = Instant.now()
 )
 
+@Entity(tableName = "task_locks")
 data class TaskLock(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val taskId: String,
