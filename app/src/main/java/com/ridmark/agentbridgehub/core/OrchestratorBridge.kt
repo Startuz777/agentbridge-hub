@@ -1,9 +1,6 @@
 package com.ridmark.agentbridgehub.core
 
 import com.ridmark.agentbridgehub.data.AppDatabase
-import com.ridmark.agentbridgehub.data.Message
-import com.ridmark.agentbridgehub.data.Task
-import com.ridmark.agentbridgehub.data.TaskLock
 import java.time.Instant
 
 class OrchestratorBridge(private val db: AppDatabase) {
@@ -13,7 +10,7 @@ class OrchestratorBridge(private val db: AppDatabase) {
 
     fun status(): String {
         val s = TurnManager.state.value
-        return "{\"status\":\"${s.status.name}\",\"agent\":\"${s.activeAgent}\",\"turn\":${s.currentSeq}}"
+        return "{\"status\":\"${s.status.name}\",\"agent\":\"${s.currentAgent}\",\"turn\":${s.consecutiveTurns}}"
     }
 
     suspend fun handleMessage(agentKey: String, body: String): String {
@@ -29,21 +26,21 @@ class OrchestratorBridge(private val db: AppDatabase) {
         }
         try {
             val now = Instant.now()
-            db.messageDao().upsert(Message(
+            db.messageDao().upsert(com.ridmark.agentbridgehub.data.Message(
                 projectId = "default",
                 taskId = taskId,
                 content = body,
                 sender = agentKey,
                 timestamp = now
             ))
-            db.taskDao().upsert(Task(
+            db.taskDao().upsert(com.ridmark.agentbridgehub.data.Task(
                 projectId = "default",
                 taskId = taskId,
                 status = "RUNNING",
                 lastRefreshAt = now,
                 updatedAt = now
             ))
-            db.taskLockDao().upsert(TaskLock(
+            db.taskLockDao().upsert(com.ridmark.agentbridgehub.data.TaskLock(
                 taskId = taskId,
                 owner = agentKey,
                 lockType = "task",
@@ -51,7 +48,7 @@ class OrchestratorBridge(private val db: AppDatabase) {
                 expiresAt = now.plusSeconds(300),
                 isActive = true
             ))
-            val dec = decisions.recordDecision("default", taskId, (now.toEpochMilli() % 100000).toInt(), DecisionStatus.APPROVED, agentKey)
+            val dec = decisions.recordDecision("default", taskId, (now.toEpochMilli() % 100000).toInt(), com.ridmark.agentbridgehub.core.DecisionStatus.APPROVED, agentKey)
             return "{\"agent\":\"$agentKey\",\"accepted\":true,\"taskId\":\"$taskId\",\"seq\":${dec.seq},\"status\":\"APPROVED\"}"
         } catch (e: Exception) {
             return "{\"agent\":\"$agentKey\",\"accepted\":false,\"error\":\"${e.message}\"}"

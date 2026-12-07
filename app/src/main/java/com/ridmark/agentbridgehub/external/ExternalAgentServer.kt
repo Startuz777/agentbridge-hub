@@ -1,17 +1,16 @@
 package com.ridmark.agentbridgehub.external
 
 import com.ridmark.agentbridgehub.core.OrchestratorBridge
-import io.ktor.server.application.*
-import io.ktor.server.engine.embeddedServer
-import io.ktor.server.netty.Netty
-import io.ktor.server.routing.*
-import io.ktor.server.response.*
-import io.ktor.server.request.*
-import io.ktor.http.HttpStatusCode
+import com.ridmark.agentbridgehub.core.DecisionManager
+import com.ridmark.agentbridgehub.core.TaskLockManager
+import com.ridmark.agentbridgehub.data.AppDatabase
+import com.ridmark.agentbridgehub.data.Message
+import com.ridmark.agentbridgehub.data.Task
+import com.ridmark.agentbridgehub.data.TaskLock
+import com.ridmark.agentbridgehub.data.TaskLockEntity
+import java.time.Instant
 
-class ExternalAgentServer(
-    private val bridge: OrchestratorBridge? = null
-) {
+class ExternalAgentServer(private val bridge: OrchestratorBridge? = null) {
 
     fun start() {
         embeddedServer(Netty, port = 8080) {
@@ -56,7 +55,7 @@ class ExternalAgentServer(
                     if (!HubKeyAuth.isValidHubKey(call.queryParameters["hubKey"])) {
                         return@get call.respond(HttpStatusCode.Unauthorized, "{\"error\":\"invalid hub key\"}")
                     }
-                    // SSE streaming - simplified
+                    // SSE streaming — simplified placeholder
                     call.respondText("data: {\"agent\":\"$key\",\"status\":\"connected\"}\n\n", io.ktor.http.ContentType.Application.Json)
                 }
 
@@ -77,13 +76,10 @@ class ExternalAgentServer(
                         return@webSocket
                     }
                     val session = incoming
-                    // Echo for now
-                    session.consumeEach { frame ->
-                        when (frame) {
-                            is io.ktor.server.plugins.websockets.Frame.Text -> {
-                                val resp = bridge?.handleMessage(key, frame.readText()) ?: "{\"error\":\"bridge_unavailable\"}"
-                                session.send(io.ktor.server.plugins.websockets.Frame.Text(resp))
-                            }
+                    session.consumeEach { frame -> when (frame) {
+                        is io.ktor.server.plugins.websockets.Frame.Text -> {
+                            val resp = bridge?.handleMessage(key, frame.readText()) ?: "{\"error\":\"bridge_unavailable\"}"
+                            session.send(io.ktor.server.plugins.websockets.Frame.Text(resp))
                         }
                     }
                 }
