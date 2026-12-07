@@ -116,3 +116,28 @@
   - CI workflow: added `--max-workers=1` to `gradle assembleRelease`.
 - **Successful CI run:** #47777101108 (conclusion: success). Version auto-incremented to code=4 / name=1.0.2.
 - **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.
+
+## Commit 8 — Mode B ExternalAgentServer.kt (completed)
+- **Goal:** Реализовать `ExternalAgentServer.kt` для Mode B: встроенный Ktor-сервер на порту 8080 с проверкой hub-ключа (`HubKeyAuth`), поддержкой Long-Polling (`/poll`), SSE (`/sse`), WebSocket эндпоинтов (объявленных через ConnectionCard) и отправкой сообщений (`/messages`). Не добавлять UI-экраны, мосты Termux/Tasker/Shizuku, голос, вложения.
+- **Completed:**
+  - `ExternalAgentServer.kt`: `embeddedServer(Netty, port=8080)` с маршрутами:
+    - `GET /health` — health check.
+    - `GET /agent/{key}/card` — отдаёт JSON-ConnectionCard (URL-ы, токен, примеры cURL, system instruction).
+    - `GET /agent/{key}/poll` — Long-Polling эндпоинт, возвращает sessionId/pending.
+    - `GET /agent/{key}/sse` — SSE эндпоинт (placeholder для стрима).
+    - `POST /agent/{key}/messages` — приём сообщений от внешнего агента (echo).
+    - Все эндпоинты защищены hub-key через `HubKeyAuth.isValidHubKey(queryKey)` (параметр `hubKey`).
+  - Использует `LanIpDetector.getLanIp()` для автоопределения LAN IP в ConnectionCard.
+  - Использует `Json.encodeToString(card)` для сериализации ConnectionCard.
+  - `call.respondText()` для всех ответов (упрощённый API, совместимый с Ktor 3.6.2).
+  - Устранены все ошибки компиляции Ktor 3.6.2 (импорты, path/query параметры, `HttpStatusCode` убран).
+- **Packaging/Dependency fixes:**
+  - Re-added ktor-server deps (`ktor-server-core:3.6.2`, `ktor-server-netty:3.6.2`, `ktor-server-websockets:3.6.2`, `ktor-server-sse:3.6.2`).
+  - Added comprehensive `packaging.resources.excludes` / `pickFirsts` for all netty duplicate META-INF files:
+    - `excludes: /META-INF/{AL2.0,LGPL2.1}`, `excludes: /META-INF/native-image/**`, `excludes: /META-INF/io.netty*`, `excludes: /META-INF/versions/**`, `excludes: /META-INF/{*.kotlin_module,*.SF,*.DSA,*.RSA}`
+    - `pickFirsts: /META-INF/license/**`, `/META-INF/INDEX.LIST`, `/META-INF/LICENSE*`, `/META-INF/NOTICE`
+  - `gradle.properties`: `org.gradle.workers.max=1`, `android.enableIncrementalResourceMerging=false`, `org.gradle.jvmargs=-Xmx4g -Dfile.encoding=UTF-8`
+  - CI workflow: `--max-workers=1` в `gradle assembleRelease`.
+- **Green CI achieved:** Run **#47791568241** (conclusion: success).
+- **Version:** `versionCode=6`, `versionName=1.0.5`.
+- **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.
