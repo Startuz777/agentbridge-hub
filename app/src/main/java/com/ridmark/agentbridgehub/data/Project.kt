@@ -97,3 +97,22 @@ data class TaskLock(
     val expiresAt: Instant,
     val isActive: Boolean = true
 )
+
+@Entity(tableName = "bridge_configs")
+data class BridgeConfig(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val bridgeType: String,
+    val targetAddress: String,
+    val configJson: String,
+    val isEnabled: Boolean = true,
+    val createdAt: Instant = Instant.now(),
+    val updatedAt: Instant = Instant.now()
+)
+
+@Entity(tableName = "app_settings")
+data class AppSettings(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val settingKey: String,
+    val settingValue: String,
+    val updatedAt: Instant = Instant.now()
+)
