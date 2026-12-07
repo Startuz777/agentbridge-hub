@@ -9,7 +9,10 @@ import io.ktor.server.response.*
 import io.ktor.server.routing.*
 import io.ktor.http.HttpStatusCode
 import io.ktor.http.ContentType
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.delay
 import kotlinx.serialization.json.Json
+import java.io.IOException
 
 class ExternalAgentServer(private val bridge: OrchestratorBridge? = null) {
 
@@ -74,11 +77,27 @@ class ExternalAgentServer(private val bridge: OrchestratorBridge? = null) {
                             call.respond(HttpStatusCode.Unauthorized, "{\"error\":\"invalid hub key\"}")
                             return@get
                         }
-                        // SSE: stream pending messages/events from bridge.pending(key)
-                        // Using ContentType.Text.EventStream for proper SSE formatting
-                        call.respondText(
-                            "data: {\"agent\":\"$key\",\"status\":\"checking\",\"messages\":0,\"pending\":0}\n\n",
-                            ContentType.Text.EventStream
+                        // SSE stream: periodically emit pending events from bridge.pending(key)
+                        call.respondTextWriter(
+                            ContentType.Text.EventStream,
+                            writer = {
+                                while (true) {
+                                    try {
+                                        val pending = bridge?.pending(key) ?: "{\"agent\":\"$key\",\"status\":\"checking\",\"messages\":0,\"pending\":0}"
+                                        write("data: $pending\n\n")
+                                        flush()
+                                        delay(2000)
+                                    } catch (e: IOException) {
+                                        // Client disconnected – stop streaming
+                                        break
+                                    } catch (e: CancellationException) {
+                                        // Coroutine cancelled – rethrow
+                                        throw e
+                                    } catch (e: Exception) {
+                                        delay(1000)
+                                    }
+                                }
+                            }
                         )
                     }
 
