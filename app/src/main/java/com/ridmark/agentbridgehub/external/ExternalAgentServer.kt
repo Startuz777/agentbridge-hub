@@ -77,7 +77,8 @@ class ExternalAgentServer(private val bridge: OrchestratorBridge? = null) {
                             call.respond(HttpStatusCode.Unauthorized, "{\"error\":\"invalid hub key\"}")
                             return@get
                         }
-                        // SSE stream: periodically emit pending events from bridge.pending(key)
+                        // SSE stream: periodically stream real pending data from Room via bridge.pending(key)
+                        // Emits SSE formatted lines: data: {"agent":"...","status":"...","messages":N,"pending":N}\n\n
                         call.respondTextWriter(
                             ContentType.Text.EventStream,
                             writer = {
