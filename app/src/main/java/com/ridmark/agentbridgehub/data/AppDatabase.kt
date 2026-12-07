@@ -6,7 +6,6 @@ import androidx.room.Database
 import androidx.room.Entity
 import androidx.room.Insert
 import androidx.room.OnConflictStrategy
-import androidx.room.PrimaryKey
 import androidx.room.Query
 import androidx.room.Room
 import androidx.room.RoomDatabase
@@ -43,6 +42,11 @@ abstract class AppDatabase : RoomDatabase() {
 
     abstract fun keyDao(): KeyDao
     abstract fun providerConfigDao(): ProviderConfigDao
+    abstract fun taskDao(): TaskDao
+    abstract fun messageDao(): MessageDao
+    abstract fun agentKeyDao(): AgentKeyDao
+    abstract fun taskLockDao(): TaskLockDao
+    abstract fun projectDao(): ProjectDao
 
     companion object {
         @Volatile
@@ -91,6 +95,111 @@ interface KeyDao {
 }
 
 /**
+ * DAO for ProviderConfig entities.
+ */
+@Dao
+interface ProviderConfigDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(config: ProviderConfig): Long
+
+    @Query("SELECT * FROM provider_configs WHERE providerId = :providerId")
+    suspend fun getByProviderId(providerId: String): ProviderConfig?
+
+    @Query("SELECT * FROM provider_configs WHERE enabled = 1")
+    fun getEnabledProviders(): Flow<List<ProviderConfig>>
+
+    @Query("SELECT * FROM provider_configs")
+    fun getAll(): Flow<List<ProviderConfig>>
+
+    @Query("DELETE FROM provider_configs WHERE providerId = :providerId")
+    suspend fun delete(providerId: String): Int
+}
+
+/**
+ * DAO for Task entities.
+ */
+@Dao
+interface TaskDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(task: Task): Long
+
+    @Query("SELECT * FROM tasks WHERE taskId = :taskId ORDER BY created_at DESC LIMIT :limit")
+    suspend fun getByTaskId(taskId: String, limit: Int = 100): List<Task>
+
+    @Query("UPDATE tasks SET status = :status, updated_at = :now WHERE taskId = :taskId")
+    suspend fun updateStatus(taskId: String, status: String, now: Instant): Int
+
+    @Query("SELECT * FROM tasks WHERE taskId = :taskId")
+    fun getByTaskIdFlow(taskId: String): Flow<List<Task>>
+
+    @Query("DELETE FROM tasks WHERE taskId = :taskId")
+    suspend fun deleteTask(taskId: String): Int
+}
+
+/**
+ * DAO for Message entities.
+ */
+@Dao
+interface MessageDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(message: Message): Long
+
+    @Query("SELECT * FROM messages WHERE taskId = :taskId ORDER BY timestamp DESC LIMIT :limit")
+    suspend fun getByTaskId(taskId: String, limit: Int = 100): List<Message>
+
+    @Query("DELETE FROM messages WHERE taskId = :taskId AND id < :keepFromId")
+    suspend fun trimOldMessages(taskId: String, keepFromId: Long): Int
+}
+
+/**
+ * DAO for AgentKey entities.
+ */
+@Dao
+interface AgentKeyDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(agentKey: AgentKey): Long
+
+    @Query("SELECT * FROM agents WHERE agentId = :agentId")
+    suspend fun getByAgentId(agentId: String): AgentKey?
+
+    @Query("SELECT * FROM agents WHERE keyId = :keyId")
+    suspend fun getByKeyId(keyId: String): AgentKey?
+
+    @Query("UPDATE agents SET status = :status WHERE agentId = :agentId")
+    suspend fun updateStatus(agentId: String, status: String): Int
+}
+
+/**
+ * DAO for TaskLock entities.
+ */
+@Dao
+interface TaskLockDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(lock: TaskLock): Long
+
+    @Query("SELECT * FROM task_locks WHERE taskId = :taskId AND isActive = 1")
+    suspend fun getActiveLock(taskId: String): TaskLock?
+
+    @Query("DELETE FROM task_locks WHERE taskId = :taskId AND owner = :owner")
+    suspend fun deleteLock(taskId: String, owner: String): Int
+}
+
+/**
+ * DAO for Project entities.
+ */
+@Dao
+interface ProjectDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(project: Project): Long
+
+    @Query("SELECT * FROM projects WHERE id = :id")
+    suspend fun getById(id: Long): Project?
+
+    @Query("SELECT * FROM projects WHERE name = :name")
+    suspend fun getByName(name: String): Project?
+}
+
+/**
  * Room TypeConverter to persist [Instant] as epoch milliseconds (Long).
  */
 class InstantConverter {
@@ -116,27 +225,118 @@ data class KeyEntity(
     val balance_usd: Double = 0.0,
     val http_code: Int = -1,
     val last_refresh_at: Instant = Instant.now(),
-    val created_at: Instant = Instant.now(),
-    val updated_at: Instant = Instant.now()
+    val created_at: Instant = Instant.now()
 )
 
-/**
- * DAO for ProviderConfig entities.
- */
-@Dao
-interface ProviderConfigDao {
-    @Insert(onConflict = OnConflictStrategy.REPLACE)
-    suspend fun upsert(config: ProviderConfig): Long
+@Entity(tableName = "projects")
+data class Project(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val name: String,
+    val url: String,
+    val createdAt: Instant = Instant.now(),
+    val updatedAt: Instant = Instant.now()
+)
 
-    @Query("SELECT * FROM provider_configs WHERE providerId = :providerId")
-    suspend fun getByProviderId(providerId: String): ProviderConfig?
+@Entity(tableName = "tasks")
+data class Task(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val projectId: String,
+    val taskId: String,
+    val seqNum: Long = 0L,
+    val status: String = "PENDING",
+    val httpCode: Int = -1,
+    val balanceUsd: Double = 0.0,
+    val freeDailyRequests: Int = 20,
+    val freeMonthlyCredits: Int = 50,
+    val usedDailyRequests: Int = 0,
+    val usedMonthlyCredits: Int = 0,
+    val lastRefreshAt: Instant = Instant.now(),
+    val createdAt: Instant = Instant.now(),
+    val updatedAt: Instant = Instant.now(),
+    val metadata: String? = null
+)
 
-    @Query("SELECT * FROM provider_configs WHERE enabled = 1")
-    fun getEnabledProviders(): Flow<List<ProviderConfig>>
+@Entity(tableName = "messages")
+data class Message(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val projectId: String,
+    val taskId: String,
+    val content: String,
+    val timestamp: Instant = Instant.now(),
+    val sender: String = "user"
+)
 
-    @Query("SELECT * FROM provider_configs")
-    fun getAll(): Flow<List<ProviderConfig>>
+@Entity(tableName = "agents")
+data class AgentKey(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val agentId: String,
+    val keyId: String,
+    val projectId: String,
+    val taskId: String,
+    val status: String = "NEW"
+)
 
-    @Query("DELETE FROM provider_configs WHERE providerId = :providerId")
-    suspend fun delete(providerId: String): Int
-}
+@Entity(tableName = "provider_configs")
+data class ProviderConfig(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val providerId: String,
+    val config: String,
+    val enabled: Boolean = false
+)
+
+@Entity(tableName = "memory_docs")
+data class MemoryDoc(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val docId: String,
+    val content: String,
+    val createdAt: Instant = Instant.now(),
+    val updatedAt: Instant = Instant.now()
+)
+
+@Entity(tableName = "attached_files")
+data class AttachedFile(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val filePath: String,
+    val filename: String,
+    val size: Long,
+    val mimeType: String,
+    val isImage: Boolean = false
+)
+
+@Entity(tableName = "prompt_templates")
+data class PromptTemplate(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val templateId: String,
+    val promptText: String,
+    val createdAt: Instant = Instant.now()
+)
+
+@Entity(tableName = "task_locks")
+data class TaskLock(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val taskId: String,
+    val owner: String,
+    val lockType: String = "task",
+    val acquiredAt: Instant = Instant.now(),
+    val expiresAt: Instant,
+    val isActive: Boolean = true
+)
+
+@Entity(tableName = "bridge_configs")
+data class BridgeConfig(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val bridgeType: String,
+    val targetAddress: String,
+    val configJson: String,
+    val isEnabled: Boolean = true,
+    val createdAt: Instant = Instant.now(),
+    val updatedAt: Instant = Instant.now()
+)
+
+@Entity(tableName = "app_settings")
+data class AppSettings(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val settingKey: String,
+    val settingValue: String,
+    val updatedAt: Instant = Instant.now()
+)
