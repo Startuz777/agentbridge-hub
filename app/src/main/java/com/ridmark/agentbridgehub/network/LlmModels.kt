@@ -43,8 +43,21 @@ data class ChatResponse(
 data class ApiError(
     val message: String? = null,
     val type: String? = null,
-    val code: String? = null
+    /** OpenRouter puts the real, human-readable reason here (and in [ApiErrorMetadata.raw]). */
+    val metadata: ApiErrorMetadata? = null
 )
+
+@Serializable
+data class ApiErrorMetadata(
+    /** Free-text upstream reason, e.g. "… is temporarily rate-limited upstream". */
+    val raw: String? = null,
+    @SerialName("provider_name") val providerName: String? = null,
+    @SerialName("provider_error_code") val providerErrorCode: String? = null
+)
+
+/** Envelope of a provider error body: `{"error": {…}}`. */
+@Serializable
+data class ApiErrorEnvelope(val error: ApiError? = null)
 
 @Serializable
 data class Usage(

@@ -54,11 +54,40 @@ class OpenAiCompatibleClient(
         }
         val body = response.bodyAsText()
         if (!response.status.isSuccess()) {
-            throw IllegalStateException("HTTP ${response.status.value}: ${body.take(400)}")
+            throw IllegalStateException(describeFailure(response.status.value, body))
         }
         val parsed = json.decodeFromString(ChatResponse.serializer(), body)
-        parsed.error?.message?.let { throw IllegalStateException(it) }
+        parsed.error?.let { throw IllegalStateException(describeError(it)) }
         return parsed
+    }
+
+    /**
+     * Turns a provider error into one short, readable line.
+     *
+     * A raw body is hundreds of characters of nested JSON (OpenRouter wraps the upstream reason
+     * inside `error.metadata.raw`), which is unreadable in a phone-sized status line. The two
+     * statuses a user actually has to act on get an explicit hint: 429 on a `:free` model means
+     * the shared free pool is busy (retry or pick another model), 402 means the account has no
+     * credit for that model.
+     */
+    private fun describeFailure(status: Int, body: String): String {
+        val error = runCatching {
+            json.decodeFromString(ApiErrorEnvelope.serializer(), body).error
+        }.getOrNull()
+        val reason = error?.metadata?.raw ?: error?.message ?: body.take(200)
+        val hint = when {
+            status == 429 -> " — бесплатная модель занята в общем пуле: повторите или выберите другую"
+            status == 402 -> " — модель платная: у ключа нет средств, выберите модель с «:free»"
+            status == 401 || status == 403 -> " — ключ не принят: проверьте API-ключ"
+            else -> ""
+        }
+        val provider = error?.metadata?.providerName?.let { " ($it)" }.orEmpty()
+        return "HTTP $status$provider: ${reason.take(200)}$hint"
+    }
+
+    private fun describeError(error: ApiError): String {
+        val reason = error.metadata?.raw ?: error.message ?: "провайдер вернул ошибку"
+        return "провайдер: ${reason.take(200)}"
     }
 
     /** [config] base URL without a trailing slash, so `base + "/chat/completions"` is correct. */
