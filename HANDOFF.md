@@ -4,7 +4,7 @@
 
 - **Working directory:** `/root/agentbridge-hub`, branch `main`
 - **GitHub repo:** `https://github.com/Startuz777/agentbridge-hub`
-- **Phase:** Commit 26 — Mode A доведён до живого ответа на устройстве (два бага приложения: не-nullable `content` и малый бюджет токенов у «Проверить»). Полный разбор — в разделе «Commit 26» в конце файла. Шаг 4 и более раннее остаются в силе. **Предыдущая фаза (Commit 24):** Шаг 4: честный LAN-адрес, самодиагностика агента, журнал ключей, счётчик авто-ОФФЛАЙН. `HubServerStatus.lanIp` стал `String?` (+`lanAvailable`), `/card` отдаёт `lanAvailable`/`lanNote`, новый `core/ConnectionCheck.kt` (кнопка «Проверить подключение»), журнал `key_events` (Room **v5** + `MIGRATION_4_5`), `HubServerRuntime.autoOfflineCount`, уточнены тексты про `timeout`, добавлен `network_security_config.xml` (cleartext только для loopback). **Проверено:** CI Run #91 (`databaseId` 48034279260, headSha `a3f2b2a`) и Run #92 (`databaseId` 48035857290, headSha `28ed1f8`) — success; релизы `v1.0.26` (build 27) и `v1.0.27` (build 28); **живой прогон §4.2 выполнен** на устройстве.
+- **Phase:** Commit 27 — Тетрадь агента (личная область): хаб хранит память агента по его ключу (`GET/POST /agent/{key}/memory`, Room v6, append-only, `SecretRedactor`, `DROP_OLDEST` при 500). Разбор — в разделе «Commit 27» в конце файла. **Предыдущая фаза (Commit 26):** Mode A доведён до живого ответа на устройстве (два бага приложения: не-nullable `content` и малый бюджет токенов у «Проверить»). Шаг 4 и более раннее остаются в силе. **Ранее (Commit 24):** Шаг 4: честный LAN-адрес, самодиагностика агента, журнал ключей, счётчик авто-ОФФЛАЙН. `HubServerStatus.lanIp` стал `String?` (+`lanAvailable`), `/card` отдаёт `lanAvailable`/`lanNote`, новый `core/ConnectionCheck.kt` (кнопка «Проверить подключение»), журнал `key_events` (Room **v5** + `MIGRATION_4_5`), `HubServerRuntime.autoOfflineCount`, уточнены тексты про `timeout`, добавлен `network_security_config.xml` (cleartext только для loopback). **Проверено:** CI Run #91 (`databaseId` 48034279260, headSha `a3f2b2a`) и Run #92 (`databaseId` 48035857290, headSha `28ed1f8`) — success; релизы `v1.0.26` (build 27) и `v1.0.27` (build 28); **живой прогон §4.2 выполнен** на устройстве.
 - **Предыдущая фаза:** Commit 23 — Шаг 3: управление ключом агента и фоновая гигиена. `OrchestratorBridge.rotateKey()` (новый ключ, перепривязка SHA-256, старый ключ → `401 hub_key_mismatch`), `deleteAgent()` (строка агента + зашифрованный ключ, история `tasks`/`messages` сохраняется), `decayOffline()` + `AgentKeyDao.markOfflineIfStale()` (авто-ОФФЛАЙН, вызывается из `HubForegroundService` каждые 30 с, порог 90 с), новый `core/AgentTaskBrief.kt` («Скопировать задачу для агента»). **Проверено:** CI Run #90 (`databaseId` 48011012523, headSha `06700e2`) — success; auto-bump `41edcd8` → релиз `v1.0.25` (build 26).
 - **Version model:** CI — единственный источник версии (auto-bump `versionCode`/`versionName` + commit-back с `[skip ci]`). Значения версии меняются на каждом push, поэтому в state-файлах они не фиксируются жёстко.
 - **Local build:** НЕВОЗМОЖНА — `gradlew`/JVM в песочнице падают (PaX: «Failed to mark page as executable»). Все APK — только через GitHub Actions.
@@ -224,3 +224,43 @@ SPKI подписанта = SPKI `cert.pem` → MATCH. Копии в чатах:
 **Известные ограничения бесплатного тарифа OpenRouter (не баги приложения):** `google/gemma-*` →
 `Provider returned error` (лимит апстрима Google); `nvidia/nemotron-*` → reasoning-only
 (`content: null`); `liquid/lfm-3-1.7b:free` → отвечает примерно 2 раза из 3.
+
+## Commit 27 — Тетрадь агента, личная область (`e8ad113`, v1.0.36 / build 37)
+
+**Замысел:** `briefs/memory_design_notes.md`. Ключевая мысль: хаб — **кладовая**. Он хранит тетрадь
+и отдаёт её; непрерывность («единая нить») обеспечивает протокол агента — прочитать перед работой,
+дописать сводку после. Навязать это чужому агенту хаб не может, и обещать этого не нужно.
+
+| Область | Содержание |
+|---|---|
+| `data/Project.kt` | `MemoryNote` (agentId, scope, kind, content, createdAt), индекс `(agentId, scope)` объявлен на сущности |
+| `data/AppDatabase.kt` | Room **v6** + `MIGRATION_5_6` (чистые `CREATE TABLE`/`CREATE INDEX`), `MemoryNoteDao` |
+| `core/MemoryNotebook.kt` (новый) | Разбор тела записи, виды `note/summary/handoff`, потолок 4000 символов, `SecretRedactor`, лимиты `KEEP=500` / `DEFAULT_LIMIT=10` / `MAX_LIMIT=100`, текст протокола |
+| `core/OrchestratorBridge.kt` | `readNotebook()`, `appendMemory()`, `trimNotebook()` — тетрадь **append-only**, метода обновления нет |
+| `external/ExternalAgentServer.kt` | `GET/POST /agent/{key}/memory` + плоские алиасы `?key=`, за тем же `authorizeAgent` |
+| `core/ConnectionPackage.kt`, `core/AgentTaskBrief.kt` | Эндпоинты памяти и порядок «прочитать → поработать → дописать сводку» |
+
+**Формат ответа на чтение:** `{"agent","returned","limit","total","truncated","protocol","records":[…]}`;
+записи **от старых к новым** (агент читает тетрадь как нить), у каждой `seq`/`scope`/`kind`/`content`/`createdAtMs`.
+**На запись:** `202 {"accepted":true,"seq":N,"scope":"private","kind":"…","total":M}`.
+
+**Проверено вживую (11 проверок)** — см. `PROGRESS.md` и `AUDIT_LOG.md`: пустая тетрадь, запись JSON и
+текстом, маскирование секрета в тексте, `limit/total/truncated`, порядок, `400` на неизвестный `kind`
+и пустой `content`, `401 hub_key_mismatch` на чужой ключ, плоский алиас, `401` без ключа; отдельно
+**удержание**: 505 записей → `total:500`. Миграция v5→v6 сохранила данные (`agents:1, tasks:2, messages:20`).
+
+### Что осталось по блоку памяти
+
+1. **Общая (групповая) область** — сущность группы + состав участников; чтение одним запросом должно
+   отдавать личные записи агента **и** записи групп, в которых он состоит (поле `scope` уже есть в
+   каждой записи, поэтому клиент не изменится).
+2. **UI** — блок тетради в карточке агента, эндпоинты памяти в списке «Эндпоинты агента», управление
+   группами.
+3. **Утечка:** `deleteAgent()` удаляет строку агента и ключ, но не его `memory_notes` — записи
+   остаются сиротами (FK намеренно нет). Починить вместе с (1).
+
+### Открытый вопрос к пользователю
+
+Автосводка тетради. Замысел писался, когда LLM в хабе не было («сводку пишет человек или агент»).
+После Commit 26 Mode A работает — технически автосводка возможна, но это платные запросы провайдера.
+Нужно решение: оставлять ручную сводку или разрешить автоматическую.
