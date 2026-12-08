@@ -49,7 +49,14 @@ data class ConnectionCard(
     val systemInstruction: String,
 
     /** Brief description of the connection mode. */
-    val modeDescription: String = "Long-Polling / SSE via port 8080"
+    val modeDescription: String = "Long-Polling / SSE via port 8080",
+
+    /**
+     * Rooms this agent belongs to, already rendered as a JSON array (Commit 31): for each room its
+     * speak mode, whether the agent may speak **now**, and the reason when it may not. Empty when
+     * the agent is in no group, in which case the field is omitted and the card is unchanged.
+     */
+    val rooms: String = ""
 ) {
 
     /** Renders the card as a single JSON object. */
@@ -67,6 +74,10 @@ data class ConnectionCard(
         // Compatible addition only: existing fields keep their names and meanings.
         append("\"lanAvailable\":").append(lanAvailable).append(',')
         append("\"lanNote\":").append(HubJson.esc(lanNote)).append(',')
+        // Rooms and their floor state — omitted entirely for an agent that is in no group.
+        if (rooms.isNotEmpty()) {
+            append("\"rooms\":").append(rooms).append(',')
+        }
         append("\"endpoints\":{")
         append("\"health\":").append(HubJson.esc(healthUrl)).append(',')
         append("\"card\":").append(HubJson.esc(cardUrl)).append(',')

@@ -44,8 +44,16 @@ import java.io.IOException
  * There is **no** WebSocket endpoint, so none is advertised anywhere.
  *
  * A message posted with `"room"` is stored once and delivered to every member of that group; the
- * reply is `202 {"accepted":true,"seq":N,"room":"grp-…","delivered":K}`. Without `room` the request
- * behaves exactly as before (one agent, one thread).
+ * reply is `202 {"accepted":true,"seq":N,"room":"grp-…","delivered":K,"agentReplies":M,
+ * "waitingForHuman":false}`. Without `room` the request behaves exactly as before (one agent, one
+ * thread).
+ *
+ * Since Commit 31 a room also enforces the rules of the word: the delivery event says whether the
+ * recipient may answer (`speak`), and a write that breaks a rule is refused with `409` —
+ * `mention_required` (mode `MENTION_ONLY` and no `@name`), `not_your_turn` (another member holds
+ * the word), `awaiting_human` (two agent replies in a row), `stopped` («СТОП ВСЁ») or `room_busy`
+ * (another write in flight). `READ_ONLY` keeps its `403 read_only_member`. `GET /card` lists the
+ * agent's rooms with the same verdict.
  *
  * Lifecycle: created and stopped by [com.ridmark.agentbridgehub.bridges.HubForegroundService].
  * Startup is non-blocking ([startAsync]) so the service thread is never parked inside Netty.
@@ -186,6 +194,9 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
         // address that exists (loopback) and the card says so via lanAvailable / lanNote.
         val httpBase = lanBase ?: localBase
         val hubBase = detectedLanIp?.let { "http://$it:$port" } ?: "http://127.0.0.1:$port"
+        // The rooms this agent belongs to, with the floor verdict of each one — a failed lookup
+        // must never break the card, so it degrades to "no rooms".
+        val roomsJson = runCatching { bridge.roomFloorJson(ok.agentKey) }.getOrDefault("")
         val card = ConnectionCard(
             agentKey = ok.agentKey,
             displayName = agent.displayName.ifBlank { agent.agentId },
@@ -215,8 +226,10 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
                 "-H \"Content-Type: application/json\" -d '{\"content\":\"hello\"}'",
             systemInstruction = "Poll $httpBase/poll?hubKey=$key for tasks and events, stream " +
                 "$httpBase/sse?hubKey=$key, and POST messages to $httpBase/messages?hubKey=$key. " +
-                "Always send the hubKey query parameter.",
-            modeDescription = "Long-Polling / SSE via port $port"
+                "Always send the hubKey query parameter. In a room answer only when your event " +
+                "carries speak:true (why says why not); address a member as @<agentId>.",
+            modeDescription = "Long-Polling / SSE via port $port",
+            rooms = roomsJson
         )
         respondText(card.toJson(), ContentType.Application.Json, HttpStatusCode.OK)
     }

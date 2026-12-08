@@ -417,8 +417,8 @@ class OrchestratorBridge(private val db: AppDatabase) {
         val now = Instant.now()
 
         // A message addressed to a room takes the room path: it is stored once and delivered to
-        // every member, and the right to speak (the membership mode) is the right to post. The
-        // blocked-agent check above already ran, so a blocked member never reaches this point.
+        // every member. The blocked-agent check above already ran, so a blocked member never
+        // reaches this point.
         val room = HubPayload.extractRoom(rawBody)
         if (room.isNotEmpty()) {
             if (db.agentGroupDao().getById(room) == null) {
@@ -441,7 +441,16 @@ class OrchestratorBridge(private val db: AppDatabase) {
                     )
                 )
             }
-            return postToRoom(room, content, sender)
+            // Commit 31: the rules of the word. The same verdict the agent saw in its delivery
+            // event is applied here, so an agent is never told "you may answer" and then refused.
+            val verdict = roomVerdictFor(room, agentKey, membership.speakMode, lastRoomMessage(room))
+            if (!verdict.speak) {
+                return roomRefusal(room, verdict)
+            }
+            // A sender name is a display detail, not a permission: an agent must not be able to
+            // pass itself off as the human and reset the room's floor by writing "sender":"hub".
+            val roomSender = if (sender == HUB_SENDER) agentKey else sender
+            return postToRoom(room, content, roomSender, human = false)
         }
 
         val seq = try {
@@ -493,13 +502,28 @@ class OrchestratorBridge(private val db: AppDatabase) {
      * `room-<groupId>` and no `tasks` row is created, because a room is not a task and must not
      * show up in the task list or in the dashboard counters.
      *
+     * [human] decides two things: a message written from the app resets the room's floor (the
+     * human is always outside the queue, see [TurnManager.noteHumanMessage]), while an agent
+     * message goes through the counter that stops two agents from ping-ponging
+     * ([TurnManager.noteAgentMessage]). The flag is passed explicitly instead of being derived
+     * from [sender], because a sender name is client-supplied and must not carry a permission.
+     *
      * The author does not get its own message back, exactly like the 1-on-1 queue: an agent's
      * inbox must not echo what it just said, or a simple polling client answers itself forever.
      *
-     * Returns `202 {"accepted":true,"seq":N,"room":"grp-…","delivered":K}` where `K` is the number
-     * of members the event was queued for. `404 group_not_found` / `400 empty_message` otherwise.
+     * Every other member receives the message together with this room's floor verdict — `speak`
+     * (may it answer now), `why` (the reason when it may not) and `waitingForHuman` — computed
+     * from the very same rule the write gate applies.
+     *
+     * Returns `202 {"accepted":true,"seq":N,"room":"grp-…","delivered":K,"agentReplies":M,
+     * "waitingForHuman":false}`. `404 group_not_found` / `400 empty_message` otherwise.
      */
-    suspend fun postToRoom(groupId: String, content: String, sender: String = HUB_SENDER): HubResult {
+    suspend fun postToRoom(
+        groupId: String,
+        content: String,
+        sender: String = HUB_SENDER,
+        human: Boolean = false
+    ): HubResult {
         val text = content.trim()
         if (text.isEmpty()) {
             return HubResult.badRequest(
@@ -514,6 +538,17 @@ class OrchestratorBridge(private val db: AppDatabase) {
         val members = runCatching { db.agentGroupDao().members(groupId) }.getOrDefault(emptyList())
         val roomTaskId = roomTaskId(groupId)
         val now = Instant.now()
+
+        // Two writers cannot slip into the same room at the same instant: the room is a task-like
+        // resource for the lock manager that already existed in the project but had never been
+        // used. The lock is released right after the row is stored, so it only guards the write.
+        val lockHolder = if (human) HUB_SENDER else sender
+        val locked = roomLocks.acquireLock(roomTaskId, lockHolder, now.plusSeconds(ROOM_LOCK_SECONDS))
+        if (!locked) {
+            return HubResult.conflict(
+                HubJson.error("room_busy", "another message is being written to this room; retry")
+            )
+        }
         val seq = try {
             db.messageDao().upsert(
                 Message(
@@ -531,17 +566,40 @@ class OrchestratorBridge(private val db: AppDatabase) {
             return HubResult.unavailable(
                 HubJson.error("storage_failure", e.message ?: e.javaClass.simpleName)
             )
+        } finally {
+            roomLocks.releaseLock(roomTaskId, lockHolder)
+        }
+
+        // The floor moves *before* the events are rendered: the second agent reply in a row is the
+        // one that puts the room into "waiting for the human", and its recipients must already see
+        // speak:false instead of a stale "go ahead".
+        val turn = if (human) {
+            TurnManager.noteHumanMessage(groupId)
+            TurnManager.room(groupId)
+        } else {
+            TurnManager.noteAgentMessage(groupId, sender)
         }
 
         // Only the author's own liveness is refreshed: a room write says nothing about the other
         // members being online, and flipping them online from here would fake heartbeats.
-        if (sender != HUB_SENDER) {
+        if (!human) {
             runCatching { db.agentKeyDao().touch(sender, now, true) }
         }
+
+        val stored = Message(
+            id = seq,
+            projectId = DEFAULT_PROJECT,
+            taskId = roomTaskId,
+            content = text,
+            timestamp = now,
+            sender = sender,
+            groupId = groupId
+        )
 
         var delivered = 0
         for (member in members) {
             if (member.agentId == sender) continue
+            val verdict = roomVerdictFor(groupId, member.agentId, member.speakMode, stored)
             HubEventHub.publish(
                 member.agentId,
                 messageEvent(
@@ -552,7 +610,10 @@ class OrchestratorBridge(private val db: AppDatabase) {
                     content = text,
                     now = now,
                     direction = DIRECTION_INBOUND,
-                    room = groupId
+                    room = groupId,
+                    speak = verdict.speak,
+                    why = verdict.why,
+                    waitingForHuman = turn.waitingForHuman
                 )
             )
             delivered++
@@ -564,7 +625,9 @@ class OrchestratorBridge(private val db: AppDatabase) {
                 append("\"accepted\":true,")
                 append("\"seq\":").append(seq).append(',')
                 append("\"room\":").append(HubJson.esc(groupId)).append(',')
-                append("\"delivered\":").append(delivered)
+                append("\"delivered\":").append(delivered).append(',')
+                append("\"agentReplies\":").append(turn.agentReplies).append(',')
+                append("\"waitingForHuman\":").append(turn.waitingForHuman)
                 append('}')
             }
         )
@@ -573,14 +636,124 @@ class OrchestratorBridge(private val db: AppDatabase) {
     /**
      * The human's write path into a room — the counterpart of [sendFromHub] for a shared feed.
      *
-     * It goes through [postToRoom], so a message typed in the app and a message posted by an agent
-     * land in the same row and reach the same members; only the sender differs (`hub`).
+     * It goes through [postToRoom] with `human = true`, so a message typed in the app and a message
+     * posted by an agent land in the same row and reach the same members; the human is also the one
+     * who hands the room back to the agents (the floor counter resets on every human message).
      */
     suspend fun sendFromRoom(
         groupId: String,
         content: String,
         sender: String = HUB_SENDER
-    ): HubResult = postToRoom(groupId, content, sender)
+    ): HubResult = postToRoom(groupId, content, sender, human = true)
+
+    // ---------------------------------------------------------- the rules of the word
+
+    /**
+     * Mutual exclusion for room writes — the project's long-unused [TaskLockManager], wired in at
+     * last. The lock lives only for the duration of one insert, so it cannot wedge a room.
+     */
+    private val roomLocks = TaskLockManager()
+
+    /** The newest message of a room, or `null` when nobody has spoken there yet. */
+    private suspend fun lastRoomMessage(groupId: String): Message? = runCatching {
+        db.messageDao().getByGroupId(groupId, 1).firstOrNull()
+    }.getOrNull()
+
+    /** Display name of an agent, falling back to its id when the row is gone. */
+    private suspend fun displayNameOf(agentId: String): String = runCatching {
+        db.agentKeyDao().getByAgentId(agentId)?.displayName?.takeIf { it.isNotBlank() } ?: agentId
+    }.getOrDefault(agentId)
+
+    /**
+     * The agent that currently holds the word among the members with a permanent one.
+     *
+     * FIFO: members are read in the order they joined the room, and the first one that is not the
+     * sender of [last] is at the head. `MENTION_ONLY` members are never in this queue — they are
+     * addressed by name instead, which is what lets an explicitly called agent answer at once
+     * instead of waiting behind a silent permanent speaker.
+     */
+    private suspend fun activeTurnHolder(groupId: String, last: Message?): String {
+        val members = runCatching { db.agentGroupDao().members(groupId) }.getOrDefault(emptyList())
+        return members.firstOrNull {
+            it.speakMode == AgentGroups.MODE_ACTIVE && it.agentId != last?.sender
+        }?.agentId.orEmpty()
+    }
+
+    /** The verdict for [agentId] in [groupId] given the current floor state and the last message. */
+    private suspend fun roomVerdictFor(
+        groupId: String,
+        agentId: String,
+        mode: String,
+        last: Message?
+    ): Floor.Verdict {
+        val mentioned = last != null &&
+            last.sender != agentId &&
+            Floor.mentions(last.content, listOf(agentId, displayNameOf(agentId)))
+        val turn = TurnManager.room(groupId)
+        return Floor.verdict(
+            mode = mode,
+            mentioned = mentioned,
+            waitingForHuman = turn.waitingForHuman,
+            stopped = TurnManager.isStopped(),
+            turnHolder = if (mode == AgentGroups.MODE_ACTIVE) activeTurnHolder(groupId, last) else "",
+            agentId = agentId
+        )
+    }
+
+    /**
+     * Turns a refusal into the answer the agent gets.
+     *
+     * `READ_ONLY` keeps its historical `403 read_only_member`; every other refusal is a `409`,
+     * because the request itself is valid — the room simply is not ready for it right now. The
+     * body carries `why`, the readable reason, and `turn`, the member that currently holds the
+     * word, so an agent can wait instead of retrying blindly.
+     */
+    private fun roomRefusal(groupId: String, verdict: Floor.Verdict): HubResult {
+        val code = if (verdict.why == Floor.WHY_READ_ONLY) {
+            "read_only_member"
+        } else {
+            verdict.why.ifEmpty { "cannot_speak" }
+        }
+        val json = buildString {
+            append('{')
+            append("\"error\":").append(HubJson.esc(code)).append(',')
+            append("\"room\":").append(HubJson.esc(groupId)).append(',')
+            append("\"why\":").append(HubJson.esc(verdict.why)).append(',')
+            append("\"turn\":").append(HubJson.esc(verdict.turn)).append(',')
+            append("\"message\":").append(HubJson.esc(Floor.describe(verdict.why)))
+            append('}')
+        }
+        return if (verdict.why == Floor.WHY_READ_ONLY) HubResult.forbidden(json)
+        else HubResult.conflict(json)
+    }
+
+    /**
+     * Floor state of every room the agent belongs to, as a ready JSON array for the connection
+     * card: the mode it holds there, whether it may speak now, and why not when it may not.
+     */
+    suspend fun roomFloorJson(agentKey: String): String {
+        val groupIds = runCatching { db.agentGroupDao().groupIdsOf(agentKey) }.getOrDefault(emptyList())
+        if (groupIds.isEmpty()) return ""
+        val entries = groupIds.mapNotNull { groupId ->
+            val group = runCatching { db.agentGroupDao().getById(groupId) }.getOrNull() ?: return@mapNotNull null
+            val membership = runCatching { db.agentGroupDao().member(groupId, agentKey) }.getOrNull()
+                ?: return@mapNotNull null
+            val verdict = roomVerdictFor(groupId, agentKey, membership.speakMode, lastRoomMessage(groupId))
+            buildString {
+                append('{')
+                append("\"room\":").append(HubJson.esc(groupId)).append(',')
+                append("\"name\":").append(HubJson.esc(group.name)).append(',')
+                append("\"mode\":").append(HubJson.esc(membership.speakMode)).append(',')
+                append("\"speak\":").append(verdict.speak).append(',')
+                append("\"why\":").append(HubJson.esc(verdict.why)).append(',')
+                append("\"turn\":").append(HubJson.esc(verdict.turn)).append(',')
+                append("\"agentReplies\":").append(TurnManager.room(groupId).agentReplies).append(',')
+                append("\"waitingForHuman\":").append(TurnManager.room(groupId).waitingForHuman)
+                append('}')
+            }
+        }
+        return entries.joinToString(",", prefix = "[", postfix = "]")
+    }
 
     // ---------------------------------------------------------------- groups
 
@@ -678,6 +851,9 @@ class OrchestratorBridge(private val db: AppDatabase) {
         }.getOrDefault(0)
         db.agentGroupDao().deleteMembers(groupId)
         db.agentGroupDao().delete(groupId)
+        // The room's floor dies with the room: keeping a "waiting for the human" counter for a
+        // group id that no longer exists would only leak memory and confuse /health diagnostics.
+        TurnManager.resetRoom(groupId)
         return GroupResult.ok("группа «${group.name}» удалена, записей тетради: $notes")
     }
 
@@ -1097,7 +1273,10 @@ class OrchestratorBridge(private val db: AppDatabase) {
         content: String,
         now: Instant,
         direction: String,
-        room: String = ""
+        room: String = "",
+        speak: Boolean = true,
+        why: String = Floor.WHY_NONE,
+        waitingForHuman: Boolean = false
     ): String = buildString {
         append('{')
         append("\"type\":\"message\",")
@@ -1109,6 +1288,14 @@ class OrchestratorBridge(private val db: AppDatabase) {
         append("\"content\":").append(HubJson.esc(content)).append(',')
         append("\"timestamp\":").append(now.toEpochMilli()).append(',')
         append("\"room\":").append(HubJson.esc(room))
+        // The rules of the word are only meaningful in a room: a 1-on-1 event keeps exactly the
+        // shape it had before (room is the only addition), so an old client sees nothing new.
+        if (room.isNotEmpty()) {
+            append(',')
+            append("\"speak\":").append(speak).append(',')
+            append("\"why\":").append(HubJson.esc(why)).append(',')
+            append("\"waitingForHuman\":").append(waitingForHuman)
+        }
         append('}')
     }
 
@@ -1157,6 +1344,9 @@ class OrchestratorBridge(private val db: AppDatabase) {
 
         /** Hex characters kept from the UUID when building a generated agent id. */
         private const val ID_SUFFIX_LENGTH = 12
+
+        /** Lifetime of the short lock that guards one room write, in seconds. */
+        private const val ROOM_LOCK_SECONDS = 10L
 
         fun taskIdFor(agentKey: String): String = "task-$agentKey"
 

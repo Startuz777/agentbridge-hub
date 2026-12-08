@@ -17,6 +17,8 @@ data class HubResult(val code: Int, val json: String) {
         const val UNAUTHORIZED = 401
         const val FORBIDDEN = 403
         const val NOT_FOUND = 404
+        /** The request is well-formed but the room's rules say "not now" (Commit 31). */
+        const val CONFLICT = 409
         const val SERVICE_UNAVAILABLE = 503
 
         fun ok(json: String) = HubResult(OK, json)
@@ -25,6 +27,7 @@ data class HubResult(val code: Int, val json: String) {
         fun unauthorized(json: String) = HubResult(UNAUTHORIZED, json)
         fun forbidden(json: String) = HubResult(FORBIDDEN, json)
         fun notFound(json: String) = HubResult(NOT_FOUND, json)
+        fun conflict(json: String) = HubResult(CONFLICT, json)
         fun unavailable(json: String) = HubResult(SERVICE_UNAVAILABLE, json)
     }
 }
