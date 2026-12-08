@@ -191,6 +191,9 @@ private fun LlmSettingsCard() {
     var loadingModels by remember { mutableStateOf(false) }
     var modelsError by remember { mutableStateOf<String?>(null) }
     var modelFilter by remember { mutableStateOf("") }
+    // An OpenRouter key without credits only works on ":free" models, so the picker starts
+    // filtered to them — one tap away from the full list.
+    var freeOnly by remember { mutableStateOf(true) }
 
     fun loadModels() {
         loadingModels = true
@@ -401,11 +404,17 @@ private fun LlmSettingsCard() {
                     OutlinedTextField(
                         value = modelFilter,
                         onValueChange = { modelFilter = it },
-                        label = { Text("Фильтр") },
+                        label = { Text("Фильтр по названию") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
-                    VSpace(8.dp)
+                    VSpace(4.dp)
+                    FilterChip(
+                        selected = freeOnly,
+                        onClick = { freeOnly = !freeOnly },
+                        label = { Text("только бесплатные (:free)") }
+                    )
+                    VSpace(6.dp)
                     when {
                         loadingModels -> Text(
                             text = "Загружаю список моделей…",
@@ -418,8 +427,10 @@ private fun LlmSettingsCard() {
                             color = HubColors.Error
                         )
                         else -> {
-                            val filtered = models.filter {
-                                modelFilter.isBlank() || it.contains(modelFilter, ignoreCase = true)
+                            val filtered = models.filter { id ->
+                                (!freeOnly || id.endsWith(":free")) &&
+                                    (modelFilter.isBlank() ||
+                                        id.contains(modelFilter, ignoreCase = true))
                             }
                             Text(
                                 text = "Найдено: ${filtered.size}",

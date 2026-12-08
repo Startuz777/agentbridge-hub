@@ -16,7 +16,9 @@ object LlmStore {
 
     /** Wire protocol of the provider. Only OpenAI-compatible endpoints are supported today. */
     enum class Preset(val title: String, val baseUrl: String, val defaultModel: String) {
-        OPENROUTER("OpenRouter", "https://openrouter.ai/api/v1", "openai/gpt-4o-mini"),
+        // A :free model on purpose: an OpenRouter key without credits answers 402 on every paid
+        // model, which is exactly the trap a fresh install would fall into.
+        OPENROUTER("OpenRouter", "https://openrouter.ai/api/v1", "google/gemma-4-31b-it:free"),
         OPENAI("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini"),
         DEEPSEEK("DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat"),
         GROQ("Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile"),
