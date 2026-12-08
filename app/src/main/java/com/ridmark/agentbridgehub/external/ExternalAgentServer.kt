@@ -124,6 +124,8 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
             get("/sse") { call.sse() }
             get("/messages") { call.listMessages() }
             post("/messages") { call.postMessage() }
+            get("/memory") { call.getMemory() }
+            post("/memory") { call.postMemory() }
             post("/register") { call.register() }
 
             route("/agent/{key}") {
@@ -132,6 +134,8 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
                 get("/sse") { call.sse() }
                 get("/messages") { call.listMessages() }
                 post("/messages") { call.postMessage() }
+                get("/memory") { call.getMemory() }
+                post("/memory") { call.postMemory() }
                 post("/register") { call.register() }
             }
         }
@@ -315,6 +319,34 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
             null
         }
         respondHub(bridge.handleMessage(ok.agentKey, body))
+    }
+
+    /**
+     * `GET /agent/{key}/memory?limit=N` — the agent's notebook («единая нить»).
+     *
+     * Never auto-registers: a notebook belongs to an agent the hub already knows. The `limit`
+     * parameter is optional; a missing or malformed value falls back to
+     * `MemoryNotebook.DEFAULT_LIMIT` rather than failing the request.
+     */
+    private suspend fun ApplicationCall.getMemory() {
+        val ok = authorized(autoRegister = false) ?: return
+        val bridge = requireBridge() ?: return
+        respondHub(bridge.readNotebook(ok.agentKey, request.queryParameters["limit"]))
+    }
+
+    /** `POST /agent/{key}/memory` — appends one record; the body is validated in the bridge. */
+    private suspend fun ApplicationCall.postMemory() {
+        val ok = authorized(autoRegister = false) ?: return
+        val bridge = requireBridge() ?: return
+
+        val body: String? = try {
+            receiveText()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        respondHub(bridge.appendMemory(ok.agentKey, body))
     }
 
     // ----------------------------------------------------------------- helpers

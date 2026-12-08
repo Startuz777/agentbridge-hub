@@ -4,8 +4,10 @@ import com.ridmark.agentbridgehub.data.AgentKey
 import com.ridmark.agentbridgehub.data.AppDatabase
 import com.ridmark.agentbridgehub.data.HubKeyStore
 import com.ridmark.agentbridgehub.data.KeyEvent
+import com.ridmark.agentbridgehub.data.MemoryNote
 import com.ridmark.agentbridgehub.data.Message
 import com.ridmark.agentbridgehub.data.Task
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import java.time.Instant
 import java.util.UUID
@@ -386,6 +388,128 @@ class OrchestratorBridge(private val db: AppDatabase) {
                 append('}')
             }
         )
+    }
+
+    /**
+     * `GET /agent/{key}/memory` — the agent's notebook.
+     *
+     * Records are returned oldest-first, so an agent reads them as a thread, together with the
+     * total count and a `truncated` flag: a notebook can outgrow the context window, and the agent
+     * must be able to tell "this is all of it" from "this is only the tail".
+     *
+     * Only the personal scope exists today; every record already carries a `scope` field, so the
+     * shared (group) scope can be added without changing the client.
+     */
+    suspend fun readNotebook(agentKey: String, limitRaw: String?): HubResult {
+        val scope = MemoryNotebook.SCOPE_PRIVATE
+        val cap = MemoryNotebook.limit(limitRaw)
+        val dao = db.memoryNoteDao()
+        return try {
+            val newest = dao.newest(agentKey, scope, cap)
+            val total = dao.count(agentKey, scope)
+            val records = newest.asReversed().joinToString(",") { note ->
+                buildString {
+                    append('{')
+                    append("\"seq\":").append(note.id).append(',')
+                    append("\"scope\":").append(HubJson.esc(note.scope)).append(',')
+                    append("\"kind\":").append(HubJson.esc(note.kind)).append(',')
+                    append("\"content\":").append(HubJson.esc(note.content)).append(',')
+                    append("\"createdAtMs\":").append(note.createdAt.toEpochMilli())
+                    append('}')
+                }
+            }
+            HubResult.ok(
+                buildString {
+                    append('{')
+                    append("\"agent\":").append(HubJson.esc(agentKey)).append(',')
+                    append("\"returned\":").append(newest.size).append(',')
+                    append("\"limit\":").append(cap).append(',')
+                    append("\"total\":").append(total).append(',')
+                    append("\"truncated\":").append(total > newest.size).append(',')
+                    append("\"protocol\":").append(HubJson.esc(MemoryNotebook.PROTOCOL_NOTE)).append(',')
+                    append("\"records\":[").append(records).append(']')
+                    append('}')
+                }
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            HubResult.unavailable(
+                HubJson.error("storage_failure", e.message ?: e.javaClass.simpleName)
+            )
+        }
+    }
+
+    /**
+     * `POST /agent/{key}/memory` — appends one record to the agent's personal notebook.
+     *
+     * Append-only: nothing is ever overwritten, because a notebook that can be rewritten stops
+     * being evidence. The content passes through [SecretRedactor], a record longer than
+     * [MemoryNotebook.MAX_CONTENT] is rejected rather than truncated, and the oldest records are
+     * dropped once the notebook grows past [MemoryNotebook.KEEP].
+     */
+    suspend fun appendMemory(agentKey: String, rawBody: String?): HubResult {
+        if (isBlocked(agentKey)) {
+            return HubResult.forbidden(
+                HubJson.error("agent_blocked", "agent \"$agentKey\" is blocked by the hub operator")
+            )
+        }
+
+        val draft = MemoryNotebook.parse(rawBody)
+            ?: return HubResult.badRequest(
+                HubJson.error(
+                    "invalid_payload",
+                    "body must be a JSON object with a non-blank \"content\" (optional \"kind\" of " +
+                        MemoryNotebook.KINDS.joinToString("/") +
+                        "), or non-blank plain text; a record holds at most " +
+                        MemoryNotebook.MAX_CONTENT + " characters"
+                )
+            )
+
+        val scope = MemoryNotebook.SCOPE_PRIVATE
+        val now = Instant.now()
+        val seq = try {
+            val id = db.memoryNoteDao().insert(
+                MemoryNote(
+                    agentId = agentKey,
+                    scope = scope,
+                    kind = draft.kind,
+                    content = draft.content,
+                    createdAt = now
+                )
+            )
+            trimNotebook(agentKey, scope)
+            id
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return HubResult.unavailable(
+                HubJson.error("storage_failure", e.message ?: e.javaClass.simpleName)
+            )
+        }
+
+        db.agentKeyDao().touch(agentKey, now, true)
+        val total = runCatching { db.memoryNoteDao().count(agentKey, scope) }.getOrDefault(0)
+        return HubResult.accepted(
+            buildString {
+                append('{')
+                append("\"agent\":").append(HubJson.esc(agentKey)).append(',')
+                append("\"accepted\":true,")
+                append("\"seq\":").append(seq).append(',')
+                append("\"scope\":").append(HubJson.esc(scope)).append(',')
+                append("\"kind\":").append(HubJson.esc(draft.kind)).append(',')
+                append("\"total\":").append(total)
+                append('}')
+            }
+        )
+    }
+
+    /** Drops the oldest records so a single notebook never grows past [MemoryNotebook.KEEP]. */
+    private suspend fun trimNotebook(agentKey: String, scope: String) {
+        val dao = db.memoryNoteDao()
+        // The id at index KEEP (0-based, newest first) is the first record beyond the cap.
+        val cutoff = dao.idAtOffset(agentKey, scope, MemoryNotebook.KEEP) ?: return
+        dao.deleteUpTo(agentKey, scope, cutoff)
     }
 
     /**

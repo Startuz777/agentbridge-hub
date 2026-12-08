@@ -37,13 +37,14 @@ import java.time.Instant
         KeyEvent::class,
         ProviderConfig::class,
         MemoryDoc::class,
+        MemoryNote::class,
         AttachedFile::class,
         PromptTemplate::class,
         TaskLock::class,
         BridgeConfig::class,
         AppSettings::class
     ],
-    version = 5,
+    version = 6,
     exportSchema = false
 )
 @TypeConverters(InstantConverter::class)
@@ -57,6 +58,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun keyEventDao(): KeyEventDao
     abstract fun taskLockDao(): TaskLockDao
     abstract fun projectDao(): ProjectDao
+    abstract fun memoryNoteDao(): MemoryNoteDao
 
     companion object {
         @Volatile
@@ -69,7 +71,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "agentbridge_hub.db"
                 )
-                .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
+                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
                 .fallbackToDestructiveMigration()
                 .build().also { INSTANCE = it }
             }
@@ -111,6 +113,25 @@ abstract class AppDatabase : RoomDatabase() {
                         "`event` TEXT NOT NULL, " +
                         "`at` INTEGER NOT NULL, " +
                         "`detail` TEXT NOT NULL)"
+                )
+            }
+        }
+        val MIGRATION_5_6: Migration = object : Migration(5, 6) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Purely additive: the agent notebooks. Column list mirrors the MemoryNote entity
+                // (and Room's generated DDL) exactly; `IF NOT EXISTS` keeps it safe to re-run.
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `memory_notes` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`agentId` TEXT NOT NULL, " +
+                        "`scope` TEXT NOT NULL, " +
+                        "`kind` TEXT NOT NULL, " +
+                        "`content` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_memory_notes_agentId_scope` " +
+                        "ON `memory_notes` (`agentId`, `scope`)"
                 )
             }
         }
@@ -375,3 +396,30 @@ data class KeyEntity(
     val created_at: Instant = Instant.now(),
     val updatedAt: Instant = Instant.now()
 )
+
+/**
+ * DAO for agent notebooks («единая нить»).
+ *
+ * Append-only by design: there is no update method, and the only delete is the retention trim,
+ * which drops the oldest records once a notebook grows past its cap.
+ */
+@Dao
+interface MemoryNoteDao {
+
+    @Insert
+    suspend fun insert(note: MemoryNote): Long
+
+    /** Newest records first, capped by [limit]. */
+    @Query("SELECT * FROM memory_notes WHERE agentId = :agentId AND scope = :scope ORDER BY id DESC LIMIT :limit")
+    suspend fun newest(agentId: String, scope: String, limit: Int): List<MemoryNote>
+
+    @Query("SELECT COUNT(*) FROM memory_notes WHERE agentId = :agentId AND scope = :scope")
+    suspend fun count(agentId: String, scope: String): Int
+
+    /** Id of the record at [offset] (0 = newest), or `null` when the notebook is shorter. */
+    @Query("SELECT id FROM memory_notes WHERE agentId = :agentId AND scope = :scope ORDER BY id DESC LIMIT 1 OFFSET :offset")
+    suspend fun idAtOffset(agentId: String, scope: String, offset: Int): Long?
+
+    @Query("DELETE FROM memory_notes WHERE agentId = :agentId AND scope = :scope AND id <= :upToId")
+    suspend fun deleteUpTo(agentId: String, scope: String, upToId: Long): Int
+}

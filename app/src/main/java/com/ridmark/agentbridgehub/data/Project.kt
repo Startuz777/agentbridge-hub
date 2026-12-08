@@ -1,6 +1,7 @@
 package com.ridmark.agentbridgehub.data
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import java.time.Instant
 
@@ -107,6 +108,30 @@ data class MemoryDoc(
     val content: String,
     val createdAt: Instant = Instant.now(),
     val updatedAt: Instant = Instant.now()
+)
+
+/**
+ * One record of an agent notebook («единая нить»).
+ *
+ * The notebook belongs to the agent whose hub key reads it, so the key is the identity: a foreign
+ * key gets `401 hub_key_mismatch` before it can ever reach these rows. Append-only by design —
+ * there is no update path, because a thread that can be rewritten stops being evidence.
+ */
+@Entity(
+    tableName = "memory_notes",
+    indices = [Index(value = ["agentId", "scope"])]
+)
+data class MemoryNote(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    /** Notebook owner: the agent whose hub key reads and appends. */
+    val agentId: String,
+    /** `private` (owner only) today; `shared` (a group notebook) arrives with the group work. */
+    val scope: String = "private",
+    /** `note` | `summary` | `handoff` — see `MemoryNotebook.KINDS`. */
+    val kind: String = "note",
+    /** Already passed through `SecretRedactor` before it is stored. */
+    val content: String,
+    val createdAt: Instant = Instant.now()
 )
 
 @Entity(tableName = "attached_files")
