@@ -151,6 +151,50 @@ class OrchestratorBridge(private val db: AppDatabase) {
         return CreatedAgent(record, key)
     }
 
+    /**
+     * Rotates the hub key of [agentId]: generates a fresh key, rebinds the stored digest and
+     * the masked form, and overwrites the plaintext in the encrypted [HubKeyStore].
+     *
+     * Identity is untouched — `agentId`, `projectId`, `taskId` and `registeredAt` keep their
+     * values, so the agent's task and chat history survive the rotation. Only the key changes,
+     * which means the previous key stops being accepted: [authorizeAgent] compares the
+     * presented key against the freshly stored digest and answers
+     * `401 hub_key_mismatch` from then on.
+     *
+     * Returns the updated record plus the new plaintext key (for the one-time reveal/copy),
+     * or `null` when no such agent exists.
+     */
+    suspend fun rotateKey(agentId: String): CreatedAgent? {
+        val existing = db.agentKeyDao().getByAgentId(agentId) ?: return null
+        val key = HubKeys.generate()
+        val masked = HubKeys.masked(key)
+        val updated = existing.copy(
+            keyId = masked,
+            hubKeyHash = HubKeys.hash(key),
+            hubKeyMasked = masked
+        )
+        db.agentKeyDao().upsert(updated)
+        HubKeyStore.put(agentId, key)
+        return CreatedAgent(updated, key)
+    }
+
+    /**
+     * Removes an agent from the registry and drops its stored hub key.
+     *
+     * Only the `agents` row and the encrypted key entry disappear: the task and message
+     * history in `tasks`/`messages` is a journal and is deliberately kept. A later
+     * `GET /agent/{id}/card` with any valid key therefore registers the id again as a brand
+     * new agent (no previous binding is left to match against).
+     *
+     * Returns `true` when an agent was removed, `false` when the id was unknown.
+     */
+    suspend fun deleteAgent(agentId: String): Boolean {
+        if (db.agentKeyDao().getByAgentId(agentId) == null) return false
+        db.agentKeyDao().deleteAgent(agentId)
+        HubKeyStore.remove(agentId)
+        return true
+    }
+
     /** A short URL-safe id that no existing agent uses yet. */
     private suspend fun uniqueAgentId(): String {
         repeat(MAX_ID_ATTEMPTS) {
@@ -183,6 +227,16 @@ class OrchestratorBridge(private val db: AppDatabase) {
     suspend fun markAllOffline() {
         db.agentKeyDao().markAllOffline()
     }
+
+    /**
+     * Heartbeat decay used by the running hub: flips every agent whose last contact is older
+     * than [OFFLINE_THRESHOLD_MS] to offline, so a crashed or disconnected agent does not keep
+     * showing as online forever.
+     *
+     * Returns the number of agents that were flipped.
+     */
+    suspend fun decayOffline(thresholdMs: Long = OFFLINE_THRESHOLD_MS): Int =
+        db.agentKeyDao().markOfflineIfStale(thresholdMs, System.currentTimeMillis())
 
     // ------------------------------------------------------------- snapshots
 
@@ -435,6 +489,16 @@ class OrchestratorBridge(private val db: AppDatabase) {
         const val STATUS_RUNNING = "RUNNING"
 
         const val MAX_HISTORY = 100
+
+        /**
+         * An agent that has not contacted the hub for this long is flipped back to offline by
+         * [decayOffline]. Chosen well above the longest long-poll (`timeout` max 55 s) so a
+         * healthy agent that is merely waiting for work never looks dead.
+         */
+        const val OFFLINE_THRESHOLD_MS = 90_000L
+
+        /** How often the running hub runs the offline decay (see `bridges.HubForegroundService`). */
+        const val OFFLINE_DECAY_INTERVAL_MS = 30_000L
 
         /** How many times [uniqueAgentId] retries before accepting a (near-impossible) clash. */
         private const val MAX_ID_ATTEMPTS = 5

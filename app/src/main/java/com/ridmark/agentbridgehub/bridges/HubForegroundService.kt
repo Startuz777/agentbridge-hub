@@ -21,8 +21,11 @@ import com.ridmark.agentbridgehub.external.ExternalAgentServer
 import com.ridmark.agentbridgehub.ui.composers.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.runBlocking
 
@@ -42,6 +45,14 @@ class HubForegroundService : Service() {
 
     @Volatile
     private var server: ExternalAgentServer? = null
+
+    /** Business layer used for heartbeats; kept so the decay loop and shutdown share one. */
+    @Volatile
+    private var bridge: OrchestratorBridge? = null
+
+    /** The single heartbeat-decay coroutine, so repeated starts do not stack loops. */
+    @Volatile
+    private var decayJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -78,13 +89,15 @@ class HubForegroundService : Service() {
         val runningServer = server
         server = null
         val app = application as? AgentBridgeHubApplication
-        val bridge = app?.let { OrchestratorBridge(it.database()) }
+        val orchestrator = bridge ?: app?.let { OrchestratorBridge(it.database()) }
+        bridge = null
+        decayJob = null
         serviceScope.cancel()
         // Stop off the main thread: Netty needs a few hundred ms to release port 8080, and
         // every connected agent has to be flagged offline before the process can go away.
         Thread({
-            if (bridge != null) {
-                runCatching { runBlocking { bridge.markAllOffline() } }
+            if (orchestrator != null) {
+                runCatching { runBlocking { orchestrator.markAllOffline() } }
             }
             if (runningServer != null) {
                 runningServer.stop()
@@ -98,6 +111,7 @@ class HubForegroundService : Service() {
     private fun ensureServerRunning(port: Int) {
         val current = server
         if (current != null && current.isRunning) {
+            bridge?.let { startOfflineDecayLoop(it) }
             notifyStatus("Hub на порту $port")
             return
         }
@@ -110,8 +124,12 @@ class HubForegroundService : Service() {
         }
 
         val srv = ExternalAgentServer.getInstance()
-        srv.attachBridge(OrchestratorBridge(app.database()))
+        val orchestrator = bridge ?: OrchestratorBridge(app.database())
+        bridge = orchestrator
+        srv.attachBridge(orchestrator)
         server = srv
+
+        startOfflineDecayLoop(orchestrator)
 
         serviceScope.launch {
             val started = srv.startAsync(port)
@@ -119,6 +137,24 @@ class HubForegroundService : Service() {
                 if (started) "Hub на порту $port — запущен"
                 else "Hub: ошибка запуска (${HubServerRuntime.status.value.lastError ?: "unknown"})"
             )
+        }
+    }
+
+    /**
+     * Runs the heartbeat decay while the hub is up: every
+     * [OrchestratorBridge.OFFLINE_DECAY_INTERVAL_MS] any agent whose last contact is older than
+     * [OrchestratorBridge.OFFLINE_THRESHOLD_MS] is flipped back to offline, so a crashed or
+     * disconnected agent does not stay green forever. Started once — [ensureServerRunning] may
+     * be re-entered from repeated `onStartCommand` calls.
+     */
+    private fun startOfflineDecayLoop(orchestrator: OrchestratorBridge) {
+        if (decayJob?.isActive == true) return
+        decayJob = serviceScope.launch {
+            while (isActive) {
+                delay(OrchestratorBridge.OFFLINE_DECAY_INTERVAL_MS)
+                runCatching { orchestrator.decayOffline() }
+                    .onFailure { Log.w(TAG, "Offline decay failed", it) }
+            }
         }
     }
 

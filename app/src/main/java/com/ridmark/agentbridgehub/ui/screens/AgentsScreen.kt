@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ridmark.agentbridgehub.core.AgentTaskBrief
 import com.ridmark.agentbridgehub.core.ConnectionPackage
 import com.ridmark.agentbridgehub.core.HubServerStatus
 import com.ridmark.agentbridgehub.core.OrchestratorBridge
@@ -78,6 +79,9 @@ fun AgentsScreen(
     var showCreateDialog by rememberSaveable { mutableStateOf(false) }
     var createdAgentId by rememberSaveable { mutableStateOf<String?>(null) }
     var createdKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var revealTitle by rememberSaveable { mutableStateOf("Агент создан") }
+    var rotateTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    var deleteTarget by rememberSaveable { mutableStateOf<String?>(null) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -105,6 +109,7 @@ fun AgentsScreen(
             items(agents, key = { it.id }) { agent ->
                 AgentCard(
                     agent = agent,
+                    task = tasks.firstOrNull { it.taskId == agent.taskId },
                     status = status,
                     expanded = expandedAgent == agent.agentId,
                     onToggleExpand = {
@@ -117,7 +122,9 @@ fun AgentsScreen(
                             actionError = if (ok) null else "Не удалось изменить статус агента ${agent.agentId}"
                         }
                     },
-                    onOpenChat = { onOpenChat(agent.agentId) }
+                    onOpenChat = { onOpenChat(agent.agentId) },
+                    onRotate = { rotateTarget = agent.agentId },
+                    onDelete = { deleteTarget = agent.agentId }
                 )
             }
         }
@@ -156,6 +163,7 @@ fun AgentsScreen(
                         actionError = "Не удалось создать агента"
                     } else {
                         actionError = null
+                        revealTitle = "Агент создан"
                         createdAgentId = created.record.agentId
                         createdKey = created.hubKey
                     }
@@ -164,9 +172,56 @@ fun AgentsScreen(
         )
     }
 
+    // Rotating a key reuses the same one-time reveal dialog: a rotation ends exactly like a
+    // creation — with a fresh plaintext key that must be captured now.
+    rotateTarget?.let { target ->
+        ConfirmDialog(
+            title = "Ротировать ключ?",
+            message = "Для агента $target будет сгенерирован новый ключ. Старый ключ сразу " +
+                "перестанет работать (ответ 401 hub_key_mismatch), агент должен " +
+                "переподключиться с новым. Идентификатор агента и история сообщений сохранятся.",
+            confirmLabel = "Ротировать",
+            onConfirm = {
+                rotateTarget = null
+                scope.launch {
+                    val rotated = runCatching { bridge.rotateKey(target) }.getOrNull()
+                    if (rotated == null) {
+                        actionError = "Не удалось ротировать ключ агента $target"
+                    } else {
+                        actionError = null
+                        revealTitle = "Ключ ротирован"
+                        createdAgentId = rotated.record.agentId
+                        createdKey = rotated.hubKey
+                    }
+                }
+            },
+            onDismiss = { rotateTarget = null }
+        )
+    }
+
+    deleteTarget?.let { target ->
+        ConfirmDialog(
+            title = "Удалить агента?",
+            message = "Агент $target будет удалён из реестра вместе с сохранённым ключом — " +
+                "действие необратимо. История сообщений и задач при этом сохраняется. Если " +
+                "агент снова обратится к своей карточке, он зарегистрируется как новый.",
+            confirmLabel = "Удалить",
+            onConfirm = {
+                deleteTarget = null
+                scope.launch {
+                    val ok = runCatching { bridge.deleteAgent(target) }.getOrDefault(false)
+                    actionError = if (ok) null else "Не удалось удалить агента $target"
+                    if (ok && expandedAgent == target) expandedAgent = null
+                }
+            },
+            onDismiss = { deleteTarget = null }
+        )
+    }
+
     val revealKey = createdKey
     if (revealKey != null) {
         CreatedAgentDialog(
+            title = revealTitle,
             agentId = createdAgentId.orEmpty(),
             hubKey = revealKey,
             status = status,
@@ -176,6 +231,34 @@ fun AgentsScreen(
             }
         )
     }
+}
+
+/** Generic confirm/cancel dialog used by the irreversible agent actions. */
+@Composable
+private fun ConfirmDialog(
+    title: String,
+    message: String,
+    confirmLabel: String,
+    onConfirm: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(title) },
+        text = {
+            Text(
+                text = message,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        },
+        confirmButton = {
+            TextButton(onClick = onConfirm) { Text(confirmLabel) }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Отмена") }
+        }
+    )
 }
 
 /** Name prompt opened by «＋ Добавить агента». */
@@ -226,6 +309,7 @@ private fun CreateAgentDialog(
  */
 @Composable
 private fun CreatedAgentDialog(
+    title: String = "Агент создан",
     agentId: String,
     hubKey: String,
     status: HubServerStatus,
@@ -236,7 +320,7 @@ private fun CreatedAgentDialog(
     var copiedPackage by rememberSaveable { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text("Агент создан") },
+        title = { Text(title) },
         text = {
             Column {
                 Text(
@@ -318,11 +402,14 @@ private fun copyToClipboard(context: Context, label: String, text: String) {
 @Composable
 private fun AgentCard(
     agent: AgentKey,
+    task: Task?,
     status: HubServerStatus,
     expanded: Boolean,
     onToggleExpand: () -> Unit,
     onToggleBlock: () -> Unit,
-    onOpenChat: () -> Unit
+    onOpenChat: () -> Unit,
+    onRotate: () -> Unit,
+    onDelete: () -> Unit
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -461,10 +548,54 @@ private fun AgentCard(
                 )
             }
             VSpace(8.dp)
+            Text(
+                text = "Задача для агента",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        val key = withContext(Dispatchers.IO) { HubKeyStore.get(agent.agentId) }
+                        copyToClipboard(
+                            context,
+                            "AgentBridge agent task brief",
+                            AgentTaskBrief.build(
+                                agentId = agent.agentId,
+                                taskId = agent.taskId.ifBlank { OrchestratorBridge.taskIdFor(agent.agentId) },
+                                projectId = agent.projectId.ifBlank { OrchestratorBridge.DEFAULT_PROJECT },
+                                status = task?.status ?: OrchestratorBridge.STATUS_NONE,
+                                seq = task?.seqNum ?: 0L,
+                                lanIp = LanIpDetector.getLanIp() ?: status.lanIp,
+                                port = status.port,
+                                hubKey = key
+                            )
+                        )
+                        copyNotice = if (key.isNullOrBlank()) {
+                            "Задача скопирована без ключа — вставьте hubKey вручную."
+                        } else {
+                            "Задача для агента скопирована в буфер обмена."
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            ) { Text("Скопировать задачу для агента") }
+            VSpace(8.dp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onOpenChat) { Text("Открыть чат") }
-                OutlinedButton(onClick = onToggleBlock) {
+                OutlinedButton(onClick = onOpenChat, modifier = Modifier.weight(1f)) {
+                    Text("Открыть чат")
+                }
+                OutlinedButton(onClick = onToggleBlock, modifier = Modifier.weight(1f)) {
                     Text(if (blocked) "Разблокировать" else "Заблокировать")
+                }
+            }
+            VSpace(6.dp)
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                OutlinedButton(onClick = onRotate, modifier = Modifier.weight(1f)) {
+                    Text("Ротировать ключ")
+                }
+                OutlinedButton(onClick = onDelete, modifier = Modifier.weight(1f)) {
+                    Text("Удалить")
                 }
             }
         }

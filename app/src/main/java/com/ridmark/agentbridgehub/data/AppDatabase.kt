@@ -235,6 +235,16 @@ interface AgentKeyDao {
     @Query("UPDATE agents SET isOnline = 0")
     suspend fun markAllOffline(): Int
 
+    /**
+     * Heartbeat decay: an agent that has not been heard from for longer than [thresholdMs]
+     * (i.e. its `lastSeenAt` is older than `now - thresholdMs`) stops being reported online.
+     *
+     * `lastSeenAt` is stored as epoch milliseconds, so the arithmetic happens in SQL and the
+     * row set never has to be loaded into memory. Returns the number of rows flipped.
+     */
+    @Query("UPDATE agents SET isOnline = 0 WHERE isOnline = 1 AND lastSeenAt < :now - :thresholdMs")
+    suspend fun markOfflineIfStale(thresholdMs: Long, now: Long): Int
+
     @Query("SELECT COUNT(*) FROM agents")
     suspend fun count(): Int
 
