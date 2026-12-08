@@ -1,17 +1,25 @@
 package com.ridmark.agentbridgehub.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -20,6 +28,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -57,8 +66,12 @@ fun AgentsScreen(
     onOpenChat: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
+    val context = LocalContext.current
     var expandedAgent by rememberSaveable { mutableStateOf<String?>(null) }
     var actionError by rememberSaveable { mutableStateOf<String?>(null) }
+    var showCreateDialog by rememberSaveable { mutableStateOf(false) }
+    var createdAgentId by rememberSaveable { mutableStateOf<String?>(null) }
+    var createdKey by rememberSaveable { mutableStateOf<String?>(null) }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -66,11 +79,20 @@ fun AgentsScreen(
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
         item { SectionTitle("Агенты", agents.size) }
+        item {
+            OutlinedButton(
+                onClick = { showCreateDialog = true },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("＋ Добавить агента")
+            }
+        }
         if (agents.isEmpty()) {
             item {
                 EmptyRow(
-                    "Нет зарегистрированных агентов. Агент появляется здесь после первого " +
-                        "запроса к /agent/<key>/card или /agent/<key>/register."
+                    "Агентов пока нет. Нажмите «＋ Добавить агента», чтобы создать нового, " +
+                        "или агент появится здесь сам после первого запроса к " +
+                        "/agent/<key>/card или /agent/<key>/register."
                 )
             }
         } else {
@@ -116,6 +138,137 @@ fun AgentsScreen(
             items(tasks, key = { it.id }) { task -> TaskCard(task) }
         }
     }
+
+    if (showCreateDialog) {
+        CreateAgentDialog(
+            onDismiss = { showCreateDialog = false },
+            onCreate = { name ->
+                showCreateDialog = false
+                scope.launch {
+                    val created = runCatching { bridge.createAgent(name) }.getOrNull()
+                    if (created == null) {
+                        actionError = "Не удалось создать агента"
+                    } else {
+                        actionError = null
+                        createdAgentId = created.record.agentId
+                        createdKey = created.hubKey
+                    }
+                }
+            }
+        )
+    }
+
+    val revealKey = createdKey
+    if (revealKey != null) {
+        CreatedAgentDialog(
+            agentId = createdAgentId.orEmpty(),
+            hubKey = revealKey,
+            onCopy = { copyToClipboard(context, "AgentBridge hub key", revealKey) },
+            onDismiss = {
+                createdKey = null
+                createdAgentId = null
+            }
+        )
+    }
+}
+
+/** Name prompt opened by «＋ Добавить агента». */
+@Composable
+private fun CreateAgentDialog(
+    onDismiss: () -> Unit,
+    onCreate: (String) -> Unit
+) {
+    var name by rememberSaveable { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Новый агент") },
+        text = {
+            Column {
+                Text(
+                    text = "Укажите имя. Ключ доступа AGENTBRIDGE_… будет сгенерирован " +
+                        "автоматически и показан один раз.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                VSpace(10.dp)
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    label = { Text("Имя агента") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onCreate(name) }, enabled = name.isNotBlank()) {
+                Text("Создать")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Отмена") }
+        }
+    )
+}
+
+/**
+ * One-time reveal of a freshly generated hub key.
+ *
+ * The plaintext key is never stored — only its SHA-256 digest and masked form live in Room —
+ * so this dialog is the only moment it can be copied. Dismissing it drops the key from state.
+ */
+@Composable
+private fun CreatedAgentDialog(
+    agentId: String,
+    hubKey: String,
+    onCopy: () -> Unit,
+    onDismiss: () -> Unit
+) {
+    var copied by rememberSaveable { mutableStateOf(false) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Агент создан") },
+        text = {
+            Column {
+                Text(
+                    text = "Сохраните ключ сейчас — он показывается один раз. В базе хранится " +
+                        "только его SHA-256.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                VSpace(10.dp)
+                KeyValueRow("ID агента", agentId)
+                VSpace(6.dp)
+                Text(
+                    text = hubKey,
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                if (copied) {
+                    VSpace(8.dp)
+                    Text(
+                        text = "Ключ скопирован в буфер обмена.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = HubColors.Success
+                    )
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onCopy(); copied = true }) { Text("Скопировать ключ") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Готово") }
+        }
+    )
+}
+
+/** Copies [text] to the system clipboard under [label]. */
+private fun copyToClipboard(context: Context, label: String, text: String) {
+    val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+        ?: return
+    clipboard.setPrimaryClip(ClipData.newPlainText(label, text))
 }
 
 @Composable

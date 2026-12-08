@@ -5,6 +5,7 @@ import com.ridmark.agentbridgehub.data.AppDatabase
 import com.ridmark.agentbridgehub.data.Message
 import com.ridmark.agentbridgehub.data.Task
 import java.time.Instant
+import java.util.UUID
 
 /**
  * Business layer of the hub: agents, tasks and messages on top of Room.
@@ -113,6 +114,50 @@ class OrchestratorBridge(private val db: AppDatabase) {
         db.agentKeyDao().upsert(record)
         return record
     }
+
+    /**
+     * Creates an agent from the hub UI and returns its record together with the freshly
+     * generated plaintext hub key.
+     *
+     * The plaintext key is handed back exactly once (for the one-time copy dialog); only its
+     * SHA-256 digest and a masked form are persisted — same rule as [registerAgent]. The new
+     * agent starts offline and flips to online on its first `/card` or `/register` call that
+     * carries this key (the digest is already bound, so the agent must present this exact key).
+     */
+    suspend fun createAgent(displayName: String): CreatedAgent {
+        val key = HubKeys.generate()
+        val now = Instant.now()
+        val agentId = uniqueAgentId()
+        val masked = HubKeys.masked(key)
+        val record = AgentKey(
+            agentId = agentId,
+            keyId = masked,
+            projectId = DEFAULT_PROJECT,
+            taskId = taskIdFor(agentId),
+            status = STATUS_ACTIVE,
+            displayName = displayName.trim().ifBlank { agentId },
+            hubKeyHash = HubKeys.hash(key),
+            hubKeyMasked = masked,
+            lastIp = "",
+            registeredAt = now,
+            lastSeenAt = now,
+            isOnline = false
+        )
+        db.agentKeyDao().upsert(record)
+        return CreatedAgent(record, key)
+    }
+
+    /** A short URL-safe id that no existing agent uses yet. */
+    private suspend fun uniqueAgentId(): String {
+        repeat(MAX_ID_ATTEMPTS) {
+            val candidate = newAgentId()
+            if (db.agentKeyDao().getByAgentId(candidate) == null) return candidate
+        }
+        return newAgentId()
+    }
+
+    private fun newAgentId(): String =
+        "agent-" + UUID.randomUUID().toString().replace("-", "").take(ID_SUFFIX_LENGTH)
 
     /** Heartbeat: bumps last-seen/online without touching the registration time. */
     suspend fun touch(agentKey: String): Boolean {
@@ -387,9 +432,22 @@ class OrchestratorBridge(private val db: AppDatabase) {
 
         const val MAX_HISTORY = 100
 
+        /** How many times [uniqueAgentId] retries before accepting a (near-impossible) clash. */
+        private const val MAX_ID_ATTEMPTS = 5
+
+        /** Hex characters kept from the UUID when building a generated agent id. */
+        private const val ID_SUFFIX_LENGTH = 12
+
         fun taskIdFor(agentKey: String): String = "task-$agentKey"
     }
 }
+
+/**
+ * Result of [OrchestratorBridge.createAgent]: the persisted agent record plus the plaintext
+ * hub key. The key is returned exactly once — the database only ever holds its SHA-256 digest
+ * and masked form, so this is the only moment the caller can show or copy it.
+ */
+data class CreatedAgent(val record: AgentKey, val hubKey: String)
 
 /** Counters shown on the dashboard and in `GET /health`. */
 data class HubCounts(val agents: Int, val tasks: Int, val messages: Int)

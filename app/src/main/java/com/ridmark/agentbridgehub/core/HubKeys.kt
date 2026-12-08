@@ -1,6 +1,7 @@
 package com.ridmark.agentbridgehub.core
 
 import java.security.MessageDigest
+import java.security.SecureRandom
 
 /**
  * Hub key rules — the single place that decides what a valid hub key looks like.
@@ -20,6 +21,15 @@ object HubKeys {
 
     private val SUFFIX_REGEX = Regex("^[A-Za-z0-9_-]+$")
 
+    /** Length of the random suffix in a generated hub key. */
+    private const val GENERATED_SUFFIX_LENGTH = 32
+
+    /** Charset of a generated suffix — exactly what [SUFFIX_REGEX] accepts. */
+    private const val SUFFIX_ALPHABET =
+        "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_-"
+
+    private val secureRandom = SecureRandom()
+
     /** Why a presented hub key was rejected. */
     enum class Rejection { MISSING, TOO_LONG, BAD_PREFIX, TOO_SHORT, BAD_CHARS }
 
@@ -35,6 +45,22 @@ object HubKeys {
     }
 
     fun isValid(key: String?): Boolean = validate(key) == null
+
+    /**
+     * Creates a fresh hub key of the form `AGENTBRIDGE_<suffix>`.
+     *
+     * The suffix is [GENERATED_SUFFIX_LENGTH] characters drawn from [SUFFIX_ALPHABET] with a
+     * [SecureRandom], so a generated key always passes [validate]. The plaintext is returned to
+     * the caller once; only [hash] is ever persisted.
+     */
+    fun generate(): String {
+        val builder = StringBuilder(PREFIX.length + GENERATED_SUFFIX_LENGTH)
+        builder.append(PREFIX)
+        repeat(GENERATED_SUFFIX_LENGTH) {
+            builder.append(SUFFIX_ALPHABET[secureRandom.nextInt(SUFFIX_ALPHABET.length)])
+        }
+        return builder.toString()
+    }
 
     /** Safe-for-display form: keeps the prefix and at most the last two characters. */
     fun masked(key: String): String {
