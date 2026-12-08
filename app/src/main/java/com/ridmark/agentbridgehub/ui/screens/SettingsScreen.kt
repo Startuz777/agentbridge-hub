@@ -5,15 +5,19 @@ import android.content.Intent
 import android.net.Uri
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
@@ -31,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ridmark.agentbridgehub.BuildConfig
 import com.ridmark.agentbridgehub.core.AutoResponder
@@ -171,13 +176,36 @@ private fun LlmSettingsCard() {
     val scope = rememberCoroutineScope()
     var enabled by remember { mutableStateOf(LlmStore.enabled()) }
     var preset by remember { mutableStateOf(LlmStore.preset()) }
-    var baseUrl by remember { mutableStateOf(LlmStore.baseUrl()) }
-    var model by remember { mutableStateOf(LlmStore.model()) }
+    // Prefilled from the preset: a freshly installed app already knows OpenRouter's URL, so the
+    // user has to type the key and nothing else.
+    var baseUrl by remember { mutableStateOf(LlmStore.effectiveBaseUrl()) }
+    var model by remember { mutableStateOf(LlmStore.effectiveModel()) }
     var systemPrompt by remember { mutableStateOf(LlmStore.systemPrompt()) }
     var keyInput by remember { mutableStateOf("") }
     var notice by remember { mutableStateOf<String?>(null) }
     var testing by remember { mutableStateOf(false) }
     var testResult by remember { mutableStateOf<String?>(null) }
+
+    var pickerOpen by remember { mutableStateOf(false) }
+    var models by remember { mutableStateOf<List<String>>(emptyList()) }
+    var loadingModels by remember { mutableStateOf(false) }
+    var modelsError by remember { mutableStateOf<String?>(null) }
+    var modelFilter by remember { mutableStateOf("") }
+
+    fun loadModels() {
+        loadingModels = true
+        modelsError = null
+        scope.launch {
+            try {
+                models = AutoResponder.listModels()
+                if (models.isEmpty()) modelsError = "провайдер вернул пустой список"
+            } catch (t: Throwable) {
+                modelsError = t.message ?: t.javaClass.simpleName
+            } finally {
+                loadingModels = false
+            }
+        }
+    }
 
     InfoCard {
         Text(
@@ -213,11 +241,24 @@ private fun LlmSettingsCard() {
         }
 
         VSpace(10.dp)
-        Text(
-            text = "Провайдер",
-            style = MaterialTheme.typography.labelLarge,
-            color = MaterialTheme.colorScheme.onSurface
+        FieldLabel("1. Ключ доступа (вставляется один раз)")
+        OutlinedTextField(
+            value = keyInput,
+            onValueChange = { keyInput = it },
+            label = {
+                Text(
+                    if (LlmStore.hasApiKey()) "API-ключ (сохранён: ${LlmStore.maskedApiKey()})"
+                    else "API-ключ провайдера"
+                )
+            },
+            placeholder = { Text("например sk-or-v1-…") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
         )
+        VSpace(4.dp)
+
+        VSpace(8.dp)
+        FieldLabel("2. Провайдер")
         Row(
             modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
             horizontalArrangement = Arrangement.spacedBy(6.dp),
@@ -229,9 +270,10 @@ private fun LlmSettingsCard() {
                     onClick = {
                         preset = entry
                         LlmStore.applyPreset(entry)
-                        baseUrl = LlmStore.baseUrl()
-                        model = LlmStore.model()
-                        notice = "Подставлены настройки «${entry.title}» — проверьте модель и ключ."
+                        baseUrl = LlmStore.effectiveBaseUrl()
+                        model = LlmStore.effectiveModel()
+                        notice = "Настройки «${entry.title}»: адрес и модель подставлены — " +
+                            "проверьте ключ и нажмите «Сохранить»."
                     },
                     label = { Text(entry.title, maxLines = 1) }
                 )
@@ -239,10 +281,13 @@ private fun LlmSettingsCard() {
         }
 
         VSpace(8.dp)
+        FieldLabel("3. Адрес и модель")
         OutlinedTextField(
             value = baseUrl,
             onValueChange = { baseUrl = it },
-            label = { Text("Base URL (https://…/v1)") },
+            label = { Text("Base URL") },
+            placeholder = { Text("https://openrouter.ai/api/v1") },
+            supportingText = { Text("Подставляется автоматически по провайдеру") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
@@ -251,23 +296,22 @@ private fun LlmSettingsCard() {
             value = model,
             onValueChange = { model = it },
             label = { Text("Модель") },
+            placeholder = { Text("openai/gpt-4o-mini") },
+            supportingText = { Text("Можно вписать свой id или выбрать из списка") },
             singleLine = true,
             modifier = Modifier.fillMaxWidth()
         )
         VSpace(6.dp)
-        OutlinedTextField(
-            value = keyInput,
-            onValueChange = { keyInput = it },
-            label = {
-                Text(
-                    if (LlmStore.hasApiKey()) "API-ключ (сохранён: ${LlmStore.maskedApiKey()})"
-                    else "API-ключ"
-                )
+        OutlinedButton(
+            onClick = {
+                pickerOpen = true
+                if (models.isEmpty()) loadModels()
             },
-            singleLine = true,
             modifier = Modifier.fillMaxWidth()
-        )
-        VSpace(6.dp)
+        ) { Text("Выбрать модель из списка провайдера") }
+
+        VSpace(10.dp)
+        FieldLabel("4. Характер агента")
         OutlinedTextField(
             value = systemPrompt,
             onValueChange = { systemPrompt = it },
@@ -287,14 +331,18 @@ private fun LlmSettingsCard() {
                         apiKey = keyInput.ifBlank { null },
                         systemPrompt = systemPrompt
                     )
+                    LlmStore.persistEffective()
+                    baseUrl = LlmStore.effectiveBaseUrl()
+                    model = LlmStore.effectiveModel()
                     keyInput = ""
                     notice = buildString {
                         append("Сохранено: ")
                         append(if (LlmStore.hasApiKey()) "ключ есть" else "ключа нет")
                         append(" · модель ")
-                        append(LlmStore.model().ifBlank { "—" })
-                        if (enabled && LlmStore.config() == null) {
-                            append(" · не хватает: ${LlmStore.missingReason()}")
+                        append(LlmStore.effectiveModel().ifBlank { "—" })
+                        if (LlmStore.config() == null) {
+                            append(" · не хватает: ")
+                            append(LlmStore.missingReason())
                         }
                     }
                 }
@@ -314,7 +362,7 @@ private fun LlmSettingsCard() {
                     }
                 },
                 enabled = !testing
-            ) { Text(if (testing) "Проверяю…" else "Проверить подключение") }
+            ) { Text(if (testing) "Проверяю…" else "Проверить") }
         }
 
         notice?.let { line ->
@@ -336,12 +384,89 @@ private fun LlmSettingsCard() {
         }
         VSpace(6.dp)
         Text(
-            text = "«Проверить подключение» использует уже сохранённые значения — сначала нажмите " +
-                "«Сохранить». Локальный Base URL на 127.0.0.1 разрешён (например, Ollama).",
+            text = "Порядок: вставить ключ → «Сохранить» → «Проверить» → включить переключатель. " +
+                "Кнопки «Проверить» и «Выбрать модель» работают по уже сохранённым значениям. " +
+                "Ключ хранится зашифрованно (Android Keystore) и наружу не отдаётся.",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
+
+    if (pickerOpen) {
+        AlertDialog(
+            onDismissRequest = { pickerOpen = false },
+            title = { Text("Выбор модели") },
+            text = {
+                Column {
+                    OutlinedTextField(
+                        value = modelFilter,
+                        onValueChange = { modelFilter = it },
+                        label = { Text("Фильтр") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    VSpace(8.dp)
+                    when {
+                        loadingModels -> Text(
+                            text = "Загружаю список моделей…",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        modelsError != null -> Text(
+                            text = "Не удалось получить список: $modelsError",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = HubColors.Error
+                        )
+                        else -> {
+                            val filtered = models.filter {
+                                modelFilter.isBlank() || it.contains(modelFilter, ignoreCase = true)
+                            }
+                            Text(
+                                text = "Найдено: ${filtered.size}",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            LazyColumn(modifier = Modifier.heightIn(max = 360.dp)) {
+                                items(filtered, key = { it }) { id ->
+                                    TextButton(
+                                        onClick = {
+                                            model = id
+                                            pickerOpen = false
+                                        }
+                                    ) {
+                                        Text(
+                                            text = id,
+                                            style = MaterialTheme.typography.labelMedium,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { pickerOpen = false }) { Text("Закрыть") }
+            },
+            dismissButton = {
+                TextButton(onClick = { loadModels() }, enabled = !loadingModels) {
+                    Text("Обновить")
+                }
+            }
+        )
+    }
+}
+
+/** Small step caption above a settings field. */
+@Composable
+private fun FieldLabel(text: String) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurface
+    )
 }
 
 private fun openUrl(context: Context, url: String) {

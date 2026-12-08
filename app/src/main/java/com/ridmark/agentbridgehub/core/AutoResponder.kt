@@ -115,6 +115,29 @@ object AutoResponder {
         }
     }
 
+    /**
+     * Model ids offered by the configured provider (`GET /models`), sorted and de-duplicated.
+     *
+     * Used by the «Выбрать модель» picker so the user never has to guess an id. The list is
+     * provider-specific (OpenRouter returns several hundred), so the UI filters it. Needs the
+     * saved configuration; throws with a readable message otherwise.
+     */
+    suspend fun listModels(): List<String> {
+        val config = LlmStore.config()
+            ?: throw IllegalStateException("не настроено: ${LlmStore.missingReason()}")
+        val client = HttpClientFactory.create()
+        return try {
+            OpenAiCompatibleClient(config.asProviderConfig(), client)
+                .listModels()
+                .map { it.id }
+                .filter { it.isNotBlank() }
+                .distinct()
+                .sorted()
+        } finally {
+            client.close()
+        }
+    }
+
     /** Builds the OpenAI-compatible request from the conversation and returns the answer text. */
     private suspend fun complete(config: LlmStore.Config, history: List<Message>): String {
         val client = HttpClientFactory.create()

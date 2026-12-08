@@ -113,12 +113,25 @@ object LlmStore {
     }
 
     /**
+     * Base URL actually used: what the user typed, otherwise the selected preset's default.
+     *
+     * The fallback matters because the preset chip only fills the text fields when it is tapped:
+     * a freshly installed app sits on OPENROUTER with empty fields, and without this the user
+     * would have to guess the URL even though the app already knows it.
+     */
+    fun effectiveBaseUrl(): String = baseUrl().ifBlank { preset().baseUrl }.trim().trimEnd('/')
+
+    /** Model actually used: what the user typed, otherwise the selected preset's default. */
+    fun effectiveModel(): String = model().ifBlank { preset().defaultModel }.trim()
+
+    /**
      * The effective configuration, or `null` when the auto-responder cannot run yet
-     * (no base URL, no model or no key). The caller turns that into a user-facing reason.
+     * (no API key at all, or a preset that provides neither URL nor model). The caller turns
+     * that into a user-facing reason.
      */
     fun config(): Config? {
-        val baseUrl = baseUrl().trimEnd('/')
-        val model = model().trim()
+        val baseUrl = effectiveBaseUrl()
+        val model = effectiveModel()
         val key = SecretsManager.getString(K_API_KEY).orEmpty()
         if (baseUrl.isBlank() || model.isBlank() || key.isBlank()) return null
         return Config(baseUrl = baseUrl, model = model, apiKey = key, systemPrompt = systemPrompt())
@@ -126,9 +139,18 @@ object LlmStore {
 
     /** Human-readable reason why [config] is `null`; empty when the configuration is complete. */
     fun missingReason(): String = when {
-        baseUrl().isBlank() -> "не задан Base URL"
-        model().isBlank() -> "не задана модель"
         !hasApiKey() -> "не задан API-ключ"
+        effectiveBaseUrl().isBlank() -> "не задан Base URL"
+        effectiveModel().isBlank() -> "не задана модель"
         else -> ""
+    }
+
+    /**
+     * Persists what the app would actually use, so the settings screen and the responder agree:
+     * pressing «Сохранить» with untouched fields pins the preset defaults down.
+     */
+    fun persistEffective() {
+        if (baseUrl().isBlank()) setBaseUrl(effectiveBaseUrl())
+        if (model().isBlank()) setModel(effectiveModel())
     }
 }
