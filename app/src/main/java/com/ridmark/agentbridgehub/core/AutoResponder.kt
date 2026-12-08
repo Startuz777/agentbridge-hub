@@ -44,13 +44,6 @@ object AutoResponder {
     /** Upper bound of the generated answer; also keeps the request body well-formed. */
     private const val MAX_TOKENS = 800
 
-    /**
-     * Budget of the «Проверить» probe. Reasoning models spend tokens on `reasoning` before they
-     * emit `content`; with the old 16-token budget they always returned `content: null` and the
-     * check looked broken even though the key was fine.
-     */
-    private const val TEST_MAX_TOKENS = 512
-
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Agents with a reply in flight, so a double tap cannot start two parallel completions. */
@@ -112,7 +105,9 @@ object AutoResponder {
                 ChatRequest(
                     model = config.model,
                     messages = listOf(ChatMessage("user", "Ответь одним словом: работает")),
-                    maxTokens = TEST_MAX_TOKENS
+                    // Same budget as a real reply: a stingier probe would fail models the reply
+                    // path handles (reasoning models spend it all on `reasoning` first).
+                    maxTokens = MAX_TOKENS
                 )
             )
             val choice = response.choices?.firstOrNull()
