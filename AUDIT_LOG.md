@@ -580,3 +580,40 @@ Auto-bump commit `69506b8` → `versionCode 22`, `versionName "1.0.21"`. Release
 ### Status
 
 ✅ **Commit 21 проверен по артефакту CI.** Во вкладке «Агенты» появилась кнопка «＋ Добавить агента»: имя → генерация ключа `AGENTBRIDGE_…` → запись агента (SHA-256 + маска) → одноразовый показ ключа с кнопкой «Скопировать ключ». APK подписан проектным ключом, SHA-256 совпадает с CI. Секретов, токенов и TODO-заглушек в изменениях нет.
+
+---
+
+## Milestone: Commit 22 — Plug & Copy, часть B (шифрованное хранение ключа + пакет подключения)
+
+### Self-Verification Checks
+
+| Проверка | Статус | Заметки |
+|---|---|---|
+| **Атомарность** | ✅ | Одна логическая правка: хранение ключа + пакет подключения. Без посторонних рефакторингов; схема Room не менялась. |
+| **Согласованность контрактов** | ✅ | `HubKeyStore.put/get/has/remove` ↔ `OrchestratorBridge.createAgent` ↔ `AgentsScreen`; `ConnectionPackage.build(agentId, hubKey, lanIp, port)` ↔ вызовы; `HubServerStatus.port/lanIp` существуют. |
+| **Отсутствие заглушек** | ✅ | `HubKeyStore` (Keystore), `ConnectionPackage` (текст по контракту), `SecretsManager` (безопасная инициализация) — рабочая логика, без TODO. |
+| **Безопасность** | ✅ | Plaintext ключа — только в `EncryptedSharedPreferences` (Android Keystore). В Room — SHA-256 + маска. В репозитории/логах/отчётах секретов нет (скан скриптом). |
+| **Паритет документации** | ✅ | PROGRESS.md / HANDOFF.md / STATE.json / AUDIT_LOG.md обновлены этим docs-коммитом `[skip ci]` — только после зелёного CI. |
+
+### Issues / Pitfalls
+
+- **Питфол подтверждён:** параллельные `file_edit` на один файл теряются молча. Все правки `AgentsScreen.kt` сделаны строго по одной с проверкой результата чтением.
+- **Отсутствие инструментов:** `/var/minis/workspace/` был очищен — пересозданы `audit_kotlin.py` (баланс скобок + неиспользуемые импорты + скан секретов) и `verify_apk_signature.py` (v2-подпись без JVM, сравнение SPKI).
+- **Смена модели хранения:** ранее заявленное «plaintext не хранится вообще» уточнено до «plaintext хранится только зашифрованно на устройстве». Осознанное решение по PROJECT_SPEC.md §13; SHA-256 в Room и TOFU-привязка не изменились.
+
+### Verified against the CI artifact (v1.0.24)
+
+- APK size 25 305 138 bytes; SHA-256 `2338d21f9e632f8c219678d92d42ee2ec84da6df48d116d41591fe11edb5b392` — идентичен опубликованному CI.
+- Подпись: APK Signing Block v2, SPKI подписанта sha256 `eb4bd06e0dad49fe2a2bd3be568453a1146c921affdc975f70b4f72525ea21c9` == SPKI `cert.pem`.
+- `classes3.dex` содержит `ConnectionPackage`, `HubKeyStore`, `SecretsManager`, `MainActivity`, `HubForegroundService`.
+- Бинарный `AndroidManifest.xml` по-прежнему объявляет `ui.composers.MainActivity` и `bridges.HubForegroundService`.
+
+### Ограничения / что НЕ проверено
+
+- **Запуск на реальном устройстве не выполнялся:** `SecretsManager.init()`, запись/чтение ключа из Keystore, копирование пакета в буфер и вставка в агентское приложение — не проверялись вживую.
+- **Локальная сборка невозможна** (PaX); компиляция подтверждена только зелёным Run #89.
+- **Автотестов нет.**
+
+### Status
+
+✅ **Commit 22 проверен по артефакту CI.** Ключ созданного агента хранится зашифрованно на устройстве, поэтому «Скопировать ключ» и «Скопировать пакет подключения» доступны и после закрытия диалога. Текст пакета соответствует контракту §1. APK подписан проектным ключом, SHA-256 совпадает с CI.

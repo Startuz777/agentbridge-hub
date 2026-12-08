@@ -441,3 +441,63 @@
 - Кнопки «Скопировать пакет подключения» и «Скопировать задачу для агента» — следующий шаг.
 - Авто-переход в `ОФФЛАЙН` по таймауту `lastSeenAt` (сейчас только `markAllOffline` при остановке сервиса).
 - Удаление/ротация ключа в UI (`AgentKeyDao.deleteAgent()` есть, кнопки нет).
+
+---
+
+## Commit 22 — Plug & Copy, часть B: шифрованное хранение ключа и пакет подключения (v1.0.24 / build 25)
+
+- **Цель:** пользователь одной кнопкой получает готовый текст для вставки в любое агентское приложение, а ключ остаётся доступным и после закрытия диалога создания.
+- **Коммит кода:** `c865274` (`feat: encrypted hub key storage and one-tap connection package`). CI Run **#89** (`databaseId` 48006683738, headSha `c865274`) — **success**. Авто-bump: `42d717d` → релиз **v1.0.24** (build 25).
+
+### Изменения
+
+| Файл | Содержание |
+|---|---|
+| `data/HubKeyStore.kt` (новый) | Обёртка над `SecretsManager` для hub-ключей: `put/get/has/remove`, префикс `hubkey_<agentId>`. Plaintext хранится только зашифрованно (Android Keystore). |
+| `data/SecretsManager.kt` | Сделан безопасным: `prefs` — nullable, `isInitialized`, `init()` идемпотентен и не бросает исключение при сбое Keystore (раньше `lateinit` падал бы). |
+| `AgentBridgeHubApplication.kt` | `SecretsManager.init(this)` в `onCreate()` — раньше `init()` не вызывался нигде (мёртвый код). |
+| `core/OrchestratorBridge.kt` | `createAgent()` сохраняет сгенерированный ключ в `HubKeyStore`; в Room по-прежнему только SHA-256 и маска. |
+| `core/ConnectionPackage.kt` (новый) | Генератор человекочитаемого «пакета подключения»: LAN/локальный адрес, `agentId`, `hubKey`, все эндпоинты §1 с реальными значениями, порядок работы, коды 400/401/403/404/503, явное «WebSocket не поддерживается». |
+| `ui/screens/AgentsScreen.kt` | В раскрытой карточке — блок «Подключение»: «Скопировать пакет подключения» и «Скопировать ключ» (обе — только если ключ есть в `HubKeyStore`; иначе пояснение). В `CreatedAgentDialog` добавлена кнопка «Скопировать пакет». |
+
+### Смена модели хранения ключа (важно)
+
+- **Было:** plaintext ключа не хранится вообще — только в памяти диалога, теряется при закрытии.
+- **Стало:** plaintext хранится **только зашифрованно на устройстве** (`EncryptedSharedPreferences` / Android Keystore, PROJECT_SPEC.md §13). В Room — по-прежнему только `hubKeyHash` (SHA-256) и `hubKeyMasked`; TOFU-привязка не менялась.
+
+### Контракт пакета подключения
+
+Полностью повторяет §1 ТЗ: `GET /agent/{id}/card`, `POST /agent/{id}/register`, `GET /agent/{id}/poll?timeout=25` (1..55), `GET /agent/{id}/sse` (keep-alive 15 c), `GET /agent/{id}/messages?limit=20`, `POST /agent/{id}/messages` (`{"content":"…"}` → `202 {accepted,seq,queued}`), `GET /health`. WebSocket не упоминается как поддерживаемый.
+
+### Артефакт релиза v1.0.24
+
+| Параметр | Значение |
+|---|---|
+| Файл | `app-release.apk` |
+| Размер | 25 305 138 байт |
+| SHA-256 | `2338d21f9e632f8c219678d92d42ee2ec84da6df48d116d41591fe11edb5b392` |
+| Сверка с CI | совпал с опубликованным `app-release.apk.sha256` |
+| Подпись | APK Signing Block **v2**; SPKI подписанта sha256 `eb4bd06e0dad49fe2a2bd3be568453a1146c921affdc975f70b4f72525ea21c9` = SPKI `cert.pem` → `RESULT: MATCH` |
+| Копия в чате | `/var/minis/attachments/AgentBridgeHub-1.0.24-c865274.apk` |
+
+### Самоаудит
+
+| Проверка | Результат |
+|---|---|
+| Атомарность коммитов | ✅ `c865274` (feat) → `42d717d` (авто-bump CI) → этот docs-коммит `[skip ci]` |
+| Баланс скобок | ✅ `/var/minis/workspace/audit_kotlin.py` — 0 открытых во всех 6 файлах |
+| Импорты | ✅ неиспользуемых нет в изменённых файлах (в `ProviderClient.kt` есть предсуществующий `kotlinx.coroutines.flow.Flow` — не трогал) |
+| Секреты | ✅ скан на `AGENTBRIDGE_…`, `ghp_`, `sk-`, `password=`, base64-блоки — совпадений нет |
+| Согласованность контрактов | ✅ `HubKeyStore` (data) ↔ `OrchestratorBridge` ↔ `AgentsScreen`; `ConnectionPackage.build(agentId, hubKey, lanIp, port)` ↔ вызов; `HubServerStatus.port/lanIp` существуют |
+| Классы в APK | ✅ в `classes3.dex` найдены `ConnectionPackage`, `HubKeyStore`, `SecretsManager`, `MainActivity`, `HubForegroundService`; манифест объявляет `ui.composers.MainActivity`, `bridges.HubForegroundService` |
+| CI перед state-файлами | ✅ state-файлы обновлены только после `conclusion == success` |
+
+### Что НЕ проверено (честно)
+
+- Живой запуск на устройстве: `SecretsManager.init()` и запись/чтение ключа из Keystore, копирование пакета в буфер, вставка в агентское приложение.
+- Локальная сборка невозможна (PaX) — компиляция подтверждена только зелёным CI.
+- Автотестов нет.
+
+### Что осталось за рамками (Шаг 3)
+
+- Ротация и удаление ключа, авто-переход в `ОФФЛАЙН` по `lastSeenAt`, «Скопировать задачу для агента».

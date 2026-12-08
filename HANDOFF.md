@@ -4,9 +4,26 @@
 
 - **Working directory:** `/root/agentbridge-hub`, branch `main`
 - **GitHub repo:** `https://github.com/Startuz777/agentbridge-hub`
-- **Phase:** Commit 21 — «Plug & Copy», часть A: во вкладке «Агенты» появилась кнопка «＋ Добавить агента», которая генерирует ключ `AGENTBRIDGE_…` (в Room — только SHA-256 и маска, plaintext не хранится) и показывает его один раз с кнопкой «Скопировать ключ». **Проверено:** CI Run #88 (`databaseId` 48002957880, headSha `3459955`) — success; auto-bump `2cd0974` → релиз `v1.0.23` (build 24).
+- **Phase:** Commit 22 — «Plug & Copy», часть B: ключ теперь хранится зашифрованно на устройстве (`data/HubKeyStore` над `EncryptedSharedPreferences`), поэтому «Скопировать ключ» и «Скопировать пакет подключения» доступны и после создания агента (раскрытая карточка + диалог создания). **Проверено:** CI Run #89 (`databaseId` 48006683738, headSha `c865274`) — success; auto-bump `42d717d` → релиз `v1.0.24` (build 25).
 - **Version model:** CI — единственный источник версии (auto-bump `versionCode`/`versionName` + commit-back с `[skip ci]`). Значения версии меняются на каждом push, поэтому в state-файлах они не фиксируются жёстко.
 - **Local build:** НЕВОЗМОЖНА — `gradlew`/JVM в песочнице падают (PaX: «Failed to mark page as executable»). Все APK — только через GitHub Actions.
+
+## Что изменено в Commit 22
+
+| Область | Содержание |
+|---|---|
+| `data/HubKeyStore.kt` (новый) | `put/get/has/remove` над `SecretsManager`, префикс `hubkey_<agentId>`; plaintext — только в шифрованном хранилище (Android Keystore) |
+| `data/SecretsManager.kt` | nullable `prefs`, `isInitialized`, идемпотентный `init()` без падения при сбое Keystore |
+| `AgentBridgeHubApplication.kt` | вызов `SecretsManager.init(this)` в `onCreate()` (раньше не вызывался нигде) |
+| `core/OrchestratorBridge.kt` | `createAgent()` кладёт ключ в `HubKeyStore` (в Room — только SHA-256/маска) |
+| `core/ConnectionPackage.kt` (новый) | человекочитаемый пакет подключения строго по контракту §1 (LAN/локальный адрес, эндпоинты, порядок, коды 400/401/403/404/503, «WebSocket не поддерживается») |
+| `ui/screens/AgentsScreen.kt` | блок «Подключение» в раскрытой карточке (пакет + ключ, только если ключ есть в `HubKeyStore`) и кнопка «Скопировать пакет» в диалоге создания |
+
+### Артефакт релиза v1.0.24
+
+- `app-release.apk` — 25 305 138 байт, SHA-256 `2338d21f9e632f8c219678d92d42ee2ec84da6df48d116d41591fe11edb5b392` (совпал с CI)
+- Подпись: APK Signing Block v2; SPKI подписанта sha256 `eb4bd06e0dad49fe2a2bd3be568453a1146c921affdc975f70b4f72525ea21c9` = SPKI `cert.pem` → `RESULT: MATCH`
+- Копия в чате: `/var/minis/attachments/AgentBridgeHub-1.0.24-c865274.apk`
 
 ## Что изменено в Commit 21
 
