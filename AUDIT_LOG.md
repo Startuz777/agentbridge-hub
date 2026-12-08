@@ -659,3 +659,82 @@ Auto-bump commit `69506b8` → `versionCode 22`, `versionName "1.0.21"`. Release
 ✅ **Commit 23 проверен по артефакту CI.** Ротация/удаление ключа, авто-ОФФЛАЙН и «задача для
 агента» реализованы; схема Room (v4) и контракт сервера не менялись; история задач/сообщений при
 удалении агента сохраняется.
+
+---
+
+## Commit 24 — Шаг 4: LAN-адрес, самодиагностика, журнал ключей (v1.0.26 / v1.0.27)
+
+Тема: «честный LAN-адрес, кнопка „Проверить подключение“, журнал ключей, счётчик авто-ОФФЛАЙН,
+честные тексты про `timeout`». Коммиты: `a3f2b2a` (feat, 17 файлов) и `28ed1f8` (fix, 1 файл);
+CI Run #91 (`databaseId` 48034279260) и Run #92 (`databaseId` 48035857290) — обе **success**.
+
+### Самоаудит
+
+| Проверка | Результат |
+|---|---|
+| Атомарность | ✅ два сфокусированных коммита кода: `a3f2b2a` (фича Шага 4) и `28ed1f8` (только фикс краша вкладки «Агенты»), затем авто-bump CI `aebf295`/`c34654b` и этот docs-коммит `[skip ci]` |
+| Баланс скобок | ✅ `audit_kotlin.py` — 15 изменённых файлов, `balance: OK` |
+| Неиспользуемые импорты | ✅ 0 новых; предупреждение про `MainActivity.kt → BuildConfig` — ложное (используется в подзаголовке аппбара) |
+| Скан секретов | ✅ `secrets: none`; в коммит-сообщениях, `detail` журнала и state-файлах ключей нет — только маски вида `AGENTBRIDGE_***_T` |
+| Согласованность контрактов | ✅ `HubServerStatus.lanIp: String?` ↔ `markStarted(port, lanIp: String?)` ↔ `LanIpDetector.getLanIp()`; `ConnectionPackage.build(…, lanIp: String?, …)` и `AgentTaskBrief.build(…, lanIp: String?, …)` вызываются только из `AgentsScreen` с именованными аргументами; `ConnectionCard` получил поля с значениями по умолчанию, поэтому единственный вызов в `ExternalAgentServer` не сломался; `KeyEvent`/`KeyEventDao` — в том же пакете `data`, что и `AppDatabase`; `keyEventsFlow()` ↔ `KeyJournalSection` |
+| Схема Room | ✅ v4 → **v5**, `MIGRATION_4_5` — только `CREATE TABLE IF NOT EXISTS key_events` (без FK), `MIGRATION_3_4` не тронут; на устройстве после установки `/health` вернул `agents:1` → данные не потеряны |
+| Контракт сервера | ✅ только совместимые дополнения (`lanAvailable`, `lanNote`); существующие поля и коды сохранены; WebSocket не добавлялся |
+| CI перед state-файлами | ✅ обе сборки кода были `success` до правки docs |
+
+### Проверка по артефактам CI
+
+| Параметр | v1.0.26 (build 27) | v1.0.27 (build 28) |
+|---|---|---|
+| Коммит кода / Run | `a3f2b2a` / #91 | `28ed1f8` / #92 |
+| Размер `app-release.apk` | 25 338 338 байт | 25 338 338 байт |
+| SHA-256 | `3a8e9d5c…7642` | `de6c1819…a53f` |
+| Сверка с CI | ✅ совпал с `app-release.apk.sha256` | ✅ совпал |
+| Подпись | v2, SPKI `eb4bd06e…21c9` = SPKI `cert.pem` → MATCH | то же → MATCH |
+| Классы в dex | `MainActivity`, `HubForegroundService`, `OrchestratorBridge`, `AgentTaskBrief`, `ConnectionPackage`, `HubKeyStore`, `AppDatabase_Impl`, **`ConnectionCheck`**, **`ConnectionCheckItem`**, **`KeyEvent`**, **`KeyEventDao`**, **`LanIpDetector$LanInterfaceInfo`** | то же |
+| Манифест | объявляет `ui.composers.MainActivity` и `bridges.HubForegroundService`; строка атрибута `networkSecurityConfig` присутствует в пуле строк | то же |
+
+### Живой прогон §4.2 ТЗ (v1.0.27 на устройстве, `curl` из песочницы → `127.0.0.1:8080`)
+
+| # | Запрос | Фактический ответ |
+|---|---|---|
+| 1 | `GET /health` | `200` `{"status":"ok","running":true,"port":8080,"agents":1,…}` |
+| 2 | `GET /agent/<id>/card?hubKey=<верный>` | `200`, `"online":true`, **`"lanAvailable":false`**, `"lanNote":"LAN-адрес недоступен…"` |
+| 3 | `GET /agent/<id>/card?hubKey=<чужой>` | `401 {"error":"hub_key_mismatch"}` |
+| 4 | плоский `GET /card` | `400 {"error":"missing_key"}` |
+| 5 | `POST /messages` → `GET /messages` | `202 {"accepted":true,"seq":2,"decision":"APPROVED","queued":true}` → `200` с историей |
+| 6 | `GET /poll?timeout=5` | `200 {"timeout":false,"events":[…]}` |
+| 7 | `GET /sse` | `: connected <id>` + `retry: 3000` |
+| 8 | `GET /poll?timeout=abc` | `200` ровно через **25 с** |
+| 9 | `GET /poll?timeout=999` | не завершился за 8 с → клэмп работает |
+
+Дополнительно на устройстве (UI v1.0.27): «Проверить подключение» → `✔ Сервер запущен` /
+`✔ Ключ агента в хранилище` / `✔ GET /health 200 OK` / `✔ GET /card 200, online:true` /
+`✖ LAN-адрес — LAN-адрес не найден (dummy0: нет IPv4-адреса; rmnet0: point-to-point (мобильный
+интернет); lo: loopback; tun0: point-to-point)`; «Журнал ключа» → `08.12 13:11:38 · создан`.
+
+### Найденный и исправленный дефект (не относится к изменениям Шага 4)
+
+Вкладка «Агенты» падала: `java.lang.IllegalArgumentException: Key "2" was already used.
+If you are using LazyColumn/Row please make sure you provide a unique key for each item.`
+Причина — списки агентов и задач в одном `LazyColumn` использовали `key = { it.id }`, а `id` —
+автоинкремент **своей** таблицы, поэтому ключи совпадали при наличии хотя бы одного агента и одной
+задачи. Дефект существовал с коммита `958d243` (четырёхраздельный UI) и присутствовал в v1.0.25.
+Исправлено в `28ed1f8` (ключи `"agent-<id>"` / `"task-<id>"`, как уже было сделано на экране «Хаб»).
+
+### Ограничения / что НЕ проверено
+
+- **Не проверено:** копирование ключа/пакета в буфер обмена из обновлённой карточки (чтобы не
+  затирать пользовательский буфер); реальная доступность по LAN снаружи (песочница видит только
+  `lo`, на устройстве нет Wi-Fi — `lanAvailable:false` и есть корректный результат).
+- **Локальная сборка невозможна** (PaX); компиляция подтверждена зелёными Run #91/#92.
+- **Автотестов нет.**
+- **Побочный эффект живого прогона:** в базе пользователя остались одно сообщение и одна строка
+  задачи (`task-probe-…`) — API удаления сообщений/задач не существует. Оба тестовых агента
+  удалены через UI, реестр вернулся к одному агенту.
+
+### Status
+
+✅ **Commit 24 проверен по артефактам CI и живьём на устройстве.** LAN-адрес больше не
+подменяется loopback-адресом, самодиагностика и журнал ключей работают, миграция Room v4→v5
+прошла без потери данных, контракт сервера расширен только совместимо. Попутно исправлен
+предсуществующий краш вкладки «Агенты».

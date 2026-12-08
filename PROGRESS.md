@@ -544,3 +544,76 @@
   из Keystore при копировании задачи — не проверялись.
 - Локальная сборка невозможна (PaX) — компиляция подтверждена только зелёным CI.
 - Автотестов нет.
+
+---
+
+## Commit 24 (Шаг 4) — честный LAN-адрес, самодиагностика агента, журнал ключей
+
+- **Цель:** (3.1) перестать выдавать `127.0.0.1` за «LAN URL»; (3.2) кнопка «Проверить
+  подключение» в карточке агента; (3.3) журнал ключей (создание/ротация/удаление/блокировка);
+  (3.4) счётчик авто-ОФФЛАЙН на экране «Хаб»; (3.5) честные тексты про `timeout`.
+- **Коммиты:** `a3f2b2a` (feat, код) и `28ed1f8` (fix: дубли ключей LazyColumn) → авто-bump
+  `aebf295` → **v1.0.26 (build 27)** и `c34654b` → **v1.0.27 (build 28)**.
+- **CI:** Run #91 (`databaseId` 48034279260, headSha `a3f2b2a`) — **success**;
+  Run #92 (`databaseId` 48035857290, headSha `28ed1f8`) — **success**.
+
+### Изменения
+
+| Область | Содержание |
+|---|---|
+| `core/HubServerRuntime.kt` | `HubServerStatus.lanIp` стал `String?` (по умолчанию `null`, `127.0.0.1` больше не подставляется); новые `lanAvailable` и `lanUrl` с откатом на `localUrl`. Добавлен `StateFlow<Int> autoOfflineCount` + `addAutoOffline(count)`. `markStarted(port, lanIp: String?)`. |
+| `external/LanIpDetector.kt` | Политика фильтрации не менялась; добавлены `describe(): List<LanInterfaceInfo>` (интерфейс · адрес · вердикт · причина) и `describeSummary()` для диагностики в UI. |
+| `external/ExternalAgentServer.kt` | `lanIp` резолвится лениво и может быть `null`; `/card` отдаёт совместимое дополнение `"lanAvailable"` и `"lanNote"`, эндпоинты уходят на LAN-адрес, иначе на loopback. |
+| `external/ConnectionCard.kt` | Поля `lanAvailable: Boolean = true` и `lanNote: String = ""` + одноимённые поля в JSON (существующие имена не менялись). |
+| `core/ConnectionPackage.kt`, `core/AgentTaskBrief.kt` | Принимают `lanIp: String?`; при отсутствии LAN печатают явное предупреждение «LAN НЕДОСТУПЕН…» вместо loopback-адреса. Добавлено: «Отсутствующий или некорректный `timeout` трактуется как 25 секунд». |
+| `core/ConnectionCheck.kt` (новый) | Локальная самодиагностика агента: сервер запущен → ключ в `HubKeyStore` → `GET /health` → `GET /card` (с оговоркой, что переводит агента в ОНЛАЙН) → вердикт по LAN. Использует существующий `network/HttpClientFactory`, без новых зависимостей. |
+| `res/xml/network_security_config.xml` (новый) + `AndroidManifest.xml` | Cleartext разрешён только для loopback (`127.0.0.1`, `localhost`) — иначе in-app HTTP-клиент получил бы `CLEARTEXT communication not permitted`; для всех остальных хостов поведение платформы не изменилось. |
+| `data/AppDatabase.kt`, `data/Project.kt` | Новая сущность `KeyEvent` (таблица `key_events`: `id`, `agentId`, `event`, `at`, `detail`), `KeyEventDao`, схема Room **v5** + `MIGRATION_4_5` (`CREATE TABLE IF NOT EXISTS`, без FK — журнал переживает удаление агента). |
+| `core/OrchestratorBridge.kt` | Запись событий журнала: `createAgent` → `CREATED`, `rotateKey` → `ROTATED`, `deleteAgent` → `DELETED`, `setBlocked` → `BLOCKED`/`UNBLOCKED` (только при реальной смене статуса). В `detail` — только текст, без ключа и его хвоста. Чтение: `keyEvents()` / `keyEventsFlow()`. |
+| `ui/screens/HubOverviewScreen.kt` | При отсутствии LAN строка «LAN недоступен (нет Wi-Fi)» + пояснение; строка «Авто-ОФФЛАЙН: отключено N». |
+| `ui/screens/SettingsScreen.kt` | «LAN URL»/«LAN IP» больше не показывают loopback как LAN; при отсутствии LAN — предупреждение и пометка, что адреса эндпоинтов локальные. |
+| `ui/screens/AgentsScreen.kt` | В раскрытой карточке: блок «Проверка подключения» (кнопка + построчные результаты ✔/✖), блок «Журнал ключа» (последние 5 записей, «время · событие»; для агента без истории блок не рисуется), красная пометка о недоступном LAN. **Fix `28ed1f8`:** ключи LazyColumn стали `"agent-<id>"` / `"task-<id>"` — иначе вкладка «Агенты» падала с `IllegalArgumentException: Key "2" was already used` (баг существовал с четырёхраздельного UI и присутствовал в v1.0.25). |
+| `bridges/HubForegroundService.kt` | Петля авто-ОФФЛАЙН накапливает результат `decayOffline()` в `HubServerRuntime.addAutoOffline(flipped)`. |
+
+### Артефакты релиза
+
+| Параметр | v1.0.26 (build 27) | v1.0.27 (build 28) |
+|---|---|---|
+| Коммит кода | `a3f2b2a` (Run #91) | `28ed1f8` (Run #92) |
+| Размер `app-release.apk` | 25 338 338 байт | 25 338 338 байт |
+| SHA-256 | `3a8e9d5c52bf02245c5c0a78becb39ee15fd5e6bde32e4d76b96e9828dd47642` | `de6c1819eb2545dae40a4cbae99b12daad6db29d5bc59bf63d2a6c75d19ca53f` |
+| Сверка с CI | совпал с `app-release.apk.sha256` | совпал с `app-release.apk.sha256` |
+| Подпись | v2, SPKI sha256 `eb4bd06e…21c9` = SPKI `cert.pem` → MATCH | то же → MATCH |
+| Копия в чате | `/var/minis/attachments/AgentBridgeHub-1.0.26-a3f2b2a.apk` | `/var/minis/attachments/AgentBridgeHub-1.0.27-28ed1f8.apk` |
+
+### Живой прогон §4.2 (v1.0.27 на устройстве, `curl` из песочницы Minis → `127.0.0.1:8080`)
+
+| # | Запрос | Фактический ответ |
+|---|---|---|
+| 1 | `GET /health` | `200` `{"status":"ok",…,"running":true,"port":8080,"agents":1,…}` |
+| 2 | `GET /agent/<новый id>/card?hubKey=<свой>` | `200`, `"online":true`, **`"lanAvailable":false`**, `"lanNote":"LAN-адрес недоступен…"` |
+| 3 | `GET /agent/<id>/card?hubKey=<чужой>` | `401 {"error":"hub_key_mismatch",…}` |
+| 4 | `GET /card` (плоский, без `?key=`) | `400 {"error":"missing_key",…}` |
+| 5 | `POST /agent/<id>/messages` `{"content":…}` → затем `GET …/messages` | `202 {"accepted":true,"taskId":"task-probe-…","seq":2,"decision":"APPROVED","queued":true}` → `200` с историей |
+| 6 | `GET /agent/<id>/poll?hubKey=…&timeout=5` | `200 {"timeout":false,"events":[{…"direction":"inbound"…}]}` — доставка из очереди |
+| 7 | `GET /agent/<id>/sse?hubKey=…` | `: connected <id>` + `retry: 3000` |
+| 8 | `GET /agent/<id>/poll?timeout=abc` | `200` через **25 с** (поведение не изменилось) |
+| 9 | `GET /agent/<id>/poll?timeout=999` | не завершился за 8 с → клэмп работает |
+
+Плюс проверено на устройстве в UI (v1.0.27): «Проверить подключение» даёт
+`✔ Сервер запущен` / `✔ Ключ агента в хранилище` / `✔ GET /health 200 OK` /
+`✔ GET /card 200, online:true` / `✖ LAN-адрес — LAN-адрес не найден (dummy0: нет IPv4-адреса;
+rmnet0: point-to-point (мобильный интернет); lo: loopback; tun0: point-to-point)`;
+«Журнал ключа» показывает `08.12 13:11:38 · создан`; миграция схемы v4→v5 прошла без потери
+данных (после установки `/health` вернул `agents:1`, прежний агент на месте).
+
+### Что НЕ проверено (честно)
+
+- Копирование ключа/пакета в буфер обмена из новой карточки — не проверялось (чтобы не затирать
+  буфер пользователя).
+- LAN-адрес снаружи проверить нельзя: песочница видит только `lo`, а на устройстве нет Wi-Fi
+  (`lanAvailable:false` — это и есть корректный результат).
+- Локальная сборка невозможна (PaX) — компиляция подтверждена только зелёным CI.
+- Автотестов нет.
+- Тестовые запросы создали в базе пользователя сообщение и строку задачи (`task-probe-…`); API
+  удаления сообщений/задач нет. Оба тестовых агента удалены через UI, реестр вернулся к 1 агенту.

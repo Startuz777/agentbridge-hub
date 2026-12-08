@@ -4,9 +4,41 @@
 
 - **Working directory:** `/root/agentbridge-hub`, branch `main`
 - **GitHub repo:** `https://github.com/Startuz777/agentbridge-hub`
-- **Phase:** Commit 23 — Шаг 3: управление ключом агента и фоновая гигиена. `OrchestratorBridge.rotateKey()` (новый ключ, перепривязка SHA-256, старый ключ → `401 hub_key_mismatch`), `deleteAgent()` (строка агента + зашифрованный ключ, история `tasks`/`messages` сохраняется), `decayOffline()` + `AgentKeyDao.markOfflineIfStale()` (авто-ОФФЛАЙН, вызывается из `HubForegroundService` каждые 30 с, порог 90 с), новый `core/AgentTaskBrief.kt` («Скопировать задачу для агента»). **Проверено:** CI Run #90 (`databaseId` 48011012523, headSha `06700e2`) — success; auto-bump `41edcd8` → релиз `v1.0.25` (build 26).
+- **Phase:** Commit 24 — Шаг 4: честный LAN-адрес, самодиагностика агента, журнал ключей, счётчик авто-ОФФЛАЙН. `HubServerStatus.lanIp` стал `String?` (+`lanAvailable`), `/card` отдаёт `lanAvailable`/`lanNote`, новый `core/ConnectionCheck.kt` (кнопка «Проверить подключение»), журнал `key_events` (Room **v5** + `MIGRATION_4_5`), `HubServerRuntime.autoOfflineCount`, уточнены тексты про `timeout`, добавлен `network_security_config.xml` (cleartext только для loopback). **Проверено:** CI Run #91 (`databaseId` 48034279260, headSha `a3f2b2a`) и Run #92 (`databaseId` 48035857290, headSha `28ed1f8`) — success; релизы `v1.0.26` (build 27) и `v1.0.27` (build 28); **живой прогон §4.2 выполнен** на устройстве.
+- **Предыдущая фаза:** Commit 23 — Шаг 3: управление ключом агента и фоновая гигиена. `OrchestratorBridge.rotateKey()` (новый ключ, перепривязка SHA-256, старый ключ → `401 hub_key_mismatch`), `deleteAgent()` (строка агента + зашифрованный ключ, история `tasks`/`messages` сохраняется), `decayOffline()` + `AgentKeyDao.markOfflineIfStale()` (авто-ОФФЛАЙН, вызывается из `HubForegroundService` каждые 30 с, порог 90 с), новый `core/AgentTaskBrief.kt` («Скопировать задачу для агента»). **Проверено:** CI Run #90 (`databaseId` 48011012523, headSha `06700e2`) — success; auto-bump `41edcd8` → релиз `v1.0.25` (build 26).
 - **Version model:** CI — единственный источник версии (auto-bump `versionCode`/`versionName` + commit-back с `[skip ci]`). Значения версии меняются на каждом push, поэтому в state-файлах они не фиксируются жёстко.
 - **Local build:** НЕВОЗМОЖНА — `gradlew`/JVM в песочнице падают (PaX: «Failed to mark page as executable»). Все APK — только через GitHub Actions.
+
+## Что изменено в Commit 24 (Шаг 4)
+
+| Область | Содержание |
+|---|---|
+| `core/HubServerRuntime.kt` | `HubServerStatus.lanIp: String?` (по умолчанию `null`, `127.0.0.1` как LAN больше не подставляется), `lanAvailable`, `lanUrl` с откатом на `localUrl`; `StateFlow<Int> autoOfflineCount` + `addAutoOffline()`; `markStarted(port, lanIp: String?)` |
+| `external/LanIpDetector.kt` | `describe()` / `describeSummary()` — какие интерфейсы найдены и почему отброшены (политику фильтрации не меняли) |
+| `external/ExternalAgentServer.kt` + `ConnectionCard.kt` | `lanIp` лениво и nullable; `/card` добавляет `"lanAvailable"` и `"lanNote"` (совместимое дополнение, старые поля не тронуты) |
+| `core/ConnectionPackage.kt`, `core/AgentTaskBrief.kt` | `lanIp: String?`; при отсутствии LAN — явное предупреждение; «Отсутствующий или некорректный `timeout` трактуется как 25 секунд» |
+| `core/ConnectionCheck.kt` (новый) | Самодиагностика: сервер → ключ в `HubKeyStore` → `/health` → `/card` → LAN; использует существующий `HttpClientFactory` |
+| `res/xml/network_security_config.xml` (новый) + манифест | Cleartext только для `127.0.0.1`/`localhost` (нужен in-app HTTP-клиенту) |
+| `data/AppDatabase.kt`, `data/Project.kt` | Сущность `KeyEvent` + `KeyEventDao`, схема Room **v5** + `MIGRATION_4_5` (без FK) |
+| `core/OrchestratorBridge.kt` | Журнал: `CREATED`/`ROTATED`/`DELETED`/`BLOCKED`/`UNBLOCKED`; `keyEvents()`/`keyEventsFlow()` |
+| `ui/screens/*` | Хаб: «LAN недоступен (нет Wi-Fi)» + «Авто-ОФФЛАЙН: отключено N»; Настройки: честные LAN-строки; Агенты: «Проверка подключения» и «Журнал ключа» |
+| `ui/screens/AgentsScreen.kt` (fix `28ed1f8`) | Уникальные ключи LazyColumn `"agent-<id>"` / `"task-<id>"` — вкладка «Агенты» падала (`Key "2" was already used`) начиная с четырёхраздельного UI, в том числе в v1.0.25 |
+
+### Артефакты релизов v1.0.26 / v1.0.27
+
+- `app-release.apk` — 25 338 338 байт;
+  SHA-256 `3a8e9d5c52bf02245c5c0a78becb39ee15fd5e6bde32e4d76b96e9828dd47642` (v1.0.26) и
+  `de6c1819eb2545dae40a4cbae99b12daad6db29d5bc59bf63d2a6c75d19ca53f` (v1.0.27) — оба совпали с CI.
+- Подпись: APK Signing Block v2; SPKI подписанта sha256 `eb4bd06e0dad49fe2a2bd3be568453a1146c921affdc975f70b4f72525ea21c9` = SPKI `cert.pem` → `RESULT: MATCH`.
+- Копии в чате: `/var/minis/attachments/AgentBridgeHub-1.0.26-a3f2b2a.apk`, `/var/minis/attachments/AgentBridgeHub-1.0.27-28ed1f8.apk`.
+
+### Живой прогон (v1.0.27 на устройстве, curl из песочницы → `127.0.0.1:8080`)
+
+Выполнены все 8 проверок §4.2 ТЗ Шага 4 + клэмп `timeout=999`; ключевое — `/card` реально отдал
+`"online":true` и `"lanAvailable":false` с текстовым `lanNote`, а `timeout=abc` дал ответ ровно
+через 25 с. На устройстве в UI подтверждены «Проверить подключение» (✔/✖ построчно) и «Журнал
+ключа» («создан»), а после установки APK `/health` вернул `agents:1` — значит миграция Room
+v4→v5 прошла без потери данных. Подробности — в `PROGRESS.md`.
 
 ## Что изменено в Commit 23
 
