@@ -542,3 +542,41 @@ Auto-bump commit `69506b8` → `versionCode 22`, `versionName "1.0.21"`. Release
 ### Status
 
 ✅ **Commit 20 проверен по артефакту CI.** Приложение получило четыре раздела с нижней навигацией, рабочий чат с сохранением в Room и постановкой в очередь доставки, консоль агентов с деталями и блокировкой. APK подписан проектным ключом, SHA-256 совпадает с CI. Секретов, токенов и TODO-заглушек в изменениях нет.
+
+---
+
+## Milestone: Commit 21 — Plug & Copy, part A (create an agent + generate its hub key)
+
+### Self-Verification Checks
+
+| Check | Status | Notes |
+|-------|--------|-------|
+| **Atomicity** | ✅ | One logical change across three files (`HubKeys.generate`, `OrchestratorBridge.createAgent`, `AgentsScreen` create + reveal dialogs). No unrelated refactors. |
+| **Contract & Type Consistency** | ✅ | `createAgent` returns the new `CreatedAgent(record, hubKey)`; `AgentsScreen` consumes `created.record.agentId` / `created.hubKey`. Referenced symbols (`HubColors.Success`/`Error`, `HubServerStatus.lanUrl`, every `AgentKey` field) exist. |
+| **No Critical Stubs** | ✅ | No TODO/FIXME/placeholder added; the create dialog, the one-time key dialog and the clipboard action are fully wired. |
+| **Security & Permission Hygiene** | ✅ | The generated key is never persisted: Room stores only `hubKeyHash` (SHA-256) and `hubKeyMasked`. Secret scan on the three changed files (`ghp_`, `github_pat_`, `sk-`, `password=`, `api_key=`, `PRIVATE KEY`) — no hits. No new permissions. |
+| **Documentation Parity** | ✅ | PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md updated in this docs commit (after CI success). |
+
+### Issues/Blockers Found & Fixes
+
+- **Issue:** parallel `file_edit` calls on the *same* file silently dropped one of the edits — the first attempt to insert the `AgentsScreen` dialogs produced a file with the imports and state added but the dialogs missing (the reported byte counts were inconsistent: 13304 → 10190).
+  - **Fix:** re-applied the dialog insertion as a single edit and verified the result (`rg` + full read: 377 lines, `CreateAgentDialog`, `CreatedAgentDialog`, `copyToClipboard` all present). Lesson: never parallelise edits to one file.
+- **Issue:** the signature-check helper `/var/minis/workspace/verify_apk_signature.py` was missing (the workspace had been cleaned; only `audit_kotlin.py` remained).
+  - **Fix:** rewrote it from scratch (APK Signing Block = `[leading size:8][pairs…][trailing size:8][magic:16]`, `block_start = cd_off - 8 - trailing`, first certificate read from the v2 `0x7109871a` signed-data). It reported `leading == trailing == 16376` and `RESULT: MATCH`.
+
+### Verified against the CI artifact (v1.0.23)
+
+- APK size 25 305 134 bytes; SHA-256 `7ec1cfb22d89ee2c170af628fde0648f9f2023fe7260b4f3c17fd47503b2dbe7` — identical to the checksum published by CI.
+- Signer certificate DER sha256 `409c09f52547ac277ef34ad181bfc44e8de6ebdaf502d8d8ad02c9868908d877` == `cert.pem` of the project keystore.
+- `classes*.dex` contain `AgentsScreenKt`, `HubKeys`, `OrchestratorBridge`, `CreatedAgent`, `MainActivity`, `HubForegroundService`.
+- Binary `AndroidManifest.xml` still declares `ui.composers.MainActivity`, `bridges.HubForegroundService` and `FOREGROUND_SERVICE_DATA_SYNC`.
+
+### Ограничения / что НЕ проверено
+
+- **Запуск на реальном устройстве не выполнялся.** Тап «＋ Добавить агента», ввод имени, генерация ключа, копирование в буфер, появление записи в списке и переход агента в `ОНЛАЙН` после первого `/card` с этим ключом — не проверялись вживую.
+- **Локальная сборка невозможна** (PaX); компиляция подтверждена только зелёным прогоном GitHub Actions (Run #88).
+- **Автотестов в проекте нет.** Уникальность `agentId` и отсутствие plaintext в Room проверены статически (чтением кода), не в рантайме.
+
+### Status
+
+✅ **Commit 21 проверен по артефакту CI.** Во вкладке «Агенты» появилась кнопка «＋ Добавить агента»: имя → генерация ключа `AGENTBRIDGE_…` → запись агента (SHA-256 + маска) → одноразовый показ ключа с кнопкой «Скопировать ключ». APK подписан проектным ключом, SHA-256 совпадает с CI. Секретов, токенов и TODO-заглушек в изменениях нет.

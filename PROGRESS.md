@@ -384,3 +384,60 @@
 - В UI нет создания/ротации hub-ключа агента: запись создаётся только запросом агента к `/agent/{key}/card` или `/register` (`AgentKeyDao.deleteAgent()` есть, кнопки нет).
 - `isOnline` не «затухает» по времени — сбрасывается только при остановке сервиса (`markAllOffline`).
 - Ветки `network/*` (клиенты LLM) и bridges Termux/Tasker/Shizuku по-прежнему не задействованы в UI.
+
+---
+
+## Commit 21 — Plug & Copy, часть A: создание агента и генерация ключа (v1.0.23 / build 24)
+
+**Цель:** замкнуть первую половину «Plug & Copy» — агента можно завести прямо из телефона, не дожидаясь, пока он сам постучится в хаб.
+
+**Коммит кода:** `3459955` (feat). **CI:** Run #88 (`48002957880`, headSha `3459955`) — success. Авто-bump CI: `2cd0974` → версия **1.0.23 (build 24)**, релиз `v1.0.23`.
+
+### Изменения
+
+| Файл | Содержание |
+|---|---|
+| `core/HubKeys.kt` | `generate()` — криптостойкий ключ `AGENTBRIDGE_<32 символа>` из `SecureRandom`; алфавит суффикса ровно тот, что принимает `validate()` (ключ всегда проходит валидацию). Импорт `java.security.SecureRandom` |
+| `core/OrchestratorBridge.kt` | `createAgent(displayName): CreatedAgent` — генерирует ключ и `agentId` (`agent-<12 hex>`), сохраняет запись офлайн-агента только с SHA-256 и маской; `uniqueAgentId()`/`newAgentId()`; новый data-класс `CreatedAgent(record, hubKey)`; константы `MAX_ID_ATTEMPTS`, `ID_SUFFIX_LENGTH`; импорт `java.util.UUID` |
+| `ui/screens/AgentsScreen.kt` | кнопка «＋ Добавить агента»; диалог `CreateAgentDialog` (ввод имени, «Создать» активна только при непустом имени); одноразовый диалог `CreatedAgentDialog` с полным ключом и кнопкой «Скопировать ключ» (системный `ClipboardManager`); хелпер `copyToClipboard`; обновлён текст пустого состояния |
+
+### Контракт
+
+- Plaintext ключа **не сохраняется**: в Room только `hubKeyHash` (SHA-256) и `hubKeyMasked`. Ключ показывается один раз и живёт только в состоянии диалога.
+- Созданный агент стартует `ОФФЛАЙН`; его SHA-256 уже привязан (TOFU пред-привязка), поэтому агент обязан подключиться ровно этим ключом к `/agent/<agentId>/card?hubKey=…` или `/register`, иначе 401 `hub_key_mismatch`.
+- `agentId` — `agent-` + 12 hex-символов из UUID; проверяется на отсутствие коллизий в Room (`MAX_ID_ATTEMPTS`).
+
+### Артефакт релиза v1.0.23
+
+| Параметр | Значение |
+|---|---|
+| Файл | `app-release.apk` |
+| Размер | 25 305 134 байт |
+| SHA-256 | `7ec1cfb22d89ee2c170af628fde0648f9f2023fe7260b4f3c17fd47503b2dbe7` |
+| Сверка с CI | совпал с опубликованным `app-release.apk.sha256` |
+| Подпись | APK Signing Block **v2** (`0x7109871a`); сертификат подписанта DER sha256 `409c09f52547ac277ef34ad181bfc44e8de6ebdaf502d8d8ad02c9868908d877` = `cert.pem` keystore → `RESULT: MATCH` |
+| Копия в чате | `/var/minis/attachments/AgentBridgeHub-1.0.23-3459955.apk` |
+
+### Самоаудит
+
+| Проверка | Результат |
+|---|---|
+| Атомарность коммитов | ✅ `3459955` (feat) → `2cd0974` (авто-bump CI) → этот docs-коммит `[skip ci]` |
+| Баланс скобок | ✅ скрипт `/var/minis/workspace/audit_kotlin.py` (учёт строк/комментариев) — 0 открытых во всех трёх файлах |
+| Импорты | ✅ неиспользуемых нет; предупреждения по `getValue`/`setValue` — ложные (делегирование `by`) |
+| Секреты | ✅ скан на `ghp_`/`github_pat_`/`sk-`/`password=`/`api_key=`/`PRIVATE KEY` — совпадений нет; ключ агента существует только в памяти |
+| Согласованность контрактов | ✅ `createAgent` → `CreatedAgent` ↔ `AgentsScreen`; `HubColors.Success`/`Error`, `HubServerStatus.lanUrl`, поля `AgentKey` — существуют |
+| Классы в APK | ✅ в dex найдены `AgentsScreenKt`, `HubKeys`, `OrchestratorBridge`, `CreatedAgent`, `MainActivity`, `HubForegroundService`; манифест объявляет `ui.composers.MainActivity`, `bridges.HubForegroundService`, `FOREGROUND_SERVICE_DATA_SYNC` |
+| CI перед state-файлами | ✅ state-файлы обновлены только после `conclusion == success` |
+
+### Что НЕ проверено (честно)
+
+- Живой запуск на устройстве: нажатие «＋ Добавить агента», генерация и копирование ключа, появление записи в списке, переход агента в `ОНЛАЙН` после первого `/card` с этим ключом.
+- Локальная сборка невозможна (PaX) — компиляция подтверждена только зелёным CI.
+- Автотестов нет; поведение `createAgent` (уникальность id, отсутствие plaintext в Room) проверено статически, не в рантайме.
+
+### Что осталось за рамками (Шаг 2+)
+
+- Кнопки «Скопировать пакет подключения» и «Скопировать задачу для агента» — следующий шаг.
+- Авто-переход в `ОФФЛАЙН` по таймауту `lastSeenAt` (сейчас только `markAllOffline` при остановке сервиса).
+- Удаление/ротация ключа в UI (`AgentKeyDao.deleteAgent()` есть, кнопки нет).

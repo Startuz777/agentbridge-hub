@@ -4,9 +4,24 @@
 
 - **Working directory:** `/root/agentbridge-hub`, branch `main`
 - **GitHub repo:** `https://github.com/Startuz777/agentbridge-hub`
-- **Phase:** Commit 20 — UI доведён до полноценной навигации и рабочего чата: четыре раздела с нижней панелью («Хаб» / «Чат» / «Агенты» / «Настройки»), отправка сообщения агенту из приложения (`sendFromHub` → Room + очередь `HubEventHub` для `/poll` и `/sse`), реестр агентов с деталями/блокировкой/переходом в чат, живые ленты и счётчики из Room-Flow. **Проверено:** CI Run #87 (`databaseId` 47980605674, headSha `030d70e`) — success; auto-bump `d0b97cf` → релиз `v1.0.22` (build 23). Предыдущий прогон Run #86 (`958d243`) падал на `:app:compileReleaseKotlin` — причина и фикс ниже.
+- **Phase:** Commit 21 — «Plug & Copy», часть A: во вкладке «Агенты» появилась кнопка «＋ Добавить агента», которая генерирует ключ `AGENTBRIDGE_…` (в Room — только SHA-256 и маска, plaintext не хранится) и показывает его один раз с кнопкой «Скопировать ключ». **Проверено:** CI Run #88 (`databaseId` 48002957880, headSha `3459955`) — success; auto-bump `2cd0974` → релиз `v1.0.23` (build 24).
 - **Version model:** CI — единственный источник версии (auto-bump `versionCode`/`versionName` + commit-back с `[skip ci]`). Значения версии меняются на каждом push, поэтому в state-файлах они не фиксируются жёстко.
 - **Local build:** НЕВОЗМОЖНА — `gradlew`/JVM в песочнице падают (PaX: «Failed to mark page as executable»). Все APK — только через GitHub Actions.
+
+## Что изменено в Commit 21
+
+| Область | Содержание |
+|---|---|
+| `core/HubKeys.kt` | `generate()` — ключ `AGENTBRIDGE_<32 символа>` из `SecureRandom`; алфавит суффикса = charset, который принимает `validate()` |
+| `core/OrchestratorBridge.kt` | `createAgent(displayName): CreatedAgent` — генерация ключа + `agentId` (`agent-<12 hex>`), запись офлайн-агента только с SHA-256/маской; `uniqueAgentId()`/`newAgentId()`; `CreatedAgent(record, hubKey)`; `MAX_ID_ATTEMPTS`, `ID_SUFFIX_LENGTH` |
+| `ui/screens/AgentsScreen.kt` | кнопка «＋ Добавить агента», диалог имени, одноразовый диалог с ключом и «Скопировать ключ» (`ClipboardManager`), хелпер `copyToClipboard` |
+
+### Артефакт релиза v1.0.23
+
+- `app-release.apk` — 25 305 134 байт, SHA-256 `7ec1cfb22d89ee2c170af628fde0648f9f2023fe7260b4f3c17fd47503b2dbe7` (совпал с CI)
+- Подпись: APK Signing Block v2 (`0x7109871a`), сертификат подписанта DER sha256 `409c09f52547ac277ef34ad181bfc44e8de6ebdaf502d8d8ad02c9868908d877` = `cert.pem`; проверка `/var/minis/workspace/verify_apk_signature.py` → `RESULT: MATCH`
+- Копия в чате: `/var/minis/attachments/AgentBridgeHub-1.0.23-3459955.apk`
+- В dex найдены `AgentsScreenKt`, `HubKeys`, `OrchestratorBridge`, `CreatedAgent`, `MainActivity`, `HubForegroundService`; манифест объявляет `ui.composers.MainActivity` и `bridges.HubForegroundService`
 
 ## Что изменено в Commit 20
 
