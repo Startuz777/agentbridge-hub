@@ -171,8 +171,10 @@ fun ChatScreen(
                         // agents get their word back and the reply counter starts from zero.
                         room != null -> {
                             val delivered = hubIntField(hubResult.json, "delivered") ?: 0
+                            // No claim about who holds the word here: while «СТОП ВСЁ» is on the
+                            // agents get speak:false, and the panel above already shows the state.
                             statusLine = "Отправлено в комнату — доставлено участникам: $delivered. " +
-                                "Слово снова у агентов, счётчик реплик сброшен."
+                                "Счётчик реплик агентов сброшен."
                         }
                         LlmStore.enabled() -> {
                             // Mode A: the app answers as the agent (see core/AutoResponder).
