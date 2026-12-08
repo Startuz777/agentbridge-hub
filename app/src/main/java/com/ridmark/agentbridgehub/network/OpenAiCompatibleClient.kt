@@ -32,15 +32,29 @@ class OpenAiCompatibleClient(
 
     data class ModelsResponse(val data: List<ModelInfo>)
 
+    /**
+     * Model ids of the provider.
+     *
+     * A failure is thrown, never swallowed into an empty list: an empty list is indistinguishable
+     * from "the provider answered with the wrong endpoint/key" and produces the useless
+     * "провайдер вернул пустой список" in the picker instead of the real 403/429 reason.
+     */
     override suspend fun listModels(): List<ModelInfo> {
-        if (!enabled) return emptyList()
-        val body = httpClient.get(base() + "/models") {
+        check(enabled) { "не задан API-ключ провайдера" }
+        val response = httpClient.get(base() + "/models") {
             header("Authorization", "Bearer ${config.apiKey}")
             contentType(ContentType.Application.Json)
-        }.bodyAsText()
-        return runCatching {
-            json.decodeFromString(ModelListResponse.serializer(), body).data
-        }.getOrNull().orEmpty()
+        }
+        val body = response.bodyAsText()
+        if (!response.status.isSuccess()) {
+            throw IllegalStateException(describeFailure(response.status.value, body))
+        }
+        val parsed = runCatching {
+            json.decodeFromString(ModelListResponse.serializer(), body)
+        }.getOrNull() ?: throw IllegalStateException(
+            "ответ не похож на список моделей: ${body.take(150)}"
+        )
+        return parsed.data.orEmpty()
     }
 
     override suspend fun chat(request: ChatRequest): ChatResponse {
@@ -76,7 +90,8 @@ class OpenAiCompatibleClient(
         }.getOrNull()
         val reason = error?.metadata?.raw ?: error?.message ?: body.take(200)
         val hint = when {
-            status == 429 -> " — бесплатная модель занята в общем пуле: повторите или выберите другую"
+            status == 429 -> " — лимит запросов: у бесплатных моделей это либо суточный лимит " +
+                "аккаунта OpenRouter, либо занятый общий пул — повторите позже или выберите другую"
             status == 402 -> " — модель платная: у ключа нет средств, выберите модель с «:free»"
             status == 401 || status == 403 -> " — ключ не принят: проверьте API-ключ"
             else -> ""
