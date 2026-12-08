@@ -226,7 +226,7 @@ class OrchestratorBridge(private val db: AppDatabase) {
         upsertTask(taskId, STATUS_RUNNING, seq, now)
         db.agentKeyDao().touch(agentKey, now, true)
 
-        val event = messageEvent(agentKey, taskId, seq, sender, content, now)
+        val event = messageEvent(agentKey, taskId, seq, sender, content, now, DIRECTION_INBOUND)
         HubEventHub.publish(agentKey, event)
 
         val decision = decisions.recordDecision(
@@ -241,6 +241,77 @@ class OrchestratorBridge(private val db: AppDatabase) {
                 append("\"seq\":").append(seq).append(',')
                 append("\"decision\":").append(HubJson.esc(decision.status.name)).append(',')
                 append("\"queued\":").append(true)
+                append('}')
+            }
+        )
+    }
+
+    /**
+     * Stores a message authored inside the app (hub -> agent) and queues it for delivery.
+     *
+     * This is the write path behind the chat screen: the message lands in Room immediately
+     * (so it appears in the UI through the DAO flows) and a matching event is pushed into the
+     * agent's [HubEventHub] queue, which `GET /agent/{key}/poll` and `GET /agent/{key}/sse`
+     * consume. The agent therefore sees exactly the same payload shape as an agent-authored
+     * message, only with `"direction":"outbound"`.
+     */
+    suspend fun sendFromHub(
+        agentKey: String,
+        content: String,
+        sender: String = HUB_SENDER
+    ): HubResult {
+        val text = content.trim()
+        if (text.isEmpty()) {
+            return HubResult.badRequest(
+                HubJson.error("empty_message", "message content must not be blank")
+            )
+        }
+
+        val agent = db.agentKeyDao().getByAgentId(agentKey)
+            ?: return HubResult.notFound(
+                HubJson.error(
+                    "agent_not_registered",
+                    "agent \"$agentKey\" is not registered — it must call GET /agent/$agentKey/card?hubKey=... first"
+                )
+            )
+        if (agent.status == STATUS_BLOCKED) {
+            return HubResult.forbidden(
+                HubJson.error("agent_blocked", "agent \"$agentKey\" is blocked by the hub operator")
+            )
+        }
+
+        val taskId = taskIdFor(agentKey)
+        val now = Instant.now()
+        val seq = try {
+            db.messageDao().upsert(
+                Message(
+                    projectId = agent.projectId.ifBlank { DEFAULT_PROJECT },
+                    taskId = taskId,
+                    content = text,
+                    sender = sender,
+                    timestamp = now
+                )
+            )
+        } catch (e: Exception) {
+            return HubResult.unavailable(
+                HubJson.error("storage_failure", e.message ?: e.javaClass.simpleName)
+            )
+        }
+
+        upsertTask(taskId, STATUS_RUNNING, seq, now)
+
+        val event = messageEvent(agentKey, taskId, seq, sender, text, now, DIRECTION_OUTBOUND)
+        val queued = HubEventHub.publish(agentKey, event)
+
+        return HubResult.accepted(
+            buildString {
+                append('{')
+                append("\"agent\":").append(HubJson.esc(agentKey)).append(',')
+                append("\"accepted\":true,")
+                append("\"direction\":").append(HubJson.esc(DIRECTION_OUTBOUND)).append(',')
+                append("\"taskId\":").append(HubJson.esc(taskId)).append(',')
+                append("\"seq\":").append(seq).append(',')
+                append("\"queued\":").append(queued)
                 append('}')
             }
         )
@@ -281,10 +352,12 @@ class OrchestratorBridge(private val db: AppDatabase) {
         seq: Long,
         sender: String,
         content: String,
-        now: Instant
+        now: Instant,
+        direction: String
     ): String = buildString {
         append('{')
         append("\"type\":\"message\",")
+        append("\"direction\":").append(HubJson.esc(direction)).append(',')
         append("\"agent\":").append(HubJson.esc(agentKey)).append(',')
         append("\"taskId\":").append(HubJson.esc(taskId)).append(',')
         append("\"seq\":").append(seq).append(',')
@@ -297,6 +370,15 @@ class OrchestratorBridge(private val db: AppDatabase) {
     companion object {
         /** Default project every external agent is attached to. */
         const val DEFAULT_PROJECT = "default"
+
+        /** Sender stamped on messages authored inside the app. */
+        const val HUB_SENDER = "hub"
+
+        /** `direction` of an event/message written by the hub (app UI) for an agent. */
+        const val DIRECTION_OUTBOUND = "outbound"
+
+        /** `direction` of a message an agent sent to the hub. */
+        const val DIRECTION_INBOUND = "inbound"
 
         const val STATUS_NONE = "NONE"
         const val STATUS_ACTIVE = "ACTIVE"

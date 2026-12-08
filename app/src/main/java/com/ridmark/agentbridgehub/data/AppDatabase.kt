@@ -186,6 +186,19 @@ interface MessageDao {
     @Query("DELETE FROM messages WHERE taskId = :taskId AND id < :keepFromId")
     suspend fun trimOldMessages(taskId: String, keepFromId: Long): Int
 
+    /**
+     * Live conversation of one agent, oldest first — feeds the chat screen.
+     *
+     * Room re-runs the query on every insert, so a message written by the hub (UI) or by the
+     * agent (`POST /agent/{key}/messages`) shows up in the chat without any refresh call.
+     */
+    @Query("SELECT * FROM messages WHERE taskId = :taskId ORDER BY timestamp ASC, id ASC LIMIT :limit")
+    fun getByTaskIdFlow(taskId: String, limit: Int = 500): Flow<List<Message>>
+
+    /** Same, but across every agent — used by the "все агенты" chat filter. */
+    @Query("SELECT * FROM messages ORDER BY timestamp ASC, id ASC LIMIT :limit")
+    fun getAllMessagesFlow(limit: Int = 500): Flow<List<Message>>
+
     /** Latest messages across all tasks — used by the hub dashboard. */
     @Query("SELECT * FROM messages ORDER BY timestamp DESC LIMIT :limit")
     fun getRecentMessagesFlow(limit: Int = 20): Flow<List<Message>>
@@ -231,6 +244,14 @@ interface AgentKeyDao {
     /** All registered agents, most recently active first — used by the hub dashboard. */
     @Query("SELECT * FROM agents ORDER BY lastSeenAt DESC, agentId ASC")
     fun getAllAgentsFlow(): Flow<List<AgentKey>>
+
+    /** Live record of one agent (0 or 1 rows) — used by the agent detail pane. */
+    @Query("SELECT * FROM agents WHERE agentId = :agentId LIMIT 1")
+    fun getByAgentIdFlow(agentId: String): Flow<List<AgentKey>>
+
+    /** Removes an agent and its registration binding (the chat history stays in `messages`). */
+    @Query("DELETE FROM agents WHERE agentId = :agentId")
+    suspend fun deleteAgent(agentId: String): Int
 }
 
 /**
