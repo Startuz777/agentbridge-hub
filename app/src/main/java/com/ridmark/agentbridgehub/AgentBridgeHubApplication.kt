@@ -3,6 +3,7 @@ package com.ridmark.agentbridgehub
 import android.app.Application
 import android.util.Log
 import com.ridmark.agentbridgehub.data.AppDatabase
+import com.ridmark.agentbridgehub.data.SecretsManager
 
 /**
  * Application class.
@@ -25,6 +26,9 @@ class AgentBridgeHubApplication : Application() {
     override fun onCreate() {
         super.onCreate()
         INSTANCE = this
+        // Open the Keystore-backed secret store before anything can read a hub key from it.
+        // HubKeyStore silently degrades to "no key" if this fails, so it cannot crash startup.
+        SecretsManager.init(this)
         Log.d(TAG, "Application onCreate")
     }
 

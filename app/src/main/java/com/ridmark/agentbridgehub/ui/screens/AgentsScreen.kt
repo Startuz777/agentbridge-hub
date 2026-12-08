@@ -21,8 +21,10 @@ import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -32,10 +34,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ridmark.agentbridgehub.core.ConnectionPackage
 import com.ridmark.agentbridgehub.core.HubServerStatus
 import com.ridmark.agentbridgehub.core.OrchestratorBridge
 import com.ridmark.agentbridgehub.data.AgentKey
+import com.ridmark.agentbridgehub.data.HubKeyStore
 import com.ridmark.agentbridgehub.data.Task
+import com.ridmark.agentbridgehub.external.LanIpDetector
 import com.ridmark.agentbridgehub.ui.components.EmptyRow
 import com.ridmark.agentbridgehub.ui.components.InfoCard
 import com.ridmark.agentbridgehub.ui.components.KeyValueRow
@@ -45,7 +50,9 @@ import com.ridmark.agentbridgehub.ui.components.StatusDot
 import com.ridmark.agentbridgehub.ui.components.VSpace
 import com.ridmark.agentbridgehub.ui.components.formatTimestamp
 import com.ridmark.agentbridgehub.ui.theme.HubColors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 /**
  * «Агенты и задачи» — the registry screen.
@@ -66,7 +73,6 @@ fun AgentsScreen(
     onOpenChat: (String) -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    val context = LocalContext.current
     var expandedAgent by rememberSaveable { mutableStateOf<String?>(null) }
     var actionError by rememberSaveable { mutableStateOf<String?>(null) }
     var showCreateDialog by rememberSaveable { mutableStateOf(false) }
@@ -163,7 +169,7 @@ fun AgentsScreen(
         CreatedAgentDialog(
             agentId = createdAgentId.orEmpty(),
             hubKey = revealKey,
-            onCopy = { copyToClipboard(context, "AgentBridge hub key", revealKey) },
+            status = status,
             onDismiss = {
                 createdKey = null
                 createdAgentId = null
@@ -212,27 +218,31 @@ private fun CreateAgentDialog(
 }
 
 /**
- * One-time reveal of a freshly generated hub key.
+ * Reveal of a freshly generated hub key.
  *
- * The plaintext key is never stored — only its SHA-256 digest and masked form live in Room —
- * so this dialog is the only moment it can be copied. Dismissing it drops the key from state.
+ * The Room row only ever holds the SHA-256 digest and the masked form, but the plaintext is now
+ * kept in the Keystore-backed [HubKeyStore], so both the key and the full connection package
+ * stay copyable after this dialog is dismissed.
  */
 @Composable
 private fun CreatedAgentDialog(
     agentId: String,
     hubKey: String,
-    onCopy: () -> Unit,
+    status: HubServerStatus,
     onDismiss: () -> Unit
 ) {
-    var copied by rememberSaveable { mutableStateOf(false) }
+    val context = LocalContext.current
+    var copiedKey by rememberSaveable { mutableStateOf(false) }
+    var copiedPackage by rememberSaveable { mutableStateOf(false) }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Агент создан") },
         text = {
             Column {
                 Text(
-                    text = "Сохраните ключ сейчас — он показывается один раз. В базе хранится " +
-                        "только его SHA-256.",
+                    text = "Ключ показывается один раз, но хранится зашифрованно на устройстве " +
+                        "(Android Keystore), поэтому скопировать его или пакет подключения можно " +
+                        "и позже — из карточки агента.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -245,10 +255,14 @@ private fun CreatedAgentDialog(
                     fontFamily = FontFamily.Monospace,
                     color = MaterialTheme.colorScheme.onSurface
                 )
-                if (copied) {
+                if (copiedKey || copiedPackage) {
                     VSpace(8.dp)
                     Text(
-                        text = "Ключ скопирован в буфер обмена.",
+                        text = buildString {
+                            if (copiedKey) append("Ключ скопирован в буфер обмена.")
+                            if (copiedKey && copiedPackage) append(' ')
+                            if (copiedPackage) append("Пакет подключения скопирован в буфер обмена.")
+                        },
                         style = MaterialTheme.typography.bodySmall,
                         color = HubColors.Success
                     )
@@ -256,12 +270,42 @@ private fun CreatedAgentDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onCopy(); copied = true }) { Text("Скопировать ключ") }
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                TextButton(
+                    onClick = {
+                        copyToClipboard(context, "AgentBridge hub key", hubKey)
+                        copiedKey = true
+                    }
+                ) { Text("Скопировать ключ") }
+                TextButton(
+                    onClick = {
+                        copyToClipboard(
+                            context,
+                            "AgentBridge connection package",
+                            buildConnectionPackage(agentId, hubKey, status)
+                        )
+                        copiedPackage = true
+                    }
+                ) { Text("Скопировать пакет") }
+            }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Готово") }
         }
     )
+}
+
+/**
+ * Builds the ready-to-paste connection package for [agentId], resolving the LAN address at call
+ * time and falling back to the address reported by the running server.
+ */
+private fun buildConnectionPackage(
+    agentId: String,
+    hubKey: String,
+    status: HubServerStatus
+): String {
+    val lanIp = LanIpDetector.getLanIp() ?: status.lanIp
+    return ConnectionPackage.build(agentId, hubKey, lanIp, status.port)
 }
 
 /** Copies [text] to the system clipboard under [label]. */
@@ -280,6 +324,16 @@ private fun AgentCard(
     onToggleBlock: () -> Unit,
     onOpenChat: () -> Unit
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var keyPresent by remember(agent.agentId) { mutableStateOf<Boolean?>(null) }
+    var copyNotice by remember(agent.agentId) { mutableStateOf<String?>(null) }
+
+    // The plaintext key lives in the encrypted store, so the check is done off the main thread.
+    LaunchedEffect(agent.agentId) {
+        keyPresent = withContext(Dispatchers.IO) { HubKeyStore.has(agent.agentId) }
+    }
+
     val blocked = agent.status == OrchestratorBridge.STATUS_BLOCKED
     val statusColor = when {
         blocked -> HubColors.Error
@@ -341,6 +395,71 @@ private fun AgentCard(
             KeyValueRow("SSE", "$agentBase/sse?hubKey=…")
             KeyValueRow("POST", "$agentBase/messages?hubKey=…")
             KeyValueRow("Register", "$agentBase/register?hubKey=…")
+            VSpace(8.dp)
+            Text(
+                text = "Подключение",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            when (keyPresent) {
+                true -> {
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                val key = withContext(Dispatchers.IO) {
+                                    HubKeyStore.get(agent.agentId)
+                                }
+                                copyNotice = if (key.isNullOrBlank()) {
+                                    "Ключ недоступен."
+                                } else {
+                                    copyToClipboard(
+                                        context,
+                                        "AgentBridge connection package",
+                                        buildConnectionPackage(agent.agentId, key, status)
+                                    )
+                                    "Пакет подключения скопирован в буфер обмена."
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Скопировать пакет подключения") }
+                    VSpace(6.dp)
+                    OutlinedButton(
+                        onClick = {
+                            scope.launch {
+                                val key = withContext(Dispatchers.IO) {
+                                    HubKeyStore.get(agent.agentId)
+                                }
+                                copyNotice = if (key.isNullOrBlank()) {
+                                    "Ключ недоступен."
+                                } else {
+                                    copyToClipboard(context, "AgentBridge hub key", key)
+                                    "Ключ скопирован в буфер обмена."
+                                }
+                            }
+                        },
+                        modifier = Modifier.fillMaxWidth()
+                    ) { Text("Скопировать ключ") }
+                }
+
+                false -> Text(
+                    text = "Ключ известен только в момент создания (или будущей ротации). " +
+                        "Агент, зарегистрировавшийся сам, свой ключ не раскрывает, поэтому " +
+                        "пакет подключения для него недоступен.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+
+                null -> Unit
+            }
+            copyNotice?.let { notice ->
+                VSpace(6.dp)
+                Text(
+                    text = notice,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = HubColors.Success
+                )
+            }
             VSpace(8.dp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 OutlinedButton(onClick = onOpenChat) { Text("Открыть чат") }

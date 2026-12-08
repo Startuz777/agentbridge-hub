@@ -2,6 +2,7 @@ package com.ridmark.agentbridgehub.core
 
 import com.ridmark.agentbridgehub.data.AgentKey
 import com.ridmark.agentbridgehub.data.AppDatabase
+import com.ridmark.agentbridgehub.data.HubKeyStore
 import com.ridmark.agentbridgehub.data.Message
 import com.ridmark.agentbridgehub.data.Task
 import java.time.Instant
@@ -144,6 +145,9 @@ class OrchestratorBridge(private val db: AppDatabase) {
             isOnline = false
         )
         db.agentKeyDao().upsert(record)
+        // Keep the plaintext key in the Keystore-backed store so the connection package can be
+        // copied later — the Room row still holds only the digest and the masked form.
+        HubKeyStore.put(agentId, key)
         return CreatedAgent(record, key)
     }
 
