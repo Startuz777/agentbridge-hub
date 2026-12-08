@@ -116,22 +116,74 @@ data class MemoryDoc(
  * The notebook belongs to the agent whose hub key reads it, so the key is the identity: a foreign
  * key gets `401 hub_key_mismatch` before it can ever reach these rows. Append-only by design —
  * there is no update path, because a thread that can be rewritten stops being evidence.
+ *
+ * Two areas live in one table: a personal record (`scope = private`, read and written only by
+ * [agentId]) and a shared one (`scope = shared`, owned by the group in [groupId] and read by every
+ * member of that group). [agentId] always names the author, so a shared record keeps its author
+ * even after that agent is deleted — the group history is not rewritten by a departure.
  */
 @Entity(
     tableName = "memory_notes",
-    indices = [Index(value = ["agentId", "scope"])]
+    indices = [
+        Index(value = ["agentId", "scope"]),
+        Index(value = ["groupId", "scope"])
+    ]
 )
 data class MemoryNote(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
-    /** Notebook owner: the agent whose hub key reads and appends. */
+    /** Author of the record: the agent whose hub key appended it. */
     val agentId: String,
-    /** `private` (owner only) today; `shared` (a group notebook) arrives with the group work. */
+    /** `private` (owner only) or `shared` (the notebook of a group) — see `MemoryNotebook`. */
     val scope: String = "private",
+    /** Group owning a `shared` record; empty for a `private` one. */
+    val groupId: String = "",
     /** `note` | `summary` | `handoff` — see `MemoryNotebook.KINDS`. */
     val kind: String = "note",
     /** Already passed through `SecretRedactor` before it is stored. */
     val content: String,
     val createdAt: Instant = Instant.now()
+)
+
+/**
+ * A group of agents — the «комната» of the shared notebook and (next) of the shared chat.
+ *
+ * One entity serves both on purpose: the member list decides who reads a shared notebook *and*
+ * who may speak in the room, so there is a single permission system instead of two.
+ *
+ * [createdBy] is always the human operator: agents cannot create groups or invite each other.
+ */
+@Entity(tableName = "agent_groups")
+data class AgentGroup(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    /** Public id (`grp-xxxxxxxx`) — what the API, the notebook records and the UI refer to. */
+    val groupId: String,
+    val name: String,
+    /** The human operator; only they hand out the right to speak. */
+    val createdBy: String = "human",
+    val createdAt: Instant = Instant.now()
+)
+
+/**
+ * Membership of one agent in one group.
+ *
+ * [speakMode] is the *single* permission: it decides whether the agent may answer in the room and,
+ * by the same token, whether it may append to the group's shared notebook (see
+ * `AgentGroups.canWrite`). `READ_ONLY` members read everything and write nothing.
+ */
+@Entity(
+    tableName = "agent_group_members",
+    indices = [
+        Index(value = ["groupId", "agentId"], unique = true),
+        Index(value = ["agentId"])
+    ]
+)
+data class AgentGroupMember(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val groupId: String,
+    val agentId: String,
+    /** `ACTIVE` | `MENTION_ONLY` | `READ_ONLY` — see `AgentGroups`. */
+    val speakMode: String = "MENTION_ONLY",
+    val joinedAt: Instant = Instant.now()
 )
 
 @Entity(tableName = "attached_files")

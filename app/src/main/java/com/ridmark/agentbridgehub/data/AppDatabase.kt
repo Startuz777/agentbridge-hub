@@ -26,6 +26,10 @@ import java.time.Instant
  *            isOnline). Upgraded in place by [MIGRATION_3_4] — no data is dropped.
  * Version 5: added the `key_events` journal table (hub key lifecycle history). Added in
  *            place by [MIGRATION_4_5] — no data is dropped.
+ * Version 6: added the `memory_notes` agent notebook table. Added in place by [MIGRATION_5_6].
+ * Version 7: added the `agent_groups` / `agent_group_members` tables and the `groupId` column of
+ *            `memory_notes`, so a notebook can be personal or shared by a group. Added in place by
+ *            [MIGRATION_6_7] — no data is dropped.
  */
 @Database(
     entities = [
@@ -38,13 +42,15 @@ import java.time.Instant
         ProviderConfig::class,
         MemoryDoc::class,
         MemoryNote::class,
+        AgentGroup::class,
+        AgentGroupMember::class,
         AttachedFile::class,
         PromptTemplate::class,
         TaskLock::class,
         BridgeConfig::class,
         AppSettings::class
     ],
-    version = 6,
+    version = 7,
     exportSchema = false
 )
 @TypeConverters(InstantConverter::class)
@@ -59,6 +65,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun taskLockDao(): TaskLockDao
     abstract fun projectDao(): ProjectDao
     abstract fun memoryNoteDao(): MemoryNoteDao
+    abstract fun agentGroupDao(): AgentGroupDao
 
     companion object {
         @Volatile
@@ -71,7 +78,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "agentbridge_hub.db"
                 )
-                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
                 .fallbackToDestructiveMigration()
                 .build().also { INSTANCE = it }
             }
@@ -132,6 +139,52 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL(
                     "CREATE INDEX IF NOT EXISTS `index_memory_notes_agentId_scope` " +
                         "ON `memory_notes` (`agentId`, `scope`)"
+                )
+            }
+        }
+
+        /**
+         * Schema 6 -> 7: groups and shared notebooks.
+         *
+         * Three additive changes, no data dropped: the two group tables, the `groupId` column of
+         * `memory_notes` (existing rows are personal notebooks, so they default to `''`), and the
+         * index the shared half of a notebook is read through. `IF NOT EXISTS` keeps every
+         * statement safe to re-run; `ALTER TABLE ... ADD COLUMN` is the only way to widen a table
+         * in SQLite and is a no-op for the rows already stored.
+         */
+        val MIGRATION_6_7: Migration = object : Migration(6, 7) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `memory_notes` ADD COLUMN `groupId` TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_memory_notes_groupId_scope` " +
+                        "ON `memory_notes` (`groupId`, `scope`)"
+                )
+                // Column lists mirror the AgentGroup / AgentGroupMember entities (and Room's
+                // generated DDL) exactly.
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `agent_groups` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`groupId` TEXT NOT NULL, " +
+                        "`name` TEXT NOT NULL, " +
+                        "`createdBy` TEXT NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `agent_group_members` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`groupId` TEXT NOT NULL, " +
+                        "`agentId` TEXT NOT NULL, " +
+                        "`speakMode` TEXT NOT NULL, " +
+                        "`joinedAt` INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE UNIQUE INDEX IF NOT EXISTS " +
+                        "`index_agent_group_members_groupId_agentId` " +
+                        "ON `agent_group_members` (`groupId`, `agentId`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_agent_group_members_agentId` " +
+                        "ON `agent_group_members` (`agentId`)"
                 )
             }
         }
@@ -400,8 +453,14 @@ data class KeyEntity(
 /**
  * DAO for agent notebooks («единая нить»).
  *
- * Append-only by design: there is no update method, and the only delete is the retention trim,
- * which drops the oldest records once a notebook grows past its cap.
+ * Append-only by design: there is no update method, and the only deletes are the retention trim
+ * (oldest records once a notebook grows past its cap) and the cleanup of a notebook whose owner is
+ * gone — an agent that no longer exists, or a group that has been removed.
+ *
+ * A personal notebook is keyed by `agentId`, a shared one by `groupId`; both carry the scope, so
+ * the two halves can never be confused. The `IN (:groupIds)` queries must never be called with an
+ * empty list: Room expands it to `IN ()`, which SQLite rejects — callers check for an empty group
+ * list first.
  */
 @Dao
 interface MemoryNoteDao {
@@ -422,4 +481,132 @@ interface MemoryNoteDao {
 
     @Query("DELETE FROM memory_notes WHERE agentId = :agentId AND scope = :scope AND id <= :upToId")
     suspend fun deleteUpTo(agentId: String, scope: String, upToId: Long): Int
+
+    /** Newest records of every group in [groupIds], newest first. Never call with an empty list. */
+    @Query("SELECT * FROM memory_notes WHERE scope = :scope AND groupId IN (:groupIds) ORDER BY id DESC LIMIT :limit")
+    suspend fun newestInGroups(groupIds: List<String>, scope: String, limit: Int): List<MemoryNote>
+
+    /** Total records across the given groups. Never call with an empty list. */
+    @Query("SELECT COUNT(*) FROM memory_notes WHERE scope = :scope AND groupId IN (:groupIds)")
+    suspend fun countInGroups(groupIds: List<String>, scope: String): Int
+
+    @Query("SELECT id FROM memory_notes WHERE scope = :scope AND groupId = :groupId ORDER BY id DESC LIMIT 1 OFFSET :offset")
+    suspend fun idAtOffsetInGroup(groupId: String, scope: String, offset: Int): Long?
+
+    @Query("DELETE FROM memory_notes WHERE scope = :scope AND groupId = :groupId AND id <= :upToId")
+    suspend fun deleteUpToInGroup(groupId: String, scope: String, upToId: Long): Int
+
+    /**
+     * Drops the personal notebook of an agent that no longer exists. Nothing else can read those
+     * rows once the agent's hub key is gone, so leaving them would be a plain leak.
+     */
+    @Query("DELETE FROM memory_notes WHERE agentId = :agentId AND scope = :scope")
+    suspend fun deleteByAgent(agentId: String, scope: String): Int
+
+    /** Drops the whole shared notebook of a group that has been removed. */
+    @Query("DELETE FROM memory_notes WHERE scope = :scope AND groupId = :groupId")
+    suspend fun deleteByGroup(groupId: String, scope: String): Int
+
+    /**
+     * Live view of one notebook, newest first — the agent card renders it as a thread, so the
+     * screen refreshes itself on every append.
+     */
+    @Query("SELECT * FROM memory_notes WHERE agentId = :agentId AND scope = :scope ORDER BY id DESC LIMIT :limit")
+    fun newestFlow(agentId: String, scope: String, limit: Int): Flow<List<MemoryNote>>
+
+    /** Live view of a group notebook, newest first. */
+    @Query("SELECT * FROM memory_notes WHERE scope = :scope AND groupId = :groupId ORDER BY id DESC LIMIT :limit")
+    fun groupFlow(groupId: String, scope: String, limit: Int): Flow<List<MemoryNote>>
 }
+
+/**
+ * DAO for groups and their membership.
+ *
+ * The member list is the single permission system of the project: it decides who reads a shared
+ * notebook and who may write to it (see `AgentGroups.canWrite`). Groups are created and staffed by
+ * the human operator only.
+ */
+@Dao
+interface AgentGroupDao {
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsert(group: AgentGroup): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun upsertMember(member: AgentGroupMember): Long
+
+    @Query("SELECT * FROM agent_groups WHERE groupId = :groupId")
+    suspend fun getById(groupId: String): AgentGroup?
+
+    @Query("SELECT * FROM agent_groups ORDER BY createdAt ASC, id ASC")
+    suspend fun all(): List<AgentGroup>
+
+    @Query("DELETE FROM agent_groups WHERE groupId = :groupId")
+    suspend fun delete(groupId: String): Int
+
+    @Query("SELECT * FROM agent_group_members WHERE groupId = :groupId ORDER BY joinedAt ASC, id ASC")
+    suspend fun members(groupId: String): List<AgentGroupMember>
+
+    @Query("SELECT * FROM agent_group_members WHERE groupId = :groupId AND agentId = :agentId LIMIT 1")
+    suspend fun member(groupId: String, agentId: String): AgentGroupMember?
+
+    /** Groups the agent belongs to, stable order — the read path of the shared notebook. */
+    @Query("SELECT groupId FROM agent_group_members WHERE agentId = :agentId ORDER BY groupId ASC")
+    suspend fun groupIdsOf(agentId: String): List<String>
+
+    @Query("DELETE FROM agent_group_members WHERE groupId = :groupId AND agentId = :agentId")
+    suspend fun deleteMember(groupId: String, agentId: String): Int
+
+    @Query("DELETE FROM agent_group_members WHERE groupId = :groupId")
+    suspend fun deleteMembers(groupId: String): Int
+
+    /** Called when an agent is deleted: no dead memberships are left behind. */
+    @Query("DELETE FROM agent_group_members WHERE agentId = :agentId")
+    suspend fun deleteMembershipsOf(agentId: String): Int
+
+    /** Groups with their member count — the management list on the «Агенты» screen. */
+    @Query(
+        "SELECT g.groupId AS groupId, g.name AS name, g.createdBy AS createdBy, " +
+            "(SELECT COUNT(*) FROM agent_group_members m WHERE m.groupId = g.groupId) AS memberCount " +
+            "FROM agent_groups g ORDER BY g.createdAt ASC, g.id ASC"
+    )
+    fun overviewFlow(): Flow<List<GroupOverview>>
+
+    /** Members of one group with the agent's display name (left join: a stale row still shows). */
+    @Query(
+        "SELECT m.agentId AS agentId, m.speakMode AS speakMode, a.displayName AS displayName " +
+            "FROM agent_group_members m LEFT JOIN agents a ON a.agentId = m.agentId " +
+            "WHERE m.groupId = :groupId ORDER BY m.joinedAt ASC, m.id ASC"
+    )
+    fun memberViewsFlow(groupId: String): Flow<List<GroupMemberView>>
+
+    /** Groups one agent is in, with the name and the mode — the block inside the agent card. */
+    @Query(
+        "SELECT g.groupId AS groupId, g.name AS name, m.speakMode AS speakMode " +
+            "FROM agent_group_members m JOIN agent_groups g ON g.groupId = m.groupId " +
+            "WHERE m.agentId = :agentId ORDER BY g.name ASC"
+    )
+    fun groupsOfAgentFlow(agentId: String): Flow<List<AgentGroupView>>
+}
+
+/** One row of the group list: a group plus how many agents it holds. */
+data class GroupOverview(
+    val groupId: String,
+    val name: String,
+    val createdBy: String,
+    val memberCount: Int
+)
+
+/** One member of a group as the UI renders it. */
+data class GroupMemberView(
+    val agentId: String,
+    val speakMode: String,
+    val displayName: String?
+)
+
+/** One membership of an agent, as the agent card renders it. */
+data class AgentGroupView(
+    val groupId: String,
+    val name: String,
+    val speakMode: String
+)
