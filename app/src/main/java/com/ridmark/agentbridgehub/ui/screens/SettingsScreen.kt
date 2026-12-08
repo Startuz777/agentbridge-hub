@@ -32,7 +32,11 @@ import com.ridmark.agentbridgehub.ui.components.VSpace
 @Composable
 fun SettingsScreen(status: HubServerStatus, context: Context) {
     val hubKeySample = "${HubKeys.PREFIX}<your-key>"
-    val baseUrl = status.lanUrl
+    val lanAvailable = status.lanAvailable
+    // Endpoints keep a usable base; when there is no LAN they address loopback and the card
+    // below says explicitly that no other device can reach them.
+    val baseUrl = if (lanAvailable) status.lanUrl else status.localUrl
+    val lanAddressText = if (lanAvailable) status.lanUrl else "LAN недоступен (нет Wi-Fi)"
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -49,9 +53,19 @@ fun SettingsScreen(status: HubServerStatus, context: Context) {
                 VSpace(8.dp)
                 KeyValueRow("Состояние", if (status.running) "запущен" else "остановлен")
                 KeyValueRow("Порт", status.port.toString())
-                KeyValueRow("LAN URL", baseUrl)
+                KeyValueRow("LAN URL", lanAddressText)
                 KeyValueRow("Локально", status.localUrl)
-                KeyValueRow("LAN IP", status.lanIp)
+                KeyValueRow("LAN IP", status.lanIp ?: "—")
+                if (!lanAvailable) {
+                    VSpace(4.dp)
+                    Text(
+                        text = "С другого устройства подключиться нельзя, доступен только этот " +
+                            "телефон. На мобильном интернете подключение с ноутбука невозможно — " +
+                            "нужен Wi-Fi в одной сети.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
                 VSpace(8.dp)
                 TextButton(onClick = { openUrl(context, "${status.localUrl}/health") }) {
                     Text("Открыть /health в браузере")
@@ -75,6 +89,15 @@ fun SettingsScreen(status: HubServerStatus, context: Context) {
                 KeyValueRow("SSE", "$baseUrl/agent/<key>/sse?hubKey=$hubKeySample")
                 KeyValueRow("POST", "$baseUrl/agent/<key>/messages?hubKey=$hubKeySample")
                 KeyValueRow("История", "$baseUrl/agent/<key>/messages?hubKey=$hubKeySample")
+                if (!lanAvailable) {
+                    VSpace(6.dp)
+                    Text(
+                        text = "Адреса выше указывают на локальный интерфейс (127.0.0.1): " +
+                            "внешний агент с другого устройства по ним не подключится.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
                 VSpace(8.dp)
                 Text(
                     text = "Ключ должен начинаться с ${HubKeys.PREFIX} и привязывается к агенту при " +

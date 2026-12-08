@@ -27,7 +27,9 @@ object AgentTaskBrief {
      * @param projectId project the task belongs to.
      * @param status    current status of the task row (`NONE` when nothing ran yet).
      * @param seq       last known sequence number of the task, or 0.
-     * @param lanIp     LAN IPv4 address of the device running the hub.
+     * @param lanIp     LAN IPv4 address of the device running the hub, or `null` when there
+     *                  is none (no Wi-Fi) — the brief then says so instead of advertising a
+     *                  loopback address as if it were reachable from another device.
      * @param port      hub server port (default 8080).
      * @param hubKey    plaintext hub key, or `null`/blank when none is known on this device.
      */
@@ -37,13 +39,15 @@ object AgentTaskBrief {
         projectId: String,
         status: String,
         seq: Long,
-        lanIp: String,
+        lanIp: String?,
         port: Int,
         hubKey: String?
     ): String {
-        val lanBase = "http://$lanIp:$port"
+        val detectedLan = lanIp?.takeIf { it.isNotBlank() }
+        val lanBase = detectedLan?.let { "http://$it:$port" }
         val localBase = "http://127.0.0.1:$port"
-        val agentBase = "$lanBase/agent/$agentId"
+        // LAN when it exists, otherwise the only address this device really has.
+        val agentBase = "${lanBase ?: localBase}/agent/$agentId"
         val key = hubKey?.takeIf { it.isNotBlank() }
         val keyParam = key ?: KEY_PLACEHOLDER
         return buildString {
@@ -58,7 +62,13 @@ object AgentTaskBrief {
             appendLine("Последний seq: $seq")
             appendLine("Ключ доступа (hubKey): ${key ?: "НЕ НАЙДЕН НА УСТРОЙСТВЕ — подставьте вручную"}")
             appendLine()
-            appendLine("Адрес хаба (LAN):      $lanBase")
+            if (lanBase != null) {
+                appendLine("Адрес хаба (LAN):      $lanBase")
+            } else {
+                appendLine("Адрес хаба (LAN):      НЕДОСТУПЕН")
+                appendLine("  ВНИМАНИЕ: LAN-адрес недоступен: сервер запущен только на этом устройстве;")
+                appendLine("  с другого устройства подключиться нельзя (нужен Wi-Fi в одной сети).")
+            }
             appendLine("Адрес хаба (локально): $localBase")
             appendLine("Порт: $port · режим: long-polling и SSE. WebSocket не поддерживается.")
             appendLine()
@@ -70,7 +80,8 @@ object AgentTaskBrief {
             appendLine()
             appendLine("2. Получение заданий:")
             appendLine("   вариант A) long-polling: GET $agentBase/poll?hubKey=$keyParam&timeout=25")
-            appendLine("              timeout — 1..55 секунд (по умолчанию 25). Ответ — событие или")
+            appendLine("              timeout — 1..55 секунд (по умолчанию 25). Отсутствующий или")
+            appendLine("              некорректный timeout трактуется как 25 секунд. Ответ — событие или")
             appendLine("              снимок {\"agent\",\"taskId\",\"status\",\"messages\",\"pending\"}.")
             appendLine("   вариант B) поток SSE:  GET $agentBase/sse?hubKey=$keyParam")
             appendLine("              События в формате `data: <json>`, keep-alive каждые 15 секунд.")

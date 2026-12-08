@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+    Cleartext is blocked by default for targetSdk >= 28, which also covers the loopback
+    requests the in-app self-diagnostic («Проверить подключение») makes to the hub's own
+    server on 127.0.0.1. Allow cleartext for loopback only — every other host keeps the
+    platform default.
+-->
+<network-security-config>
+    <domain-config cleartextTrafficPermitted="true">
+        <domain includeSubdomains="false">127.0.0.1</domain>
+        <domain includeSubdomains="false">localhost</domain>
+    </domain-config>
+</network-security-config>

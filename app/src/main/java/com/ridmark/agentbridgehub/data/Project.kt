@@ -73,6 +73,25 @@ data class AgentKey(
     val isOnline: Boolean = false
 )
 
+/**
+ * One entry of the hub key journal (schema v5).
+ *
+ * [event] is one of `CREATED`, `ROTATED`, `DELETED`, `BLOCKED`, `UNBLOCKED` (see
+ * `OrchestratorBridge`); [detail] is a short human-readable note that never contains a key or
+ * its tail — only a mask or a reason. There is deliberately **no** foreign key on `agents`:
+ * the journal must outlive the agent row it describes, which is why the entity carries the
+ * `agentId` as a plain string.
+ */
+@Entity(tableName = "key_events")
+data class KeyEvent(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    val agentId: String,
+    val event: String,
+    val at: Instant = Instant.now(),
+    /** Short note for the UI; never a secret. */
+    val detail: String = ""
+)
+
 @Entity(tableName = "provider_configs")
 data class ProviderConfig(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,

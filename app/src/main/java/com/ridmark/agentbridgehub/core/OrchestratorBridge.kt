@@ -3,8 +3,10 @@ package com.ridmark.agentbridgehub.core
 import com.ridmark.agentbridgehub.data.AgentKey
 import com.ridmark.agentbridgehub.data.AppDatabase
 import com.ridmark.agentbridgehub.data.HubKeyStore
+import com.ridmark.agentbridgehub.data.KeyEvent
 import com.ridmark.agentbridgehub.data.Message
 import com.ridmark.agentbridgehub.data.Task
+import kotlinx.coroutines.flow.Flow
 import java.time.Instant
 import java.util.UUID
 
@@ -148,6 +150,7 @@ class OrchestratorBridge(private val db: AppDatabase) {
         // Keep the plaintext key in the Keystore-backed store so the connection package can be
         // copied later — the Room row still holds only the digest and the masked form.
         HubKeyStore.put(agentId, key)
+        logKeyEvent(agentId, EVENT_CREATED, "агент создан, ключ выдан")
         return CreatedAgent(record, key)
     }
 
@@ -175,6 +178,7 @@ class OrchestratorBridge(private val db: AppDatabase) {
         )
         db.agentKeyDao().upsert(updated)
         HubKeyStore.put(agentId, key)
+        logKeyEvent(agentId, EVENT_ROTATED, "ключ ротирован, прежний больше не принимается")
         return CreatedAgent(updated, key)
     }
 
@@ -192,6 +196,8 @@ class OrchestratorBridge(private val db: AppDatabase) {
         if (db.agentKeyDao().getByAgentId(agentId) == null) return false
         db.agentKeyDao().deleteAgent(agentId)
         HubKeyStore.remove(agentId)
+        // Logged after the row is gone: the journal has no foreign key, so this entry survives.
+        logKeyEvent(agentId, EVENT_DELETED, "агент удалён из реестра, ключ удалён")
         return true
     }
 
@@ -218,9 +224,41 @@ class OrchestratorBridge(private val db: AppDatabase) {
     /** Blocks or unblocks an agent (used by the dashboard). */
     suspend fun setBlocked(agentKey: String, blocked: Boolean): Boolean {
         val existing = db.agentKeyDao().getByAgentId(agentKey) ?: return false
+        val wasBlocked = existing.status == STATUS_BLOCKED
         db.agentKeyDao().updateStatus(agentKey, if (blocked) STATUS_BLOCKED else STATUS_ACTIVE)
         db.agentKeyDao().touch(agentKey, existing.lastSeenAt, false)
+        if (wasBlocked != blocked) {
+            logKeyEvent(
+                agentKey,
+                if (blocked) EVENT_BLOCKED else EVENT_UNBLOCKED,
+                if (blocked) "агент заблокирован оператором" else "агент разблокирован оператором"
+            )
+        }
         return true
+    }
+
+    // -------------------------------------------------------------- key journal
+
+    /** Newest journal entries of one agent (max [limit]), newest first. */
+    suspend fun keyEvents(agentKey: String, limit: Int = KEY_JOURNAL_LIMIT): List<KeyEvent> =
+        db.keyEventDao().getByAgentId(agentKey, limit)
+
+    /** Live version of [keyEvents] — the agent card refreshes itself after every event. */
+    fun keyEventsFlow(agentKey: String, limit: Int = KEY_JOURNAL_LIMIT): Flow<List<KeyEvent>> =
+        db.keyEventDao().getByAgentIdFlow(agentKey, limit)
+
+    /**
+     * Appends one entry to the key journal.
+     *
+     * A failing journal must never break the action it describes, so storage errors are
+     * swallowed — the key rotation itself has already been committed at this point.
+     */
+    private suspend fun logKeyEvent(agentId: String, event: String, detail: String) {
+        runCatching {
+            db.keyEventDao().insert(
+                KeyEvent(agentId = agentId, event = event, at = Instant.now(), detail = detail)
+            )
+        }
     }
 
     /** Called when the hub stops: nobody is connected any more. */
@@ -487,6 +525,16 @@ class OrchestratorBridge(private val db: AppDatabase) {
         const val STATUS_ACTIVE = "ACTIVE"
         const val STATUS_BLOCKED = "BLOCKED"
         const val STATUS_RUNNING = "RUNNING"
+
+        /** How many journal entries the agent card shows / loads. */
+        const val KEY_JOURNAL_LIMIT = 5
+
+        /** Hub key journal event names (see `data.KeyEvent`). */
+        const val EVENT_CREATED = "CREATED"
+        const val EVENT_ROTATED = "ROTATED"
+        const val EVENT_DELETED = "DELETED"
+        const val EVENT_BLOCKED = "BLOCKED"
+        const val EVENT_UNBLOCKED = "UNBLOCKED"
 
         const val MAX_HISTORY = 100
 

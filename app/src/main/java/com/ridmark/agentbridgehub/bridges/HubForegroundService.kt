@@ -153,6 +153,8 @@ class HubForegroundService : Service() {
             while (isActive) {
                 delay(OrchestratorBridge.OFFLINE_DECAY_INTERVAL_MS)
                 runCatching { orchestrator.decayOffline() }
+                    // Surface liveness on the dashboard: «Авто-ОФФЛАЙН: отключено N».
+                    .onSuccess { flipped -> HubServerRuntime.addAutoOffline(flipped) }
                     .onFailure { Log.w(TAG, "Offline decay failed", it) }
             }
         }

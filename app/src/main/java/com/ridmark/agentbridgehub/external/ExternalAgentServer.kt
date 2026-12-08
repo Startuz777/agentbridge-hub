@@ -57,11 +57,16 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
     @Volatile
     private var running: Boolean = false
 
-    private val lanIp: String = LanIpDetector.getLanIp() ?: "127.0.0.1"
+    /**
+     * LAN address of this device, resolved lazily so a Wi-Fi network coming up after the
+     * server started is still picked up. `null` means there is genuinely no LAN address
+     * (mobile data only) — never faked with `127.0.0.1`.
+     */
+    private val lanIp: String? get() = LanIpDetector.getLanIp()
 
     val isRunning: Boolean get() = running
 
-    val lanAddress: String get() = lanIp
+    val lanAddress: String? get() = lanIp
 
     /** Attaches the Room-backed bridge if the singleton was created without one. */
     fun attachBridge(bridge: OrchestratorBridge) {
@@ -165,8 +170,14 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
         }
 
         val key = ok.hubKey
+        val detectedLanIp = lanIp
+        val lanAvailable = detectedLanIp != null
         val localBase = "http://127.0.0.1:$port/agent/${ok.agentKey}"
-        val lanBase = "http://$lanIp:$port/agent/${ok.agentKey}"
+        val lanBase = detectedLanIp?.let { "http://$it:$port/agent/${ok.agentKey}" }
+        // Endpoints address the LAN when there is one; otherwise they fall back to the only
+        // address that exists (loopback) and the card says so via lanAvailable / lanNote.
+        val httpBase = lanBase ?: localBase
+        val hubBase = detectedLanIp?.let { "http://$it:$port" } ?: "http://127.0.0.1:$port"
         val card = ConnectionCard(
             agentKey = ok.agentKey,
             displayName = agent.displayName.ifBlank { agent.agentId },
@@ -176,19 +187,26 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
             lastSeenAtEpochMs = agent.lastSeenAt.toEpochMilli(),
             isOnline = agent.isOnline,
             localUrl = localBase,
-            lanUrl = lanBase,
-            healthUrl = "http://$lanIp:$port/health",
-            cardUrl = "$lanBase/card?hubKey=$key",
-            pollUrl = "$lanBase/poll?hubKey=$key&timeout=$DEFAULT_POLL_TIMEOUT_SEC",
-            sseUrl = "$lanBase/sse?hubKey=$key",
-            messagesUrl = "$lanBase/messages?hubKey=$key",
-            registerUrl = "$lanBase/register?hubKey=$key",
-            sampleLongPollCurl = "curl -s \"$lanBase/poll?hubKey=$key&timeout=$DEFAULT_POLL_TIMEOUT_SEC\"",
-            sampleSseCurl = "curl -N -s \"$lanBase/sse?hubKey=$key\"",
-            samplePostCurl = "curl -s -X POST \"$lanBase/messages?hubKey=$key\" " +
+            lanUrl = lanBase ?: localBase,
+            lanAvailable = lanAvailable,
+            lanNote = if (lanAvailable) {
+                ""
+            } else {
+                "LAN-адрес недоступен: сервер доступен только на этом устройстве " +
+                    "(нет Wi-Fi). С другого устройства подключиться нельзя."
+            },
+            healthUrl = "$hubBase/health",
+            cardUrl = "$httpBase/card?hubKey=$key",
+            pollUrl = "$httpBase/poll?hubKey=$key&timeout=$DEFAULT_POLL_TIMEOUT_SEC",
+            sseUrl = "$httpBase/sse?hubKey=$key",
+            messagesUrl = "$httpBase/messages?hubKey=$key",
+            registerUrl = "$httpBase/register?hubKey=$key",
+            sampleLongPollCurl = "curl -s \"$httpBase/poll?hubKey=$key&timeout=$DEFAULT_POLL_TIMEOUT_SEC\"",
+            sampleSseCurl = "curl -N -s \"$httpBase/sse?hubKey=$key\"",
+            samplePostCurl = "curl -s -X POST \"$httpBase/messages?hubKey=$key\" " +
                 "-H \"Content-Type: application/json\" -d '{\"content\":\"hello\"}'",
-            systemInstruction = "Poll $lanBase/poll?hubKey=$key for tasks and events, stream " +
-                "$lanBase/sse?hubKey=$key, and POST messages to $lanBase/messages?hubKey=$key. " +
+            systemInstruction = "Poll $httpBase/poll?hubKey=$key for tasks and events, stream " +
+                "$httpBase/sse?hubKey=$key, and POST messages to $httpBase/messages?hubKey=$key. " +
                 "Always send the hubKey query parameter.",
             modeDescription = "Long-Polling / SSE via port $port"
         )

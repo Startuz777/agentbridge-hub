@@ -18,20 +18,32 @@ object ConnectionPackage {
     /**
      * @param agentId identity of the agent (the `/agent/{id}` path segment).
      * @param hubKey  plaintext hub key the agent must present as `?hubKey=`.
-     * @param lanIp   LAN IPv4 address of the device running the hub (see `LanIpDetector`).
+     * @param lanIp   LAN IPv4 address of the device running the hub (see `LanIpDetector`),
+     *                or `null` when there is none (no Wi-Fi) — the package then says so
+     *                explicitly instead of printing a loopback address as if it were LAN.
      * @param port    hub server port (see `HubServerRuntime.status.value.port`, default 8080).
      */
-    fun build(agentId: String, hubKey: String, lanIp: String, port: Int): String {
-        val lanBase = "http://$lanIp:$port"
+    fun build(agentId: String, hubKey: String, lanIp: String?, port: Int): String {
+        val detectedLan = lanIp?.takeIf { it.isNotBlank() }
         val localBase = "http://127.0.0.1:$port"
-        val agentBase = "$lanBase/agent/$agentId"
+        val lanBase = detectedLan?.let { "http://$it:$port" }
+        // Endpoints stay reachable: they use the LAN address when it exists, otherwise the
+        // only address this device really has (loopback) — plus an explicit warning below.
+        val agentBase = "${lanBase ?: localBase}/agent/$agentId"
         return buildString {
             appendLine("AgentBridge Hub — подключение агента")
             appendLine("=====================================")
             appendLine()
             appendLine("Идентификатор агента (agentId): $agentId")
             appendLine("Ключ доступа (hubKey):          $hubKey")
-            appendLine("Адрес хаба (LAN):               $lanBase")
+            if (lanBase != null) {
+                appendLine("Адрес хаба (LAN):               $lanBase")
+            } else {
+                appendLine("Адрес хаба (LAN):               НЕДОСТУПЕН")
+                appendLine("  ВНИМАНИЕ: LAN-адрес недоступен: сервер запущен только на этом устройстве;")
+                appendLine("  с другого устройства подключиться по этому адресу нельзя. На мобильном")
+                appendLine("  интернете подключение с ноутбука невозможно — нужен Wi-Fi в одной сети.")
+            }
             appendLine("Адрес хаба (локально):          $localBase")
             appendLine("Порт: $port · режим: long-polling и SSE. WebSocket не поддерживается.")
             appendLine()
@@ -44,6 +56,7 @@ object ConnectionPackage {
             appendLine("       Явная регистрация (необязательна, если уже вызван /card).")
             appendLine("  3) GET  $agentBase/poll?hubKey=$hubKey&timeout=25")
             appendLine("       Long-polling: ожидание событий. timeout — 1..55 секунд (по умолчанию 25).")
+            appendLine("       Отсутствующий или некорректный timeout трактуется как 25 секунд.")
             appendLine("  4) GET  $agentBase/sse?hubKey=$hubKey")
             appendLine("       SSE-поток событий. Keep-alive каждые 15 секунд.")
             appendLine("  5) GET  $agentBase/messages?hubKey=$hubKey&limit=20")
@@ -51,7 +64,7 @@ object ConnectionPackage {
             appendLine("  6) POST $agentBase/messages?hubKey=$hubKey")
             appendLine("       Отправка сообщения агентом. Тело: {\"content\":\"текст\"}")
             appendLine("       Ответ: 202 {\"accepted\":true,\"seq\":N,\"queued\":true}")
-            appendLine("  7) GET  $lanBase/health")
+            appendLine("  7) GET  ${lanBase ?: localBase}/health")
             appendLine("       Проверка доступности хаба и счётчиков.")
             appendLine()
             appendLine("Порядок работы:")

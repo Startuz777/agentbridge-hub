@@ -22,6 +22,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -35,11 +36,14 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ridmark.agentbridgehub.core.AgentTaskBrief
+import com.ridmark.agentbridgehub.core.ConnectionCheck
+import com.ridmark.agentbridgehub.core.ConnectionCheckItem
 import com.ridmark.agentbridgehub.core.ConnectionPackage
 import com.ridmark.agentbridgehub.core.HubServerStatus
 import com.ridmark.agentbridgehub.core.OrchestratorBridge
 import com.ridmark.agentbridgehub.data.AgentKey
 import com.ridmark.agentbridgehub.data.HubKeyStore
+import com.ridmark.agentbridgehub.data.KeyEvent
 import com.ridmark.agentbridgehub.data.Task
 import com.ridmark.agentbridgehub.external.LanIpDetector
 import com.ridmark.agentbridgehub.ui.components.EmptyRow
@@ -111,6 +115,7 @@ fun AgentsScreen(
                     agent = agent,
                     task = tasks.firstOrNull { it.taskId == agent.taskId },
                     status = status,
+                    bridge = bridge,
                     expanded = expandedAgent == agent.agentId,
                     onToggleExpand = {
                         expandedAgent = if (expandedAgent == agent.agentId) null else agent.agentId
@@ -404,6 +409,7 @@ private fun AgentCard(
     agent: AgentKey,
     task: Task?,
     status: HubServerStatus,
+    bridge: OrchestratorBridge,
     expanded: Boolean,
     onToggleExpand: () -> Unit,
     onToggleBlock: () -> Unit,
@@ -415,6 +421,10 @@ private fun AgentCard(
     val scope = rememberCoroutineScope()
     var keyPresent by remember(agent.agentId) { mutableStateOf<Boolean?>(null) }
     var copyNotice by remember(agent.agentId) { mutableStateOf<String?>(null) }
+    var checking by remember(agent.agentId) { mutableStateOf(false) }
+    var checkResults by remember(agent.agentId) {
+        mutableStateOf<List<ConnectionCheckItem>?>(null)
+    }
 
     // The plaintext key lives in the encrypted store, so the check is done off the main thread.
     LaunchedEffect(agent.agentId) {
@@ -482,6 +492,14 @@ private fun AgentCard(
             KeyValueRow("SSE", "$agentBase/sse?hubKey=…")
             KeyValueRow("POST", "$agentBase/messages?hubKey=…")
             KeyValueRow("Register", "$agentBase/register?hubKey=…")
+            if (!status.lanAvailable) {
+                Text(
+                    text = "LAN-адрес недоступен (нет Wi-Fi): адреса выше работают только на " +
+                        "этом телефоне, с другого устройства подключиться нельзя.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error
+                )
+            }
             VSpace(8.dp)
             Text(
                 text = "Подключение",
@@ -549,6 +567,48 @@ private fun AgentCard(
             }
             VSpace(8.dp)
             Text(
+                text = "Проверка подключения",
+                style = MaterialTheme.typography.labelLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            OutlinedButton(
+                onClick = {
+                    scope.launch {
+                        checking = true
+                        checkResults = withContext(Dispatchers.IO) {
+                            ConnectionCheck.run(agent.agentId)
+                        }
+                        checking = false
+                    }
+                },
+                enabled = !checking,
+                modifier = Modifier.fillMaxWidth()
+            ) { Text(if (checking) "Проверка…" else "Проверить подключение") }
+            if (!checking && checkResults == null) {
+                Text(
+                    text = "Локальная самодиагностика: сервер, ключ, /health, /card и LAN. " +
+                        "Проверка /card переводит агента в ОНЛАЙН (сбросится по таймауту ~90 с).",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            checkResults?.let { results ->
+                VSpace(4.dp)
+                results.forEach { item ->
+                    Text(
+                        text = (if (item.ok) "✔ " else "✖ ") + item.label,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (item.ok) HubColors.Success else HubColors.Error
+                    )
+                    Text(
+                        text = item.detail,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+            VSpace(8.dp)
+            Text(
                 text = "Задача для агента",
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurface
@@ -598,8 +658,45 @@ private fun AgentCard(
                     Text("Удалить")
                 }
             }
+            VSpace(8.dp)
+            KeyJournalSection(bridge = bridge, agentId = agent.agentId)
         }
     }
+}
+
+/**
+ * «Журнал ключа»: the last few key lifecycle events of one agent, newest first.
+ *
+ * Backed by a Room flow, so a rotation/block/delete performed right here is reflected without
+ * any manual refresh. Renders nothing at all for an agent that has no history yet.
+ */
+@Composable
+private fun KeyJournalSection(bridge: OrchestratorBridge, agentId: String) {
+    val flow = remember(agentId) { bridge.keyEventsFlow(agentId) }
+    val events: List<KeyEvent> by flow.collectAsState(initial = emptyList())
+    if (events.isEmpty()) return
+    Text(
+        text = "Журнал ключа",
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurface
+    )
+    events.take(OrchestratorBridge.KEY_JOURNAL_LIMIT).forEach { event ->
+        Text(
+            text = "${formatTimestamp(event.at)} · ${keyEventLabel(event.event)}",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    }
+}
+
+/** RU label of a journal event; unknown names are shown verbatim rather than hidden. */
+private fun keyEventLabel(event: String): String = when (event) {
+    OrchestratorBridge.EVENT_CREATED -> "создан"
+    OrchestratorBridge.EVENT_ROTATED -> "ключ ротирован"
+    OrchestratorBridge.EVENT_DELETED -> "удалён"
+    OrchestratorBridge.EVENT_BLOCKED -> "заблокирован"
+    OrchestratorBridge.EVENT_UNBLOCKED -> "разблокирован"
+    else -> event
 }
 
 @Composable

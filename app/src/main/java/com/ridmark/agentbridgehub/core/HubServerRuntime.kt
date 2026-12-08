@@ -16,13 +16,28 @@ const val HUB_DEFAULT_PORT: Int = 8080
 data class HubServerStatus(
     val running: Boolean = false,
     val port: Int = HUB_DEFAULT_PORT,
-    val lanIp: String = "127.0.0.1",
+    /**
+     * LAN IPv4 address of this device, or `null` when there is none (no Wi-Fi).
+     *
+     * A missing LAN address must never be faked with `127.0.0.1`: that address is only
+     * reachable from this same device, so printing it as the "LAN URL" would tell the user
+     * to hand an agent an address that cannot possibly work from another machine.
+     */
+    val lanIp: String? = null,
     val lastError: String? = null,
     val startedAtEpochMs: Long = 0L
 ) {
     val localUrl: String get() = "http://127.0.0.1:$port"
 
-    val lanUrl: String get() = "http://$lanIp:$port"
+    /** True when a real LAN address was detected (so [lanUrl] is usable from other devices). */
+    val lanAvailable: Boolean get() = !lanIp.isNullOrBlank()
+
+    /**
+     * LAN base URL. Kept non-null for the existing callers, but falls back to [localUrl]
+     * when no LAN address exists — callers that print it as "LAN" must check
+     * [lanAvailable] first and show a clear "LAN недоступен" message instead.
+     */
+    val lanUrl: String get() = lanIp?.takeIf { it.isNotBlank() }?.let { "http://$it:$port" } ?: localUrl
 }
 
 /**
@@ -36,6 +51,21 @@ object HubServerRuntime {
 
     val status: StateFlow<HubServerStatus> = _status.asStateFlow()
 
+    /**
+     * Running total of agents the heartbeat decay has flipped back to offline.
+     *
+     * Purely in-memory: it is a liveness indicator for the dashboard («Авто-ОФФЛАЙН: N»),
+     * not persisted state, so restarting the process resets it to zero.
+     */
+    private val _autoOfflineCount = MutableStateFlow(0)
+
+    val autoOfflineCount: StateFlow<Int> = _autoOfflineCount.asStateFlow()
+
+    /** Adds [count] agents to the auto-offline total (ignores non-positive values). */
+    fun addAutoOffline(count: Int) {
+        if (count > 0) _autoOfflineCount.value = _autoOfflineCount.value + count
+    }
+
     fun markStarting(port: Int = HUB_DEFAULT_PORT) {
         _status.value = _status.value.copy(
             running = false,
@@ -44,7 +74,7 @@ object HubServerRuntime {
         )
     }
 
-    fun markStarted(port: Int, lanIp: String) {
+    fun markStarted(port: Int, lanIp: String?) {
         _status.value = _status.value.copy(
             running = true,
             port = port,

@@ -24,6 +24,8 @@ import java.time.Instant
  * Version 4: the `agents` table gained registration/heartbeat metadata
  *            (displayName, hubKeyHash, hubKeyMasked, lastIp, registeredAt, lastSeenAt,
  *            isOnline). Upgraded in place by [MIGRATION_3_4] — no data is dropped.
+ * Version 5: added the `key_events` journal table (hub key lifecycle history). Added in
+ *            place by [MIGRATION_4_5] — no data is dropped.
  */
 @Database(
     entities = [
@@ -32,6 +34,7 @@ import java.time.Instant
         Task::class,
         Message::class,
         AgentKey::class,
+        KeyEvent::class,
         ProviderConfig::class,
         MemoryDoc::class,
         AttachedFile::class,
@@ -40,7 +43,7 @@ import java.time.Instant
         BridgeConfig::class,
         AppSettings::class
     ],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 @TypeConverters(InstantConverter::class)
@@ -51,6 +54,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun taskDao(): TaskDao
     abstract fun messageDao(): MessageDao
     abstract fun agentKeyDao(): AgentKeyDao
+    abstract fun keyEventDao(): KeyEventDao
     abstract fun taskLockDao(): TaskLockDao
     abstract fun projectDao(): ProjectDao
 
@@ -65,7 +69,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "agentbridge_hub.db"
                 )
-                .addMigrations(MIGRATION_3_4)
+                .addMigrations(MIGRATION_3_4, MIGRATION_4_5)
                 .fallbackToDestructiveMigration()
                 .build().also { INSTANCE = it }
             }
@@ -87,6 +91,27 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE agents ADD COLUMN registeredAt INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE agents ADD COLUMN lastSeenAt INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE agents ADD COLUMN isOnline INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /**
+         * Schema 4 -> 5: new `key_events` journal table.
+         *
+         * Purely additive — no existing table is touched and no row is dropped. The table has
+         * no foreign key on `agents` on purpose: the journal must survive the deletion of the
+         * agent it describes. `IF NOT EXISTS` keeps the statement safe to re-run.
+         */
+        val MIGRATION_4_5: Migration = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Column list mirrors the KeyEvent entity (and Room's generated DDL) exactly.
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `key_events` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`agentId` TEXT NOT NULL, " +
+                        "`event` TEXT NOT NULL, " +
+                        "`at` INTEGER NOT NULL, " +
+                        "`detail` TEXT NOT NULL)"
+                )
             }
         }
     }
@@ -262,6 +287,26 @@ interface AgentKeyDao {
     /** Removes an agent and its registration binding (the chat history stays in `messages`). */
     @Query("DELETE FROM agents WHERE agentId = :agentId")
     suspend fun deleteAgent(agentId: String): Int
+}
+
+/**
+ * DAO for the hub key lifecycle journal ([KeyEvent]).
+ *
+ * Entries are append-only and keyed by `agentId`, so the journal of a deleted agent is still
+ * readable (that is exactly why the table has no foreign key).
+ */
+@Dao
+interface KeyEventDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(event: KeyEvent): Long
+
+    /** Newest events of one agent, newest first. */
+    @Query("SELECT * FROM key_events WHERE agentId = :agentId ORDER BY at DESC, id DESC LIMIT :limit")
+    suspend fun getByAgentId(agentId: String, limit: Int = 5): List<KeyEvent>
+
+    /** Live version of [getByAgentId] — the agent card refreshes itself after every event. */
+    @Query("SELECT * FROM key_events WHERE agentId = :agentId ORDER BY at DESC, id DESC LIMIT :limit")
+    fun getByAgentIdFlow(agentId: String, limit: Int = 5): Flow<List<KeyEvent>>
 }
 
 /**

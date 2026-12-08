@@ -52,6 +52,8 @@ fun HubOverviewScreen(
     agentCount: Int,
     taskCount: Int,
     messageCount: Int,
+    /** Running total of agents the heartbeat decay has flipped offline (liveness indicator). */
+    autoOfflineCount: Int = 0,
     onStart: () -> Unit,
     onStop: () -> Unit,
     onOpenAgents: () -> Unit,
@@ -62,7 +64,14 @@ fun HubOverviewScreen(
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        item { ServerCard(status = status, onStart = onStart, onStop = onStop) }
+        item {
+            ServerCard(
+                status = status,
+                autoOfflineCount = autoOfflineCount,
+                onStart = onStart,
+                onStop = onStop
+            )
+        }
 
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -118,7 +127,12 @@ fun HubOverviewScreen(
 }
 
 @Composable
-private fun ServerCard(status: HubServerStatus, onStart: () -> Unit, onStop: () -> Unit) {
+private fun ServerCard(
+    status: HubServerStatus,
+    autoOfflineCount: Int,
+    onStart: () -> Unit,
+    onStop: () -> Unit
+) {
     InfoCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             StatusDot(if (status.running) HubColors.Success else HubColors.Error, 10.dp)
@@ -137,8 +151,28 @@ private fun ServerCard(status: HubServerStatus, onStart: () -> Unit, onStop: () 
         }
 
         VSpace(10.dp)
-        KeyValueRow("LAN", status.lanUrl)
+        if (status.lanAvailable) {
+            KeyValueRow("LAN", status.lanUrl)
+        } else {
+            KeyValueRow("LAN", "LAN недоступен (нет Wi-Fi)")
+            VSpace(2.dp)
+            Text(
+                text = "С другого устройства подключиться нельзя, доступен только этот " +
+                    "телефон. На мобильном интернете подключение с ноутбука невозможно — " +
+                    "нужен Wi-Fi в одной сети.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         KeyValueRow("Локально", status.localUrl)
+        if (status.running) {
+            VSpace(2.dp)
+            Text(
+                text = "Авто-ОФФЛАЙН: отключено $autoOfflineCount",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
         if (status.lastError != null) {
             VSpace(6.dp)
             Text(

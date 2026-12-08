@@ -27,7 +27,12 @@ data class ConnectionCard(
     val isOnline: Boolean,
 
     val localUrl: String,
+    /** LAN base URL. Falls back to [localUrl] when [lanAvailable] is false. */
     val lanUrl: String,
+    /** False when this device has no LAN address (no Wi-Fi): [lanUrl] is then loopback only. */
+    val lanAvailable: Boolean = true,
+    /** Empty when reachable over LAN, otherwise the reason, ready to show to the user. */
+    val lanNote: String = "",
 
     val healthUrl: String,
     val cardUrl: String,
@@ -59,6 +64,9 @@ data class ConnectionCard(
         append("\"online\":").append(isOnline).append(',')
         append("\"localUrl\":").append(HubJson.esc(localUrl)).append(',')
         append("\"lanUrl\":").append(HubJson.esc(lanUrl)).append(',')
+        // Compatible addition only: existing fields keep their names and meanings.
+        append("\"lanAvailable\":").append(lanAvailable).append(',')
+        append("\"lanNote\":").append(HubJson.esc(lanNote)).append(',')
         append("\"endpoints\":{")
         append("\"health\":").append(HubJson.esc(healthUrl)).append(',')
         append("\"card\":").append(HubJson.esc(cardUrl)).append(',')

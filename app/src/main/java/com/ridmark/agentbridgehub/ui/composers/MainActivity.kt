@@ -109,6 +109,7 @@ private fun HubRoot() {
     val database = remember(context) { AppDatabase.getInstance(context) }
     val bridge = remember(database) { OrchestratorBridge(database) }
     val status by HubServerRuntime.status.collectAsState()
+    val autoOfflineCount by HubServerRuntime.autoOfflineCount.collectAsState()
 
     var route by rememberSaveable { mutableStateOf(HubTab.OVERVIEW.route) }
     val tab = HubTab.fromRoute(route)
@@ -189,6 +190,7 @@ private fun HubRoot() {
                     agentCount = agentCount,
                     taskCount = taskCount,
                     messageCount = messageCount,
+                    autoOfflineCount = autoOfflineCount,
                     onStart = {
                         runCatching { HubForegroundService.start(context) }
                             .onFailure {
