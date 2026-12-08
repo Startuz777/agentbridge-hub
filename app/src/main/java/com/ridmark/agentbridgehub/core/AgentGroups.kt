@@ -25,6 +25,9 @@ object AgentGroups {
     /** Every accepted mode; an unknown one is rejected instead of guessed. */
     val MODES = setOf(MODE_ACTIVE, MODE_MENTION_ONLY, MODE_READ_ONLY)
 
+    /** [MODES] in the order the UI offers them: from the widest right to the narrowest. */
+    val MODE_ORDER = listOf(MODE_ACTIVE, MODE_MENTION_ONLY, MODE_READ_ONLY)
+
     /**
      * A new member may read but not speak up on its own: the safest default, and the human can
      * widen it at any moment.

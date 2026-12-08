@@ -5,6 +5,7 @@ import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -15,6 +16,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -35,15 +38,21 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ridmark.agentbridgehub.core.AgentGroups
 import com.ridmark.agentbridgehub.core.AgentTaskBrief
 import com.ridmark.agentbridgehub.core.ConnectionCheck
 import com.ridmark.agentbridgehub.core.ConnectionCheckItem
 import com.ridmark.agentbridgehub.core.ConnectionPackage
 import com.ridmark.agentbridgehub.core.HubServerStatus
+import com.ridmark.agentbridgehub.core.MemoryNotebook
 import com.ridmark.agentbridgehub.core.OrchestratorBridge
+import com.ridmark.agentbridgehub.data.AgentGroupView
 import com.ridmark.agentbridgehub.data.AgentKey
+import com.ridmark.agentbridgehub.data.GroupMemberView
+import com.ridmark.agentbridgehub.data.GroupOverview
 import com.ridmark.agentbridgehub.data.HubKeyStore
 import com.ridmark.agentbridgehub.data.KeyEvent
+import com.ridmark.agentbridgehub.data.MemoryNote
 import com.ridmark.agentbridgehub.data.Task
 import com.ridmark.agentbridgehub.external.LanIpDetector
 import com.ridmark.agentbridgehub.ui.components.EmptyRow
@@ -56,8 +65,13 @@ import com.ridmark.agentbridgehub.ui.components.VSpace
 import com.ridmark.agentbridgehub.ui.components.formatTimestamp
 import com.ridmark.agentbridgehub.ui.theme.HubColors
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+
+/** How many notebook records the agent card previews (the API default is the same number). */
+private const val NOTEBOOK_PREVIEW = 5
 
 /**
  * «Агенты и задачи» — the registry screen.
@@ -81,11 +95,17 @@ fun AgentsScreen(
     var expandedAgent by rememberSaveable { mutableStateOf<String?>(null) }
     var actionError by rememberSaveable { mutableStateOf<String?>(null) }
     var showCreateDialog by rememberSaveable { mutableStateOf(false) }
+    var showGroupDialog by rememberSaveable { mutableStateOf(false) }
     var createdAgentId by rememberSaveable { mutableStateOf<String?>(null) }
     var createdKey by rememberSaveable { mutableStateOf<String?>(null) }
     var revealTitle by rememberSaveable { mutableStateOf("Агент создан") }
     var rotateTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteTarget by rememberSaveable { mutableStateOf<String?>(null) }
+
+    // Groups own the shared notebooks, so they live on the same screen as the agents that fill
+    // them. The list comes straight from Room: a new group appears without a manual refresh.
+    val groups: List<GroupOverview> by remember { bridge.groupsFlow() }
+        .collectAsState(initial = emptyList())
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -144,6 +164,34 @@ fun AgentsScreen(
             }
         }
 
+        item { SectionTitle("Группы", groups.size) }
+        item {
+            OutlinedButton(
+                onClick = { showGroupDialog = true },
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text("＋ Создать группу")
+            }
+        }
+        if (groups.isEmpty()) {
+            item {
+                EmptyRow(
+                    "Групп пока нет. Группа — это общая тетрадь нескольких агентов (а дальше и " +
+                        "общий чат): участники видят записи группы, а писать в неё может тот, " +
+                        "кому дано право слова."
+                )
+            }
+        } else {
+            items(groups, key = { "group-${it.groupId}" }) { group ->
+                GroupCard(
+                    group = group,
+                    agents = agents,
+                    bridge = bridge,
+                    onMessage = { actionError = it }
+                )
+            }
+        }
+
         item { SectionTitle("Задачи", tasks.size) }
         if (tasks.isEmpty()) {
             item {
@@ -171,6 +219,23 @@ fun AgentsScreen(
                         revealTitle = "Агент создан"
                         createdAgentId = created.record.agentId
                         createdKey = created.hubKey
+                    }
+                }
+            }
+        )
+    }
+
+    if (showGroupDialog) {
+        CreateGroupDialog(
+            onDismiss = { showGroupDialog = false },
+            onCreate = { name ->
+                showGroupDialog = false
+                scope.launch {
+                    val created = runCatching { bridge.createGroup(name) }.getOrNull()
+                    actionError = if (created == null) {
+                        "Не удалось создать группу: имя не может быть пустым"
+                    } else {
+                        null
                     }
                 }
             }
@@ -208,8 +273,11 @@ fun AgentsScreen(
         ConfirmDialog(
             title = "Удалить агента?",
             message = "Агент $target будет удалён из реестра вместе с сохранённым ключом — " +
-                "действие необратимо. История сообщений и задач при этом сохраняется. Если " +
-                "агент снова обратится к своей карточке, он зарегистрируется как новый.",
+                "действие необратимо. История сообщений и задач при этом сохраняется, но " +
+                "личная тетрадь агента удаляется вместе с ключом (прочитать её станет некому) " +
+                "и он выходит из всех групп; общие записи, оставленные им в тетрадях групп, " +
+                "остаются. Если агент снова обратится к своей карточке, он зарегистрируется " +
+                "как новый.",
             confirmLabel = "Удалить",
             onConfirm = {
                 deleteTarget = null
@@ -483,6 +551,10 @@ private fun AgentCard(
             KeyValueRow("Зарегистр.", formatTimestamp(agent.registeredAt))
             KeyValueRow("Последний IP", agent.lastIp.ifBlank { "—" })
             VSpace(6.dp)
+            AgentGroupsSection(bridge = bridge, agentId = agent.agentId)
+            VSpace(8.dp)
+            AgentNotebookSection(bridge = bridge, agentId = agent.agentId)
+            VSpace(8.dp)
             Text(
                 text = "Эндпоинты агента",
                 style = MaterialTheme.typography.labelLarge,
@@ -491,6 +563,8 @@ private fun AgentCard(
             KeyValueRow("Poll", "$agentBase/poll?hubKey=…")
             KeyValueRow("SSE", "$agentBase/sse?hubKey=…")
             KeyValueRow("POST", "$agentBase/messages?hubKey=…")
+            KeyValueRow("Memory GET", "$agentBase/memory?hubKey=…&limit=10")
+            KeyValueRow("Memory POST", "$agentBase/memory?hubKey=…")
             KeyValueRow("Register", "$agentBase/register?hubKey=…")
             if (!status.lanAvailable) {
                 Text(
@@ -721,4 +795,353 @@ private fun TaskCard(task: Task) {
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
+}
+
+/**
+ * «Группы агента»: the groups the agent belongs to, with its right to speak in each of them.
+ *
+ * The right to speak is the same permission that allows appending to the group's shared notebook,
+ * so this is the block to look at when a shared record comes back `403 read_only_member`.
+ */
+@Composable
+private fun AgentGroupsSection(bridge: OrchestratorBridge, agentId: String) {
+    val flow = remember(agentId) { bridge.agentGroupsFlow(agentId) }
+    val groups: List<AgentGroupView> by flow.collectAsState(initial = emptyList())
+    Text(
+        text = "Группы агента",
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurface
+    )
+    if (groups.isEmpty()) {
+        Text(
+            text = "Агент не входит ни в одну группу: его тетрадь только личная.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+    } else {
+        groups.forEach { group ->
+            Text(
+                text = "${group.name} · ${group.groupId} · ${AgentGroups.describe(group.speakMode)}",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
+}
+
+/**
+ * «Тетрадь агента»: the last few records of the agent, personal and shared alike, newest first.
+ *
+ * Read-only by design. The notebook is append-only and the hub is only its store — the records are
+ * written by the agent through `POST /agent/{key}/memory`; this block exists so the human can see
+ * the thread an agent carries from one session to the next.
+ */
+@Composable
+private fun AgentNotebookSection(bridge: OrchestratorBridge, agentId: String) {
+    val personalFlow = remember(agentId) { bridge.agentNotebookFlow(agentId, NOTEBOOK_PREVIEW) }
+    val personal: List<MemoryNote> by personalFlow.collectAsState(initial = emptyList())
+    val membershipsFlow = remember(agentId) { bridge.agentGroupsFlow(agentId) }
+    val memberships: List<AgentGroupView> by membershipsFlow.collectAsState(initial = emptyList())
+
+    // The shared half follows the membership list, so joining or leaving a group re-subscribes
+    // without any manual refresh.
+    val sharedFlow = remember(agentId, memberships) {
+        if (memberships.isEmpty()) {
+            flowOf(emptyList<MemoryNote>())
+        } else {
+            combine(memberships.map { bridge.groupNotebookFlow(it.groupId, NOTEBOOK_PREVIEW) }) {
+                it.toList().flatten()
+            }
+        }
+    }
+    val shared: List<MemoryNote> by sharedFlow.collectAsState(initial = emptyList())
+    val records = (personal + shared).sortedByDescending { it.id }.take(NOTEBOOK_PREVIEW)
+
+    Text(
+        text = "Тетрадь агента",
+        style = MaterialTheme.typography.labelLarge,
+        color = MaterialTheme.colorScheme.onSurface
+    )
+    if (records.isEmpty()) {
+        Text(
+            text = "Записей нет. Агент дописывает их сам через POST /agent/<id>/memory " +
+                "(kind=note|summary|handoff); записи только добавляются, хранится до 500 штук.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        return
+    }
+    records.forEach { note ->
+        Text(
+            text = notebookScopeLabel(note, memberships) + " · " + note.kind + " · " +
+                formatTimestamp(note.createdAt),
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        Text(
+            text = note.content,
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurface,
+            maxLines = 4,
+            overflow = TextOverflow.Ellipsis
+        )
+        VSpace(4.dp)
+    }
+}
+
+/** Scope tag of one notebook record: personal, or the group that owns it. */
+private fun notebookScopeLabel(note: MemoryNote, groups: List<AgentGroupView>): String =
+    if (note.scope == MemoryNotebook.SCOPE_SHARED) {
+        val name = groups.firstOrNull { it.groupId == note.groupId }?.name
+        "общее · " + (name ?: note.groupId)
+    } else {
+        "личное"
+    }
+
+/**
+ * One group: its members, each with the mode that decides whether it may speak — and therefore
+ * whether it may write into the shared notebook.
+ */
+@Composable
+private fun GroupCard(
+    group: GroupOverview,
+    agents: List<AgentKey>,
+    bridge: OrchestratorBridge,
+    onMessage: (String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    val membersFlow = remember(group.groupId) { bridge.groupMembersFlow(group.groupId) }
+    val members: List<GroupMemberView> by membersFlow.collectAsState(initial = emptyList())
+    var showAddDialog by rememberSaveable(group.groupId) { mutableStateOf(false) }
+    var confirmDelete by rememberSaveable(group.groupId) { mutableStateOf(false) }
+
+    InfoCard {
+        Text(
+            text = group.name,
+            style = MaterialTheme.typography.bodyLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Text(
+            text = "${group.groupId} · участников: ${group.memberCount} · общая тетрадь",
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        VSpace(6.dp)
+        if (members.isEmpty()) {
+            Text(
+                text = "Участников нет. Добавьте агента — он увидит общую тетрадь группы.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            members.forEach { member ->
+                GroupMemberRow(
+                    groupId = group.groupId,
+                    member = member,
+                    bridge = bridge,
+                    onMessage = onMessage
+                )
+            }
+        }
+        VSpace(6.dp)
+        OutlinedButton(
+            onClick = { showAddDialog = true },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("＋ Добавить участника") }
+        VSpace(6.dp)
+        OutlinedButton(
+            onClick = { confirmDelete = true },
+            modifier = Modifier.fillMaxWidth()
+        ) { Text("Удалить группу") }
+    }
+
+    if (showAddDialog) {
+        AddGroupMemberDialog(
+            groupName = group.name,
+            candidates = agents.filter { agent -> members.none { it.agentId == agent.agentId } },
+            onAdd = { agentId ->
+                scope.launch { onMessage(bridge.addGroupMember(group.groupId, agentId).message) }
+            },
+            onDismiss = { showAddDialog = false }
+        )
+    }
+
+    if (confirmDelete) {
+        ConfirmDialog(
+            title = "Удалить группу?",
+            message = "Группа «${group.name}» будет удалена вместе со своей общей тетрадью — " +
+                "действие необратимо. Личные тетради участников не затрагиваются.",
+            confirmLabel = "Удалить",
+            onConfirm = {
+                confirmDelete = false
+                scope.launch { onMessage(bridge.deleteGroup(group.groupId).message) }
+            },
+            onDismiss = { confirmDelete = false }
+        )
+    }
+}
+
+/** One member of a group: its mode selector and the way out of the group. */
+@Composable
+private fun GroupMemberRow(
+    groupId: String,
+    member: GroupMemberView,
+    bridge: OrchestratorBridge,
+    onMessage: (String) -> Unit
+) {
+    val scope = rememberCoroutineScope()
+    var menuOpen by remember { mutableStateOf(false) }
+    Column {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Text(
+                text = member.displayName?.ifBlank { member.agentId } ?: member.agentId,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.weight(1f)
+            )
+            TextButton(
+                onClick = {
+                    scope.launch {
+                        onMessage(bridge.removeGroupMember(groupId, member.agentId).message)
+                    }
+                }
+            ) { Text("Убрать") }
+        }
+        Box {
+            OutlinedButton(onClick = { menuOpen = true }) {
+                Text(
+                    text = "Режим: " + modeShortLabel(member.speakMode),
+                    style = MaterialTheme.typography.bodySmall
+                )
+            }
+            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                AgentGroups.MODE_ORDER.forEach { mode ->
+                    DropdownMenuItem(
+                        text = { Text(modeMenuItemLabel(mode)) },
+                        onClick = {
+                            menuOpen = false
+                            scope.launch {
+                                onMessage(
+                                    bridge.setMemberMode(groupId, member.agentId, mode).message
+                                )
+                            }
+                        }
+                    )
+                }
+            }
+        }
+        VSpace(4.dp)
+    }
+}
+
+/** Name prompt opened by «＋ Создать группу». */
+@Composable
+private fun CreateGroupDialog(
+    onDismiss: () -> Unit,
+    onCreate: (String) -> Unit
+) {
+    var name by rememberSaveable { mutableStateOf("") }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Новая группа") },
+        text = {
+            Column {
+                Text(
+                    text = "Группа даёт общую тетрадь своим участникам. Создаёт группы и выдаёт " +
+                        "право слова только человек: агент не может ни создать группу, ни " +
+                        "пригласить другого.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                VSpace(10.dp)
+                OutlinedTextField(
+                    value = name,
+                    onValueChange = { name = it },
+                    singleLine = true,
+                    label = { Text("Название группы") },
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onCreate(name) }, enabled = name.isNotBlank()) {
+                Text("Создать")
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Отмена") }
+        }
+    )
+}
+
+/**
+ * Picks agents to add to a group. The dialog stays open, so several agents can be added in a row —
+ * the candidate list shrinks as the member list grows.
+ */
+@Composable
+private fun AddGroupMemberDialog(
+    groupName: String,
+    candidates: List<AgentKey>,
+    onAdd: (String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Участники «$groupName»") },
+        text = {
+            Column {
+                Text(
+                    text = "Новый участник получает режим «" +
+                        AgentGroups.describe(AgentGroups.DEFAULT_MODE) +
+                        "»: право слова — это и право писать в общую тетрадь группы.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                VSpace(8.dp)
+                if (candidates.isEmpty()) {
+                    Text(
+                        text = "Добавлять некого: все зарегистрированные агенты уже в группе.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    candidates.forEach { agent ->
+                        OutlinedButton(
+                            onClick = { onAdd(agent.agentId) },
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = agent.displayName.ifBlank { agent.agentId },
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                        VSpace(4.dp)
+                    }
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = onDismiss) { Text("Готово") }
+        }
+    )
+}
+
+/** Short label of a speak mode for the selector button. */
+private fun modeShortLabel(mode: String): String = when (mode) {
+    AgentGroups.MODE_ACTIVE -> "активный"
+    AgentGroups.MODE_MENTION_ONLY -> "по обращению"
+    AgentGroups.MODE_READ_ONLY -> "только чтение"
+    else -> mode
+}
+
+/** Full label of a speak mode inside the dropdown. */
+private fun modeMenuItemLabel(mode: String): String = when (mode) {
+    AgentGroups.MODE_ACTIVE -> "активный — отвечает на любую реплику"
+    AgentGroups.MODE_MENTION_ONLY -> "по обращению — только на @имя"
+    AgentGroups.MODE_READ_ONLY -> "только чтение — не пишет и в тетрадь группы"
+    else -> mode
 }
