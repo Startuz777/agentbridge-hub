@@ -172,7 +172,7 @@ fun ChatScreen(
             sending = sending,
             value = input,
             onValueChange = { input = it },
-            onSend = send,
+            onSend = { send() },
             hint = if (selectedAgent.isNullOrBlank()) {
                 "Выберите агента, чтобы отправить сообщение"
             } else {
