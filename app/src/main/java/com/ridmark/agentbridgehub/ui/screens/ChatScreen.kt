@@ -26,6 +26,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -44,15 +45,24 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ridmark.agentbridgehub.core.AgentGroups
 import com.ridmark.agentbridgehub.core.AutoResponder
+import com.ridmark.agentbridgehub.core.Floor
 import com.ridmark.agentbridgehub.core.OrchestratorBridge
+import com.ridmark.agentbridgehub.core.TurnManager
 import com.ridmark.agentbridgehub.data.AgentKey
 import com.ridmark.agentbridgehub.data.AppDatabase
+import com.ridmark.agentbridgehub.data.GroupMemberView
+import com.ridmark.agentbridgehub.data.GroupOverview
 import com.ridmark.agentbridgehub.data.LlmStore
 import com.ridmark.agentbridgehub.data.Message
 import com.ridmark.agentbridgehub.ui.components.EmptyRow
+import com.ridmark.agentbridgehub.ui.components.InfoCard
+import com.ridmark.agentbridgehub.ui.components.VSpace
 import com.ridmark.agentbridgehub.ui.components.formatShortTimestamp
 import com.ridmark.agentbridgehub.ui.theme.HubColors
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
 /**
@@ -60,12 +70,18 @@ import kotlinx.coroutines.launch
  *
  * Left-to-right behaviour:
  *   - a filter chip row picks one agent (or "Все агенты" = read-only overview of every message);
- *   - the message list is a Room `Flow`, so both directions appear live: an agent message
- *     written by `POST /agent/{key}/messages` and a hub message written here;
- *   - the composer stores the text through [OrchestratorBridge.sendFromHub], which persists it
- *     in Room *and* pushes an event into the agent delivery queue consumed by `/poll` and `/sse`.
+ *   - a second chip row picks a room (a group of agents plus the human), shown only once a group
+ *     exists; a room and an agent are mutually exclusive targets;
+ *   - the message list is a Room `Flow`, so both directions appear live: an agent message written
+ *     by `POST /agent/{key}/messages` and a hub message written here;
+ *   - the composer stores the text through [OrchestratorBridge.sendFromHub] (1-on-1) or
+ *     [OrchestratorBridge.sendFromRoom] (room), which persists it in Room *and* pushes an event
+ *     into the delivery queue consumed by `/poll` and `/sse`;
+ *   - while a room is open, its panel lists the members with the word each one holds right now and
+ *     offers the hub-wide «СТОП ВСЁ» / «Возобновить» switch (`TurnManager`).
  *
- * Sending requires a selected agent: a hub → agent message has no meaning without a recipient.
+ * Sending requires a target: a hub → agent message has no meaning without a recipient, and a room
+ * message has no meaning without a room.
  */
 @Composable
 fun ChatScreen(
@@ -83,50 +99,90 @@ fun ChatScreen(
     var statusLine by remember { mutableStateOf<String?>(null) }
     var statusIsError by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
+    // Commit 32: a room is a second kind of conversation target next to a single agent. The two are
+    // mutually exclusive — picking one clears the other.
+    var selectedRoom by rememberSaveable { mutableStateOf<String?>(null) }
+    var roomFloor by remember { mutableStateOf<OrchestratorBridge.RoomFloorSnapshot?>(null) }
     val responderState by AutoResponder.state.collectAsState()
+    val turnState by TurnManager.state.collectAsState()
 
-    // A failure belongs to the agent it happened for: drop it when the user switches agent.
-    LaunchedEffect(selectedAgent) { AutoResponder.reset() }
+    val groups: List<GroupOverview> by remember { bridge.groupsFlow() }
+        .collectAsState(initial = emptyList())
 
-    val messages by remember(selectedAgent) {
-        if (selectedAgent.isNullOrBlank()) {
-            database.messageDao().getAllMessagesFlow()
-        } else {
-            database.messageDao().getByTaskIdFlow(OrchestratorBridge.taskIdFor(selectedAgent))
+    // A failure belongs to the target it happened for: drop it when the user switches.
+    LaunchedEffect(selectedAgent, selectedRoom) { AutoResponder.reset() }
+
+    val room = selectedRoom?.takeIf { it.isNotBlank() }
+    val messages by remember(room, selectedAgent) {
+        when {
+            room != null -> database.messageDao().getByGroupIdFlow(room)
+            selectedAgent.isNullOrBlank() -> database.messageDao().getAllMessagesFlow()
+            else -> database.messageDao().getByTaskIdFlow(OrchestratorBridge.taskIdFor(selectedAgent))
         }
     }.collectAsState(initial = emptyList())
 
+    // Members come from the same DAO query the agent card uses, so joining or leaving a room shows
+    // up here without waiting for a new message.
+    val membersFlow: Flow<List<GroupMemberView>> = remember(room) {
+        if (room == null) flowOf(emptyList()) else bridge.groupMembersFlow(room)
+    }
+    val members: List<GroupMemberView> by membersFlow.collectAsState(initial = emptyList())
+
+    // The floor is a snapshot (`TurnManager` keeps plain counters), so it is recomputed whenever
+    // the room feed grows or the hub-wide stop flag changes — the two moments the answer differs.
+    val lastMessageId = messages.lastOrNull()?.id ?: -1L
+    LaunchedEffect(room, lastMessageId, turnState.status) {
+        roomFloor = if (room == null) null
+        else runCatching { bridge.roomFloorSnapshot(room) }.getOrNull()
+    }
+    val stopped = turnState.status == TurnManager.TurnStatus.STOPPED
+
     // Keep the newest message visible as the conversation grows.
-    LaunchedEffect(messages.size, selectedAgent) {
+    LaunchedEffect(messages.size, room, selectedAgent) {
         if (messages.isNotEmpty()) {
             runCatching { listState.animateScrollToItem(messages.lastIndex) }
         }
     }
 
     fun send() {
-        val agent = selectedAgent?.takeIf { it.isNotBlank() } ?: return
         val text = input.trim()
         if (text.isEmpty() || sending) return
+        val agent = selectedAgent?.takeIf { it.isNotBlank() }
+        if (room == null && agent == null) return
         sending = true
         scope.launch {
-            val result = runCatching { bridge.sendFromHub(agent, text) }
+            val result = runCatching {
+                if (room != null) bridge.sendFromRoom(room, text)
+                else bridge.sendFromHub(agent.orEmpty(), text)
+            }
             sending = false
             val hubResult = result.getOrNull()
             when {
                 hubResult == null -> {
                     statusIsError = true
-                    statusLine = "Не удалось отправить: ${result.exceptionOrNull()?.message ?: "неизвестная ошибка"}"
+                    statusLine = "Не удалось отправить: " +
+                        (result.exceptionOrNull()?.message ?: "неизвестная ошибка")
                 }
                 hubResult.isSuccess -> {
                     input = ""
                     statusIsError = false
-                    if (LlmStore.enabled()) {
-                        // Mode A: the app answers as the agent (see core/AutoResponder).
-                        statusLine = "Отправлено агенту «$agent» — агент отвечает…"
-                        AutoResponder.reply(agent, bridge)
-                    } else {
-                        statusLine = "Отправлено агенту «$agent» — сохранено в Room и поставлено " +
-                            "в очередь доставки. Авто-ответ выключен («Настройки»)."
+                    when {
+                        // The human's write path into a room: `sendFromRoom` resets the floor, so the
+                        // agents get their word back and the reply counter starts from zero.
+                        room != null -> {
+                            val delivered = hubIntField(hubResult.json, "delivered") ?: 0
+                            statusLine = "Отправлено в комнату — доставлено участникам: $delivered. " +
+                                "Слово снова у агентов, счётчик реплик сброшен."
+                        }
+                        LlmStore.enabled() -> {
+                            // Mode A: the app answers as the agent (see core/AutoResponder).
+                            statusLine = "Отправлено агенту «$agent» — агент отвечает…"
+                            AutoResponder.reply(agent.orEmpty(), bridge)
+                        }
+                        else -> {
+                            statusLine = "Отправлено агенту «$agent» — сохранено в Room и поставлено " +
+                                "в очередь доставки. Авто-ответ выключен («Настройки»)."
+                        }
                     }
                 }
                 else -> {
@@ -140,14 +196,49 @@ fun ChatScreen(
     Column(modifier = Modifier.fillMaxSize()) {
         AgentFilterRow(
             agents = agents,
-            selectedAgent = selectedAgent,
+            // A room selection hides the agent selection: the two targets are exclusive.
+            selectedAgent = if (room == null) selectedAgent else null,
             onSelectAgent = { key ->
+                selectedRoom = null
                 onSelectAgent(key)
                 statusLine = null
             }
         )
 
-        if (!selectedAgent.isNullOrBlank() && messages.isNotEmpty()) {
+        if (groups.isNotEmpty()) {
+            RoomFilterRow(
+                groups = groups,
+                selectedRoom = room,
+                onSelectRoom = { groupId ->
+                    val next = if (selectedRoom == groupId) null else groupId
+                    selectedRoom = next
+                    if (next != null) onSelectAgent(null)
+                    statusLine = null
+                }
+            )
+        }
+
+        if (room != null) {
+            RoomPanel(
+                roomId = room,
+                groupName = groups.firstOrNull { it.groupId == room }?.name ?: room,
+                members = members,
+                floor = roomFloor,
+                stopped = stopped,
+                onStopAll = {
+                    bridge.stopAllAgents()
+                    statusIsError = false
+                    statusLine = "СТОП ВСЁ: агенты остановлены во всех комнатах."
+                },
+                onResume = {
+                    bridge.resumeAgents()
+                    statusIsError = false
+                    statusLine = "Агенты возобновлены — комната снова принимает их реплики."
+                }
+            )
+        }
+
+        if ((room != null || !selectedAgent.isNullOrBlank()) && messages.isNotEmpty()) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
@@ -163,12 +254,15 @@ fun ChatScreen(
             if (messages.isEmpty()) {
                 Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
                     EmptyRow(
-                        if (agents.isEmpty()) {
-                            "Агентов пока нет — сообщений тоже. Сначала выдайте агенту URL из настроек."
-                        } else if (selectedAgent.isNullOrBlank()) {
-                            "Сообщений в базе нет. Выберите агента и отправьте первое сообщение."
-                        } else {
-                            "История с «$selectedAgent» пуста. Отправьте первое сообщение."
+                        when {
+                            room != null ->
+                                "В комнате «${groups.firstOrNull { it.groupId == room }?.name ?: room}» " +
+                                    "пока нет сообщений. Напишите первым — это вернёт слово агентам."
+                            agents.isEmpty() && groups.isEmpty() ->
+                                "Агентов пока нет — сообщений тоже. Сначала выдайте агенту URL из настроек."
+                            selectedAgent.isNullOrBlank() ->
+                                "Сообщений в базе нет. Выберите агента или комнату и отправьте первое сообщение."
+                            else -> "История с «$selectedAgent» пуста. Отправьте первое сообщение."
                         }
                     )
                 }
@@ -180,7 +274,11 @@ fun ChatScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(messages, key = { it.id }) { message ->
-                        MessageBubble(message = message, showAgent = selectedAgent.isNullOrBlank())
+                        // In a room the sender matters, so bubbles are always labelled there.
+                        MessageBubble(
+                            message = message,
+                            showAgent = room != null || selectedAgent.isNullOrBlank()
+                        )
                     }
                 }
             }
@@ -206,28 +304,34 @@ fun ChatScreen(
         }
 
         ComposerRow(
-            enabled = !selectedAgent.isNullOrBlank(),
+            enabled = room != null || !selectedAgent.isNullOrBlank(),
             sending = sending,
             value = input,
             onValueChange = { input = it },
             onSend = { send() },
-            hint = if (selectedAgent.isNullOrBlank()) {
-                "Выберите агента, чтобы отправить сообщение"
-            } else {
-                null
+            hint = when {
+                room != null ->
+                    "Сообщение в комнату «${groups.firstOrNull { it.groupId == room }?.name ?: room}»…"
+                selectedAgent.isNullOrBlank() -> "Выберите агента или комнату, чтобы отправить сообщение"
+                else -> null
             }
         )
     }
 
-    val agent = selectedAgent
-    if (confirmClear && !agent.isNullOrBlank()) {
+    val clearTarget = room ?: selectedAgent?.takeIf { it.isNotBlank() }
+    if (confirmClear && clearTarget != null) {
+        val clearName = if (room != null) {
+            "комнаты «${groups.firstOrNull { it.groupId == room }?.name ?: room}»"
+        } else {
+            "переписки с «$clearTarget»"
+        }
         AlertDialog(
             onDismissRequest = { confirmClear = false },
             title = { Text("Очистить историю?") },
             text = {
                 Text(
-                    text = "Будут удалены все сообщения переписки с «$agent» " +
-                        "(${messages.size} шт.). Агент, его ключ и журнал ключа останутся. " +
+                    text = "Будут удалены все сообщения $clearName " +
+                        "(${messages.size} шт.). Агенты, их ключи и журнал ключа останутся. " +
                         "Действие необратимо.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -238,9 +342,12 @@ fun ChatScreen(
                     onClick = {
                         confirmClear = false
                         scope.launch {
-                            val removed = runCatching {
-                                database.messageDao().clearTask(OrchestratorBridge.taskIdFor(agent))
+                            val taskId = if (room != null) {
+                                OrchestratorBridge.roomTaskId(room)
+                            } else {
+                                OrchestratorBridge.taskIdFor(clearTarget)
                             }
+                            val removed = runCatching { database.messageDao().clearTask(taskId) }
                             statusIsError = removed.isFailure
                             statusLine = removed.fold(
                                 onSuccess = { "История очищена: удалено $it сообщений." },
@@ -294,6 +401,47 @@ private fun AgentFilterRow(
     }
 }
 
+/**
+ * Second chip row: the rooms (groups) the human can talk to, with their member count.
+ *
+ * Hidden entirely while no group exists, so a hub that has never used groups looks exactly as
+ * before. Selecting a room clears the agent selection — a message goes to one target.
+ */
+@Composable
+private fun RoomFilterRow(
+    groups: List<GroupOverview>,
+    selectedRoom: String?,
+    onSelectRoom: (String) -> Unit
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .horizontalScroll(rememberScrollState())
+            .padding(horizontal = 12.dp, vertical = 4.dp),
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "Комнаты:",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        groups.forEach { group ->
+            FilterChip(
+                selected = selectedRoom == group.groupId,
+                onClick = { onSelectRoom(group.groupId) },
+                label = {
+                    Text(
+                        text = "${group.name} · ${group.memberCount}",
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            )
+        }
+    }
+}
+
 @Composable
 private fun MessageBubble(message: Message, showAgent: Boolean) {
     val outgoing = message.sender == OrchestratorBridge.HUB_SENDER
@@ -314,6 +462,7 @@ private fun MessageBubble(message: Message, showAgent: Boolean) {
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = when {
+                        outgoing && message.groupId.isNotBlank() -> "хаб → комната"
                         outgoing -> "хаб → ${message.taskId.removePrefix("task-")}"
                         showAgent -> message.sender
                         else -> "агент"
@@ -393,6 +542,111 @@ private fun ComposerRow(
         )
     }
 }
+
+/**
+ * The room's own panel: who is in it, what each member may do right now, whose word the room is on
+ * and the hub-wide «СТОП ВСЁ» switch.
+ *
+ * Kept deliberately compact — the conversation stays the main element of the screen. Every line is
+ * computed by the same rule the write gate uses, so the panel can never promise a word the hub will
+ * refuse.
+ */
+@Composable
+private fun RoomPanel(
+    roomId: String,
+    groupName: String,
+    members: List<GroupMemberView>,
+    floor: OrchestratorBridge.RoomFloorSnapshot?,
+    stopped: Boolean,
+    onStopAll: () -> Unit,
+    onResume: () -> Unit
+) {
+    Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
+        InfoCard {
+            Text(
+                text = "Комната «$groupName»",
+                style = MaterialTheme.typography.bodyLarge,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            Text(
+                text = "$roomId · участников: ${members.size} · модератор — человек",
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            VSpace(6.dp)
+            if (members.isEmpty()) {
+                EmptyRow("В комнате нет агентов — добавьте участников на экране «Агенты».")
+            } else {
+                members.forEach { member ->
+                    val verdict = floor?.members?.firstOrNull { it.agentId == member.agentId }
+                    Text(
+                        text = (member.displayName?.ifBlank { member.agentId } ?: member.agentId) +
+                            " · " + modeShortLabel(member.speakMode),
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = when {
+                            stopped -> "⏸ остановлено (СТОП ВСЁ)"
+                            verdict == null -> "—"
+                            verdict.speak -> "✓ может говорить"
+                            else -> "✗ " + Floor.describe(verdict.why)
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = when {
+                            stopped -> HubColors.Warning
+                            verdict?.speak == true -> HubColors.Success
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        modifier = Modifier.padding(bottom = 2.dp)
+                    )
+                }
+            }
+            VSpace(4.dp)
+            Text(
+                text = wordLine(floor, stopped),
+                style = MaterialTheme.typography.bodySmall,
+                color = if (stopped) HubColors.Warning else MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            VSpace(6.dp)
+            if (stopped) {
+                OutlinedButton(onClick = onResume, modifier = Modifier.fillMaxWidth()) {
+                    Text("Возобновить агентов")
+                }
+            } else {
+                OutlinedButton(onClick = onStopAll, modifier = Modifier.fillMaxWidth()) {
+                    Text("СТОП ВСЁ — остановить агентов во всех комнатах")
+                }
+            }
+        }
+    }
+}
+
+/** One line summarising whose word the room is on, from the same snapshot the members use. */
+private fun wordLine(floor: OrchestratorBridge.RoomFloorSnapshot?, stopped: Boolean): String = when {
+    stopped -> "Слово: агенты остановлены оператором — писать может только человек"
+    floor == null -> "Слово: —"
+    floor.waitingForHuman ->
+        "Слово: ждёт ответа человека (${floor.agentReplies} реплик агентов подряд)"
+    floor.agentReplies == 0 -> "Слово: у человека — агенты ещё не отвечали"
+    else -> "Слово: у агентов — ${floor.agentReplies} из ${Floor.MAX_AGENT_REPLIES} реплик подряд" +
+        if (floor.lastAgent.isNotBlank()) ", последний: ${floor.lastAgent}" else ""
+}
+
+/** Short label of a speak mode (mirrors the agents screen). */
+private fun modeShortLabel(mode: String): String = when (mode) {
+    AgentGroups.MODE_ACTIVE -> "активный"
+    AgentGroups.MODE_MENTION_ONLY -> "по обращению"
+    AgentGroups.MODE_READ_ONLY -> "только чтение"
+    else -> mode
+}
+
+/** Reads an integer field out of a hub JSON envelope; `null` when it is absent. */
+private fun hubIntField(json: String, field: String): Int? =
+    Regex("\"" + field + "\"\\s*:\\s*(\\d+)").find(json)?.groupValues?.getOrNull(1)?.toIntOrNull()
 
 /**
  * One line describing what the in-app auto-responder is doing for the *currently selected*

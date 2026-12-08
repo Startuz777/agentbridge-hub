@@ -755,6 +755,70 @@ class OrchestratorBridge(private val db: AppDatabase) {
         return entries.joinToString(",", prefix = "[", postfix = "]")
     }
 
+    /** One member of a room with its floor verdict — the shape the room panel renders. */
+    data class RoomMemberFloor(
+        val agentId: String,
+        val displayName: String,
+        val mode: String,
+        val speak: Boolean,
+        val why: String
+    )
+
+    /**
+     * The floor of one room as the room panel shows it.
+     *
+     * It is a snapshot rather than a flow: the panel recomputes it whenever the room feed grows or
+     * the hub-wide stop flag changes, which is exactly when the answer can differ. [stopped] is
+     * the hub-wide «СТОП ВСЁ» flag, repeated here so the panel can say *why* nobody may speak.
+     */
+    data class RoomFloorSnapshot(
+        val roomId: String,
+        val stopped: Boolean,
+        val agentReplies: Int,
+        val lastAgent: String,
+        val waitingForHuman: Boolean,
+        val members: List<RoomMemberFloor>
+    )
+
+    /**
+     * Current floor of [groupId] for the room panel — computed with the very same rule the write
+     * gate applies ([roomVerdictFor]), so what the screen shows and what an agent is told agree.
+     */
+    suspend fun roomFloorSnapshot(groupId: String): RoomFloorSnapshot {
+        val members = runCatching { db.agentGroupDao().members(groupId) }.getOrDefault(emptyList())
+        val last = lastRoomMessage(groupId)
+        val turn = TurnManager.room(groupId)
+        return RoomFloorSnapshot(
+            roomId = groupId,
+            stopped = TurnManager.isStopped(),
+            agentReplies = turn.agentReplies,
+            lastAgent = turn.lastAgent,
+            waitingForHuman = turn.waitingForHuman,
+            members = members.map { member ->
+                val verdict = roomVerdictFor(groupId, member.agentId, member.speakMode, last)
+                RoomMemberFloor(
+                    agentId = member.agentId,
+                    displayName = displayNameOf(member.agentId),
+                    mode = member.speakMode,
+                    speak = verdict.speak,
+                    why = verdict.why
+                )
+            }
+        )
+    }
+
+    /**
+     * «СТОП ВСЁ» — the operator stops every agent in the hub.
+     *
+     * The stop is a gate on the **agent** write path only: the human keeps writing (the app path
+     * never consults it), and rooms answer `409 stopped` until [resumeAgents] is called. Agents in
+     * 1-on-1 threads are unaffected — the floor belongs to rooms.
+     */
+    fun stopAllAgents() = TurnManager.stopAll()
+
+    /** Lifts the hub-wide stop (and any "paused for user" state) so agents may speak again. */
+    fun resumeAgents() = TurnManager.reset()
+
     // ---------------------------------------------------------------- groups
 
     /**
