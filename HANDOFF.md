@@ -4,9 +4,25 @@
 
 - **Working directory:** `/root/agentbridge-hub`, branch `main`
 - **GitHub repo:** `https://github.com/Startuz777/agentbridge-hub`
-- **Phase:** Commit 22 — «Plug & Copy», часть B: ключ теперь хранится зашифрованно на устройстве (`data/HubKeyStore` над `EncryptedSharedPreferences`), поэтому «Скопировать ключ» и «Скопировать пакет подключения» доступны и после создания агента (раскрытая карточка + диалог создания). **Проверено:** CI Run #89 (`databaseId` 48006683738, headSha `c865274`) — success; auto-bump `42d717d` → релиз `v1.0.24` (build 25).
+- **Phase:** Commit 23 — Шаг 3: управление ключом агента и фоновая гигиена. `OrchestratorBridge.rotateKey()` (новый ключ, перепривязка SHA-256, старый ключ → `401 hub_key_mismatch`), `deleteAgent()` (строка агента + зашифрованный ключ, история `tasks`/`messages` сохраняется), `decayOffline()` + `AgentKeyDao.markOfflineIfStale()` (авто-ОФФЛАЙН, вызывается из `HubForegroundService` каждые 30 с, порог 90 с), новый `core/AgentTaskBrief.kt` («Скопировать задачу для агента»). **Проверено:** CI Run #90 (`databaseId` 48011012523, headSha `06700e2`) — success; auto-bump `41edcd8` → релиз `v1.0.25` (build 26).
 - **Version model:** CI — единственный источник версии (auto-bump `versionCode`/`versionName` + commit-back с `[skip ci]`). Значения версии меняются на каждом push, поэтому в state-файлах они не фиксируются жёстко.
 - **Local build:** НЕВОЗМОЖНА — `gradlew`/JVM в песочнице падают (PaX: «Failed to mark page as executable»). Все APK — только через GitHub Actions.
+
+## Что изменено в Commit 23
+
+| Область | Содержание |
+|---|---|
+| `core/OrchestratorBridge.kt` | `rotateKey(agentId): CreatedAgent?` — новый `HubKeys.generate()`, обновление `keyId`/`hubKeyHash`/`hubKeyMasked` + `HubKeyStore.put()`; `agentId`/`projectId`/`taskId`/`registeredAt` не меняются. `deleteAgent(agentId): Boolean` — удаление агента и ключа, история сохраняется. `decayOffline(thresholdMs = OFFLINE_THRESHOLD_MS)`. `OFFLINE_THRESHOLD_MS = 90_000L`, `OFFLINE_DECAY_INTERVAL_MS = 30_000L` |
+| `data/AppDatabase.kt` | `AgentKeyDao.markOfflineIfStale(thresholdMs, now)` — `UPDATE agents SET isOnline = 0 WHERE isOnline = 1 AND lastSeenAt < :now - :thresholdMs`; схема **v4** без изменений |
+| `bridges/HubForegroundService.kt` | Поля `bridge`/`decayJob`; `startOfflineDecayLoop()` — раз в 30 с `decayOffline()`, отменяется вместе со `serviceScope`; `onDestroy()` переиспользует тот же `OrchestratorBridge` |
+| `core/AgentTaskBrief.kt` (новый) | Текст задачи для агента: agentId/taskId/projectId/status/seq, LAN+локальный адрес, `/poll`/`/sse`, `POST /messages`, коды 400/401/403/404/503, «WebSocket не поддерживается»; ключ из `HubKeyStore` или плейсхолдер `<hubKey>` с предупреждением |
+| `ui/screens/AgentsScreen.kt` | «Скопировать задачу для агента», «Ротировать ключ», «Удалить» + `ConfirmDialog`; после ротации — тот же одноразовый диалог нового ключа (`title = "Ключ ротирован"`) |
+
+### Артефакт релиза v1.0.25
+
+- `app-release.apk` — 25 321 518 байт, SHA-256 `91d026bfa5e5da4816636da360a5298f8ba267b2b1da045d81dfa37a10c6adee` (совпал с CI)
+- Подпись: APK Signing Block v2; SPKI подписанта sha256 `eb4bd06e0dad49fe2a2bd3be568453a1146c921affdc975f70b4f72525ea21c9` = SPKI `cert.pem` → `RESULT: MATCH`
+- Копия в чате: `/var/minis/attachments/AgentBridgeHub-1.0.25-06700e2.apk`
 
 ## Что изменено в Commit 22
 
@@ -105,7 +121,7 @@
 
 Коды: **400** — нет `key`/битый `timeout`/невалидный payload; **401** — отсутствующий/битый `hubKey` или ключ, не совпавший с привязанным при регистрации; **403** — агент заблокирован; **404** — агент не зарегистрирован (сначала `GET /card`); **503** — БД ещё не подключена / хаб останавливается.
 
-Hub-ключ: клиент придумывает `AGENTBRIDGE_<suffix>`, при первой регистрации к агенту привязывается его SHA-256; plaintext нигде не хранится. WebSocket-эндпоинта НЕТ и он нигде не рекламируется.
+Hub-ключ: клиент придумывает `AGENTBRIDGE_<suffix>`, при первой регистрации к агенту привязывается его SHA-256; plaintext в Room не пишется и с Commit 22 хранится зашифрованно на устройстве (`HubKeyStore`). WebSocket-эндпоинта НЕТ и он нигде не рекламируется.
 
 ## Проверка (выполнена по артефакту CI)
 
@@ -123,10 +139,10 @@ Hub-ключ: клиент придумывает `AGENTBRIDGE_<suffix>`, при
 
 ## Открытые вопросы / известные ограничения
 
-- `hubKeyHash` привязывается по схеме TOFU (первая регистрация): агент, отправивший карточку с ключом A, обязан и дальше слать ключ A, иначе 401 `hub_key_mismatch`. Смена ключа возможна только после удаления записи агента из Room.
-- `isOnline` не «затухает» по времени: сбрасывается только при остановке сервиса (`markAllOffline`).
+- `hubKeyHash` привязывается по схеме TOFU (первая регистрация): агент, отправивший карточку с ключом A, обязан и дальше слать ключ A, иначе 401 `hub_key_mismatch`. Ключ можно сменить ротацией в UI (Commit 23) — старый ключ после неё отклоняется.
+- `isOnline` затухает по времени: `HubForegroundService` раз в 30 с вызывает `decayOffline()` (порог 90 с), плюс полный сброс при остановке сервиса (`markAllOffline`).
 - Настройки показывают `hubKey=<your-key>` как плейсхолдер, а не реальный ключ.
-- **В UI нет создания/ротации hub-ключа агента** — запись агента создаётся только его собственным запросом к `/agent/{key}/card` или `/register`. `AgentKeyDao.deleteAgent()` существует, но кнопки удаления агента в интерфейсе пока нет.
+- Управление агентами из UI есть (Commit 21–23): создание («＋ Добавить агента»), ротация ключа, удаление (строка агента + ключ; история `tasks`/`messages` сохраняется), блокировка, блок «Подключение», «Скопировать задачу для агента».
+- **Плейнтекст hub-ключа хранится зашифрованно на устройстве** (`HubKeyStore` над `EncryptedSharedPreferences`, Android Keystore); в Room — только SHA-256 и маска.
 - **Чат: отправка доступна только зарегистрированному агенту** (`sendFromHub` вернёт 404 для неизвестного ключа); при остановленном сервере событие остаётся в очереди `HubEventHub` и уйдёт агенту после следующего `/poll`/`/sse`.
 - Ветки `network/*` (клиенты LLM) и `bridges` Termux/Tasker/Shizuku по-прежнему не задействованы в UI.
-- Ветки `network/*` (клиенты LLM) и `bridges` Termux/Tasker/Shizuku в Commit 19 не затрагивались.

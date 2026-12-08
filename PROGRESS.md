@@ -501,3 +501,46 @@
 ### Что осталось за рамками (Шаг 3)
 
 - Ротация и удаление ключа, авто-переход в `ОФФЛАЙН` по `lastSeenAt`, «Скопировать задачу для агента».
+
+## Commit 23 — Шаг 3: ротация/удаление ключа, авто-ОФФЛАЙН, задача для агента (completed)
+
+- **Цель:** закрыть пробелы Шага 3 — управление жизненным циклом ключа агента (ротация, удаление),
+  автоматический перевод агента в ОФФЛАЙН по `lastSeenAt` и человекочитаемая «задача для агента»
+  для вставки в агентское приложение.
+- **Коммиты:** `06700e2` (feat, код) → `41edcd8` (авто-bump CI `[skip ci]`) → этот docs-коммит `[skip ci]`.
+- **CI:** Run #90 (`databaseId` 48011012523, headSha `06700e2`) — **success**; релиз **v1.0.25 (build 26)**.
+
+### Изменения
+
+| Область | Содержание |
+|---|---|
+| `core/OrchestratorBridge.kt` | `rotateKey(agentId): CreatedAgent?` — новый `HubKeys.generate()`, перезапись `keyId`/`hubKeyHash`/`hubKeyMasked` в Room и `HubKeyStore.put()`. `agentId`, `projectId`, `taskId`, `registeredAt` **не меняются**. `deleteAgent(agentId): Boolean` — удаление строки агента и ключа (`HubKeyStore.remove`), история `tasks`/`messages` **сохраняется**. `decayOffline(thresholdMs = OFFLINE_THRESHOLD_MS): Int`. Константы `OFFLINE_THRESHOLD_MS = 90_000L`, `OFFLINE_DECAY_INTERVAL_MS = 30_000L`. |
+| `data/AppDatabase.kt` | `AgentKeyDao.markOfflineIfStale(thresholdMs: Long, now: Long)` — `UPDATE agents SET isOnline = 0 WHERE isOnline = 1 AND lastSeenAt < :now - :thresholdMs`. Схема Room остаётся **v4**. |
+| `bridges/HubForegroundService.kt` | Поле `bridge` (один экземпляр `OrchestratorBridge` на сервис) и `decayJob`; корутина `startOfflineDecayLoop()` раз в 30 с вызывает `decayOffline()`. Запускается однократно, отменяется вместе со `serviceScope` в `onDestroy()`. WorkManager **не добавлялся**. |
+| `core/AgentTaskBrief.kt` (новый) | Человекочитаемая «задача для агента» по аналогии с `ConnectionPackage`: agentId, taskId, projectId, статус, seq, LAN/локальный адрес, как получать задания (`/poll?timeout=25` или `/sse`), как отвечать (`POST /messages` с `{"content":"…"}`, ответ `202 {accepted,seq,queued}`), коды 400/401/403/404/503, «WebSocket не поддерживается». Ключ подставляется, если есть в `HubKeyStore`; иначе — плейсхолдер `<hubKey>` и явное предупреждение. |
+| `ui/screens/AgentsScreen.kt` | В раскрытой карточке: «Скопировать задачу для агента» + ряд «Ротировать ключ» / «Удалить»; диалог подтверждения `ConfirmDialog` для обоих необратимых действий; одноразовый диалог показа нового ключа переиспользуется после ротации (параметр `title`, «Ключ ротирован»). Кнопки ужесточены по ширине (`Modifier.weight(1f)`). |
+
+### Артефакт релиза v1.0.25
+
+| Параметр | Значение |
+|---|---|
+| Файл | `app-release.apk` |
+| Размер | 25 321 518 байт |
+| SHA-256 | `91d026bfa5e5da4816636da360a5298f8ba267b2b1da045d81dfa37a10c6adee` |
+| Сверка с CI | совпал с опубликованным `app-release.apk.sha256` |
+| Подпись | APK Signing Block **v2**; сертификат подписанта DER sha256 `409c09f5…d877`, SPKI sha256 `eb4bd06e…21c9` = SPKI `cert.pem` → `RESULT: MATCH` |
+| Копия в чате | `/var/minis/attachments/AgentBridgeHub-1.0.25-06700e2.apk` |
+
+### Проверка поведения ротации (статически)
+
+`authorizeAgent()` сравнивает `existing.hubKeyHash != HubKeys.hash(hubKey)` и при расхождении
+возвращает `401 hub_key_mismatch`; `rotateKey()` перезаписывает именно `hubKeyHash`. Следовательно
+после ротации старый ключ отклоняется, новый — привязывается (TOFU-логика не менялась).
+**Рантайм-проверки не было:** запросы к живому серверу не выполнялись.
+
+### Что НЕ проверено (честно)
+
+- Живой запуск на устройстве: ротация/удаление через UI, авто-ОФФЛАЙН по таймеру 30 с, чтение ключа
+  из Keystore при копировании задачи — не проверялись.
+- Локальная сборка невозможна (PaX) — компиляция подтверждена только зелёным CI.
+- Автотестов нет.

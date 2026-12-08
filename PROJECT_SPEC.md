@@ -135,6 +135,9 @@ When the User posts or an agent hands off, the hub dispatches to the target prov
 - Embedded Ktor server on configurable port (default `8080`).
 - Bind modes: `Local Only (127.0.0.1)` or `LAN / Multi-Device (0.0.0.0)` with auto-detected LAN IP shown in UI + agent cards.
 - Connection Card per agent key: local URL, LAN URL, token, sample requests, ready-to-paste system instruction, watcher script (Python/Shell/cURL).
+- Agent key lifecycle: a key is minted in the UI (`OrchestratorBridge.createAgent`), stored in Room only as a SHA-256 digest plus a mask, and its plaintext lives solely in the Keystore-backed `HubKeyStore`. `rotateKey()` replaces digest, mask and stored plaintext without touching `agentId`/`projectId`/`taskId`/`registeredAt`, so the previous key is refused from then on with `401 hub_key_mismatch`. `deleteAgent()` drops the agent row and its stored key but keeps the `tasks`/`messages` journal; a later `/card` call registers the id again as a brand-new agent.
+- Liveness: `isOnline` is set by every authorised request and decays on its own — `AgentKeyDao.markOfflineIfStale` is driven by `OrchestratorBridge.decayOffline()` from `HubForegroundService` every `OFFLINE_DECAY_INTERVAL_MS` (30 s), with `OFFLINE_THRESHOLD_MS` (90 s) as the staleness cutoff, in addition to the full `markAllOffline()` reset when the hub stops.
+- Two ready-to-paste texts are generated on the device, both mirroring the real contract in §5: `ConnectionPackage` (how to connect) and `AgentTaskBrief` (what to do — identity, status/seq, poll/SSE receive path, POST answer path, error codes, no WebSocket). `AgentTaskBrief` includes the hub key when `HubKeyStore` has it and otherwise emits a `<hubKey>` placeholder plus an explicit warning.
 
 ## 8. Message Schema & Turn Moderation
 

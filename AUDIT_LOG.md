@@ -617,3 +617,45 @@ Auto-bump commit `69506b8` → `versionCode 22`, `versionName "1.0.21"`. Release
 ### Status
 
 ✅ **Commit 22 проверен по артефакту CI.** Ключ созданного агента хранится зашифрованно на устройстве, поэтому «Скопировать ключ» и «Скопировать пакет подключения» доступны и после закрытия диалога. Текст пакета соответствует контракту §1. APK подписан проектным ключом, SHA-256 совпадает с CI.
+
+## Milestone: Commit 23 — Шаг 3 (ротация/удаление ключа, авто-ОФФЛАЙН, задача для агента)
+
+### Изменённые файлы
+
+`core/OrchestratorBridge.kt`, `core/AgentTaskBrief.kt` (новый), `data/AppDatabase.kt`,
+`bridges/HubForegroundService.kt`, `ui/screens/AgentsScreen.kt`.
+
+### Самоаудит
+
+| Проверка | Результат |
+|---|---|
+| Атомарность | ✅ один коммит кода `06700e2` (5 файлов), затем авто-bump CI `41edcd8`, затем docs-коммит `[skip ci]` |
+| Баланс скобок | ✅ `audit_kotlin.py` — 40 файлов, `balance: OK`, 0 незакрытых |
+| Неиспользуемые импорты | ✅ в изменённых файлах нет (предсуществующие: `MainActivity.kt` → `BuildConfig`, `ProviderClient.kt` → `kotlinx.coroutines.flow.Flow`; wildcard-импорты `io.ktor.*` дают ложные «duplicate» — не трогал) |
+| Скан секретов | ✅ `secrets: none` (шаблоны `AGENTBRIDGE_…`, `sk-…`, `AIza…`, `ghp_…`, `xox…`, PEM, `bearer`, `password=`) |
+| Согласованность контрактов | ✅ `rotateKey`/`deleteAgent`/`decayOffline` ↔ вызовы в `AgentsScreen`/`HubForegroundService`; `AgentTaskBrief.build(...)` — именованные аргументы совпадают с сигнатурой; `ConfirmDialog`/`CreatedAgentDialog(title, …)` определены до использования; `AgentKeyDao.markOfflineIfStale` объявлен в интерфейсе |
+| Схема Room | ✅ не менялась (v4), `MIGRATION_3_4` не затронут |
+| Контракт сервера | ✅ не менялся; WebSocket не добавлялся |
+| CI перед state-файлами | ✅ Run #90 `success` до правки docs |
+
+### Проверка по артефакту CI (Run #90 / релиз v1.0.25)
+
+- Размер `app-release.apk` — 25 321 518 байт.
+- SHA-256 `91d026bfa5e5da4816636da360a5298f8ba267b2b1da045d81dfa37a10c6adee` — **совпал** с `app-release.apk.sha256` из артефактов CI.
+- Подпись: APK Signing Block v2 (`0x7109871a`), сертификат подписанта DER sha256 `409c09f5…d877`, SPKI подписанта sha256 `eb4bd06e…21c9` = SPKI `cert.pem` → `RESULT: MATCH`.
+- `classes3.dex` содержит `MainActivity`, `HubForegroundService`, `OrchestratorBridge`, **`AgentTaskBrief`**, `ConnectionPackage`, `HubKeyStore`, `AppDatabase_Impl`.
+- Бинарный `AndroidManifest.xml` по-прежнему объявляет `ui.composers.MainActivity` и `bridges.HubForegroundService`.
+
+### Ограничения / что НЕ проверено
+
+- **Рантайм не проверялся:** ротация ключа (401 для старого), удаление агента, повторная
+  регистрация после удаления, авто-ОФФЛАЙН по 30-секундному таймеру, копирование задачи в буфер.
+  Поведение ротации подтверждено только логикой `authorizeAgent` (сравнение SHA-256).
+- **Локальная сборка невозможна** (PaX); компиляция подтверждена зелёным Run #90.
+- **Автотестов нет.**
+
+### Status
+
+✅ **Commit 23 проверен по артефакту CI.** Ротация/удаление ключа, авто-ОФФЛАЙН и «задача для
+агента» реализованы; схема Room (v4) и контракт сервера не менялись; история задач/сообщений при
+удалении агента сохраняется.
