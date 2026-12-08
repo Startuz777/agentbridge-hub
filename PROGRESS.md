@@ -337,3 +337,50 @@
 - **Проверено по артефакту:** в `classes3.dex` присутствуют классы новых экранов (`ChatScreenKt`, `HubOverviewScreenKt`, `AgentsScreenKt`, `SettingsScreenKt`), `ui/navigation/HubTab`, а также `MainActivity`, `HubForegroundService`, `OrchestratorBridge`, `HubEventHub`, `AppDatabase_Impl`, `MessageDao`, `HubKeys`; бинарный `AndroidManifest.xml` содержит `ui.composers.MainActivity` и `bridges.HubForegroundService`. Подпись: APK Signing Block v2, сертификат подписанта DER sha256 `409c09f52547ac277ef34ad181bfc44e8de6ebdaf502d8d8ad02c9868908d877` = `cert.pem` keystore (скрипт `/var/minis/workspace/verify_apk_signature.py`).
 - **НЕ проверено:** реальный запуск на устройстве (навигация, чат, отправка сообщения агенту, foreground-сервис, миграция Room 3→4) — локальная сборка на устройстве невозможна (PaX), эмулятора в песочнице нет; автотестов в проекте нет.
 - **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.
+
+## Отчёт Commit 20 — статус сборки, артефакт и самоаудит
+
+### Статус сборки на GitHub
+
+| Прогон | `databaseId` | headSha | Результат |
+|---|---|---|---|
+| Run #86 | 47980408237 | `958d243` | **failure** — `:app:compileReleaseKotlin`, `ChatScreen.kt:175:22 Argument type mismatch: actual type is 'Unit', but 'Function0<Unit>' was expected` (локальная функция передавалась по имени: `onSend = send`) |
+| Run #87 | 47980605674 | `030d70e` | **success** — фикс `030d70e` (`onSend = { send() }`) |
+
+Авто-bump CI: `d0b97cf` → версия **1.0.22 (build 23)**, релиз `v1.0.22`. Docs-коммиты `d0b97cf` и `94a2a5f` — с `[skip ci]`, прогона по ним нет; их дерево отличается от собранного `030d70e` только версией/state-файлами.
+
+### Артефакт релиза v1.0.22
+
+| Параметр | Значение |
+|---|---|
+| Файл | `app-release.apk` |
+| Размер | 25 288 754 байт |
+| SHA-256 | `f161dc35713ef019573cf7f8baf1557ccfe4140475760aeebcb5307ebaabbe66` |
+| Сверка с CI | совпал с опубликованным `app-release.apk.sha256` |
+| Подпись | APK Signing Block **v2** (`0x7109871a`); сертификат подписанта DER sha256 `409c09f52547ac277ef34ad181bfc44e8de6ebdaf502d8d8ad02c9868908d877` = `cert.pem` keystore → `RESULT: MATCH` |
+| Копия в чате | `/var/minis/attachments/AgentBridgeHub-1.0.22-030d70e.apk` |
+| Полный отчёт | `/var/minis/attachments/AgentBridgeHub_v1.0.22_ui_report.md` |
+
+### Самоаудит
+
+| Проверка | Результат |
+|---|---|
+| Атомарность коммитов | ✅ `958d243` (feat) → `030d70e` (fix одной ошибки) → `d0b97cf` (авто-bump CI) → `94a2a5f` (docs `[skip ci]`) → этот docs-коммит |
+| Согласованность контрактов | ✅ маршруты `HubTab` ↔ `when(tab)`; сигнатуры экранов совпадают с вызовами; новые DAO-Flow возвращают `Flow<List<…>>` |
+| TODO / заглушки | ✅ `rg -i 'TODO\|FIXME\|XXX\|HACK\|not implemented yet'` по `ui/` и изменённым бэкенд-файлам — совпадений нет; пустые состояния экранов — реальные, без фейковых данных |
+| Секреты | ✅ `rg -i 'ghp_\|github_pat\|password\s*=\s*"\|apikey\s*=\s*"\|secret\s*=\s*"\|BEGIN .*PRIVATE KEY'` по `app/src/main/java` — совпадений нет. Hub-ключи хранятся только как SHA-256, в UI выводится маска. Токен GitHub не сохранён ни в одном файле, коммите, логе или отчёте |
+| Зависимости | ✅ Compose BOM 2025.10.01 → `material-icons-extended` 1.7.8; наличие `Icons.Filled.Chat`/`Storage` (extended) и `Send`/`Home`/`Settings` (core) проверено прямо в AAR |
+| Статические сканы | ✅ баланс скобок по 10 Kotlin-файлам (сканер с учётом строк/комментариев); сканер неиспользуемых импортов — только `getValue`/`setValue` (ложные срабатывания из-за делегирования `by`) |
+| CI перед state-файлами | ✅ state-файлы закоммичены только после `conclusion == success` |
+
+### Что НЕ проверено (честно)
+
+- Живой запуск на устройстве не выполнялся: навигация по вкладкам, отправка сообщения агенту, фактическая доставка события через `/poll` и `/sse`, foreground-сервис, миграция Room 3→4 в рантайме.
+- Локальная сборка на устройстве невозможна (PaX в песочнице Alpine/PRoot) — компиляция подтверждена только зелёным прогоном GitHub Actions.
+- Автотестов в проекте нет, эмулятора в песочнице нет — HTTP-коды и long-polling/SSE статически не тестировались.
+
+### Что осталось за рамками
+
+- В UI нет создания/ротации hub-ключа агента: запись создаётся только запросом агента к `/agent/{key}/card` или `/register` (`AgentKeyDao.deleteAgent()` есть, кнопки нет).
+- `isOnline` не «затухает» по времени — сбрасывается только при остановке сервиса (`markAllOffline`).
+- Ветки `network/*` (клиенты LLM) и bridges Termux/Tasker/Shizuku по-прежнему не задействованы в UI.
