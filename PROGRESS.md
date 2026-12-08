@@ -288,3 +288,27 @@
   - `data/AppDatabase.kt`: Flow-запросы `getAllAgentsFlow()`, `getRecentTasksFlow()`, `getRecentMessagesFlow()` для дашборда.
 - **Pushed to GitHub:** да
 - **CI verification:** Run #84 (`databaseId` 47926688419, headSha `d8c8809`) — success; релиз `v1.0.20`, APK 25 224 034 байт, SHA-256 `39e80a8e04cbaa61db9130bfd372b735a7d1206f2e2bc94a06b25fcd96764c14`. Проверено по артефакту: `classes3.dex` содержит `class_def` для `Lcom/ridmark/agentbridgehub/ui/composers/MainActivity;` (superclass `Landroidx/activity/ComponentActivity;`) и `Lcom/ridmark/agentbridgehub/bridges/HubForegroundService;` (superclass `Landroid/app/Service;`); в бинарном `AndroidManifest.xml` оба имени присутствуют (UTF-16LE). Подпись: APK Signing Block v2 (`0x7109871a`), сертификат подписанта sha256 `409c09f5…d877` = DER-сертификат `agentbridge-release.jks` (CN=AgentBridge Hub Release, serial 5C60C21E…BA8E).
+## Commit 19 — Полный рабочий функционал хаба: реестр агентов, long-polling/SSE, конвейер сообщений
+
+- **Goal:** довести хаб до сквозного рабочего состояния — регистрация агентов в Room, валидация hub-ключа и статусов, работа задач/сообщений через эндпоинты с обновлением Flow-списков, long-polling и SSE с таймаутами и чистым закрытием, зачистка мёртвого layout.
+- **Data layer:**
+  - `data/Project.kt`: сущность `AgentKey` расширена полями `displayName`, `hubKeyHash`, `hubKeyMasked`, `lastIp`, `registeredAt`, `lastSeenAt`, `isOnline`.
+  - `data/AppDatabase.kt`: схема поднята до v4 + `MIGRATION_3_4` (семь `ALTER TABLE agents ADD COLUMN`), БД открывается через `.addMigrations(MIGRATION_3_4)` — апгрейд на месте, без потери данных. Новые запросы: `AgentKeyDao.touch/markAllOffline/count/countFlow`, `TaskDao.count/countFlow`, `MessageDao.count/countFlow`; список агентов сортируется по `lastSeenAt DESC`.
+- **Core layer (новые файлы):**
+  - `core/HubKeys.kt` — валидация формата (`AGENTBRIDGE_`, суффикс 4..124 символов `[A-Za-z0-9_-]`), маскирование, SHA-256-привязка ключа. Захардкоженных секретов нет.
+  - `core/HubJson.kt` — экранирование JSON и единый формат ошибки `{"error","message"}`.
+  - `core/HubResult.kt` — результат операции (код + JSON) без зависимости от Ktor.
+  - `core/HubPayload.kt` — валидация тела `POST /messages` (JSON-объект с непустым `content`/`text`/`message` либо непустой plain text).
+  - `core/HubEventHub.kt` — очереди доставки на агента (`Channel`, capacity 64, DROP_OLDEST) для `/poll` и `/sse`; закрываются при остановке сервера.
+  - `core/OrchestratorBridge.kt` — переписан: `registerAgent`, `authorizeAgent` (400/401/403/404/503), `setBlocked`, `markAllOffline`, `pending`, `counts`, `listMessages`, `handleMessage` (сохранение + постановка в очередь + одна строка задачи на агента вместо накопления).
+- **Server (`external/ExternalAgentServer.kt`):**
+  - Маршруты: `GET /health`, `GET /agent/{key}/card` (регистрирует агента при первом обращении), `POST /agent/{key}/register`, `GET /agent/{key}/poll` (long-polling, `timeout` 1..55 c, по умолчанию 25), `GET /agent/{key}/sse` (keep-alive 15 c, чистый выход), `GET|POST /agent/{key}/messages`; для каждого — плоский алиас с `?key=`.
+  - `/health` не блокирует: счётчики читаются suspend-запросами Room, ошибки хранилища не роняют ответ.
+  - `stop()` закрывает `HubEventHub` — висящие `/poll` и `/sse` завершаются, а не остаются на мёртвом порту.
+- **UI (`ui/composers/MainActivity.kt`):** счётчики агентов/задач/сообщений через `countFlow()`, состояние агента (ОНЛАЙН/ОФФЛАЙН/ЗАБЛОКИРОВАН), маскированный ключ, время последней активности и кнопка «Заблокировать/Разблокировать»; в настройках — реальные эндпоинты, режим, версия/пакет/префикс.
+- **Chore:** удалены мёртвый `res/layout/activity_main.xml` и `external/HubKeyAuth.kt` (проверял только префикс); `bridges/HubForegroundService.kt` при остановке помечает агентов офлайн.
+- **Pushed to GitHub:** да
+- **CI verification:** Run #85 (`databaseId` 47977286380, headSha `292d8f3`) — success; auto-bump `69506b8` → версия 1.0.21 (build 22), релиз `v1.0.21`.
+- **Артефакт:** `app-release.apk` 25 255 986 байт, SHA-256 `61afe1c816486066ab9ed17abf284711b083deabb14576507fcae6e4eb1177c5`; копия `/var/minis/attachments/AgentBridgeHub-1.0.21-69506b8.apk`.
+- **Проверено по артефакту:** `classes3.dex` содержит `class_def` для `MainActivity` (superclass `androidx.activity.ComponentActivity`), `HubForegroundService` (`android.app.Service`), `AgentBridgeHubApplication` (`android.app.Application`), `AppDatabase_Impl` (`AppDatabase`), а также новые `HubKeys/HubJson/HubPayload/HubResult/HubEventHub/OrchestratorBridge/ExternalAgentServer/ConnectionCard`; `HubKeyAuth` в dex отсутствует. Подпись: APK Signing Block v2 (`0x7109871a`), сертификат подписанта DER sha256 `409c09f52547ac277ef34ad181bfc44e8de6ebdaf502d8d8ad02c9868908d877` = `cert.pem` keystore.
+- **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.

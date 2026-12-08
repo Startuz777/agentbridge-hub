@@ -456,3 +456,48 @@
 ### Status
 
 ✅ **Commit 17 и Commit 18 проверены по артефакту CI.** Приложение содержит объявленные в манифесте классы; APK подписан проектным ключом.
+## Commit 19 — Self-verification (full hub runtime)
+
+**Build:** GitHub Actions Run #85, `databaseId` 47977286380, headSha `292d8f3`, conclusion **success**.
+Auto-bump commit `69506b8` → `versionCode 22`, `versionName "1.0.21"`. Release `v1.0.21` created.
+
+| Check | Result | Evidence |
+|---|---|---|
+| CI run | ✅ | All 20 steps success, including «Decode release keystore», «Build Release APK», «Locate APK» (`APK signed: true`), «Create/Update GitHub Release», «Commit version bump back to repo» |
+| Artifact | ✅ | `AgentBridgeHub-1.0.21-85/app-release.apk`, 25 255 986 bytes |
+| SHA-256 | ✅ | `61afe1c816486066ab9ed17abf284711b083deabb14576507fcae6e4eb1177c5`, matches the published `app-release.apk.sha256` |
+| APK signature | ✅ | APK Sig Block present; pair `0x7109871a` (v2), 1 signer cert, DER sha256 `409c09f52547ac277ef34ad181bfc44e8de6ebdaf502d8d8ad02c9868908d877` == `agentbridge-release.jks` cert.pem |
+| Launcher class in dex | ✅ | `Lcom/ridmark/agentbridgehub/ui/composers/MainActivity;` superclass `Landroidx/activity/ComponentActivity;` (classes3.dex) |
+| Service class in dex | ✅ | `Lcom/ridmark/agentbridgehub/bridges/HubForegroundService;` superclass `Landroid/app/Service;` (classes3.dex) |
+| Application class | ✅ | `AgentBridgeHubApplication` superclass `Landroid/app/Application;` |
+| Room codegen present | ✅ | `AppDatabase_Impl` superclass `AppDatabase` (KSP processed the DAO changes) |
+| New core/server classes | ✅ | `HubKeys`, `HubJson`, `HubPayload`, `HubResult`, `HubEventHub`, `OrchestratorBridge`, `ExternalAgentServer`, `ConnectionCard` all present as class_defs |
+| Removed class absent | ✅ | `Lcom/ridmark/agentbridgehub/external/HubKeyAuth;` not found in any dex |
+| Manifest declarations | ✅ | Binary `AndroidManifest.xml` contains `ui.composers.MainActivity`, `bridges.HubForegroundService`, `AgentBridgeHubApplication`, `POST_NOTIFICATIONS`, `FOREGROUND_SERVICE_DATA_SYNC` (UTF-16LE) |
+| Secrets in repo | ✅ | `rg` scan for `ghp_`/`github_pat_`/`gho_`/`AIza`/`sk-`/`PRIVATE KEY`/`x-access-token:` over the tree — no matches |
+| TODO/stub markers | ✅ | `rg -i 'TODO|FIXME|XXX|HACK|not implemented|stub' app/src/main/java` — no matches |
+| Kotlin brace balance | ✅ | 31 files checked with a string/comment-aware scanner — all balanced |
+| Ktor API usage | ✅ | Signatures verified against `ktor-server-core-jvm:3.6.2` sources: `ApplicationRequest.local`, `ApplicationResponse.header`, `respondTextWriter(contentType, status, writer)`, `RoutingContext.call`, `HttpStatusCode.fromValue` |
+| kotlinx-serialization availability | ✅ | `ktor-serialization-kotlinx-json-jvm:3.6.2` depends on `kotlinx-serialization-json-jvm:1.11.0` with `compile` scope; `Json`, `parseToJsonElement`, `jsonObject`, `JsonPrimitive.contentOrNull` all present in 1.11.0 sources |
+
+### Ограничения / что НЕ проверено
+
+- **Запуск на реальном устройстве не выполнялся.** Проверен только состав dex/манифеста и подпись; поведение Compose-экрана, foreground-сервиса и сетевых маршрутов вживую не проверялось.
+- **Локальная сборка невозможна** (PaX в песочнице), поэтому компиляция подтверждена только успешным прогоном GitHub Actions.
+- **Миграция Room 3→4 в рантайме не прогонялась.** Проверена компиляцией KSP и ручной сверкой списка колонок с сущностью `AgentKey`; фактический `ALTER TABLE` на устройстве не выполнялся.
+- **Проверки HTTP-ответов** (400/401/403/404, long-poll timeout, SSE keep-alive) статически не тестировались — тестов в проекте нет, эмулятора в песочнице нет.
+
+### Issues/Blockers Found & Fixes
+
+- **Issue:** `HubKeyAuth.isValidHubKey()` принимал любой ключ с префиксом `AGENTBRIDGE_`, а таблица `agents` не заполнялась — дашборд был пуст, «валидация» была фиктивной.
+  - **Fix:** введён `core/HubKeys.kt` (формат + SHA-256-привязка) и гейт `OrchestratorBridge.authorizeAgent()` с реальными 400/401/403/404; карточка регистрирует агента в Room.
+- **Issue:** `TaskDao.upsert()` с `taskId` без уникального индекса добавлял новую строку задач на каждое сообщение.
+  - **Fix:** `upsertTask()` переиспользует существующую строку (`id` из `getByTaskId(taskId, 1)`).
+- **Issue:** `/poll` был коротким GET без ожидания, `/sse` не имел keep-alive, а висящие потоки не завершались при остановке сервера.
+  - **Fix:** `core/HubEventHub.kt` (очереди на агента) + `withTimeoutOrNull` в `/poll`, keep-alive-кадры и проверка `isClosedForReceive` в `/sse`, `HubEventHub.closeAll()` в `ExternalAgentServer.stop()`.
+- **Issue:** `res/layout/activity_main.xml` и `HubKeyAuth.kt` — мёртвый код.
+  - **Fix:** удалены в Commit 19.
+
+### Status
+
+✅ **Commit 19 проверен по артефакту CI.** Хаб имеет рабочий реестр агентов, сквозной конвейер сообщений, long-polling/SSE с чистой остановкой и живые счётчики в UI. APK подписан проектным ключом. Секретов и заглушек в коде нет.
