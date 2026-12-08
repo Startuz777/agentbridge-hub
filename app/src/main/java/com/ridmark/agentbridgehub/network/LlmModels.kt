@@ -12,7 +12,18 @@ import kotlinx.serialization.Serializable
  * lenient (see the `Json` instance in [OpenAiCompatibleClient]).
  */
 @Serializable
-data class ChatMessage(val role: String, val content: String)
+data class ChatMessage(
+    val role: String,
+    /**
+     * Nullable on purpose. Reasoning models answer with `content: null` and put their text into
+     * [reasoning] — and when the token budget runs out they may return `content: null` with no
+     * visible answer at all. A non-null [String] made the whole parse fail with a raw kotlinx
+     * error ("Unexpected 'null' value instead of string literal"), which is not a usable message.
+     */
+    val content: String? = null,
+    /** Text produced by reasoning models before (and instead of) [content]; never sent upstream. */
+    val reasoning: String? = null
+)
 
 @Serializable
 data class ChatRequest(

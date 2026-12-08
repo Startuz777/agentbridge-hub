@@ -44,6 +44,13 @@ object AutoResponder {
     /** Upper bound of the generated answer; also keeps the request body well-formed. */
     private const val MAX_TOKENS = 800
 
+    /**
+     * Budget of the «Проверить» probe. Reasoning models spend tokens on `reasoning` before they
+     * emit `content`; with the old 16-token budget they always returned `content: null` and the
+     * check looked broken even though the key was fine.
+     */
+    private const val TEST_MAX_TOKENS = 512
+
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     /** Agents with a reply in flight, so a double tap cannot start two parallel completions. */
@@ -105,11 +112,12 @@ object AutoResponder {
                 ChatRequest(
                     model = config.model,
                     messages = listOf(ChatMessage("user", "Ответь одним словом: работает")),
-                    maxTokens = 16
+                    maxTokens = TEST_MAX_TOKENS
                 )
             )
-            response.choices?.firstOrNull()?.message?.content?.trim().orEmpty()
-                .ifBlank { "(провайдер вернул пустой ответ)" }
+            val choice = response.choices?.firstOrNull()
+            choice?.message?.content?.trim().orEmpty()
+                .ifBlank { "(провайдер вернул пустой ответ)" + emptyAnswerReason(choice?.message) }
         } finally {
             client.close()
         }
@@ -153,13 +161,21 @@ object AutoResponder {
             val response = OpenAiCompatibleClient(config.asProviderConfig(), client).chat(
                 ChatRequest(model = config.model, messages = messages, maxTokens = MAX_TOKENS)
             )
-            response.choices?.firstOrNull()?.message?.content?.trim()
-                ?.takeIf { it.isNotEmpty() }
-                ?: throw IllegalStateException("провайдер вернул пустой ответ")
+            val choice = response.choices?.firstOrNull()
+            choice?.message?.content?.trim()?.takeIf { it.isNotEmpty() }
+                ?: throw IllegalStateException("провайдер вернул пустой ответ" + emptyAnswerReason(choice?.message))
         } finally {
             client.close()
         }
     }
+
+    /**
+     * Explains an empty answer when the model produced only `reasoning`. Requires [ChatMessage];
+     * returns an empty string when there is nothing to add, so callers can append it directly.
+     */
+    private fun emptyAnswerReason(message: ChatMessage?): String =
+        if (message?.reasoning.isNullOrBlank()) ""
+        else " — модель израсходовала лимит токенов на размышления; выберите модель без reasoning"
 
     private fun LlmStore.Config.asProviderConfig() = ProviderConfig(
         providerId = "openai-compatible",
