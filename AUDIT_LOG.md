@@ -501,3 +501,44 @@ Auto-bump commit `69506b8` → `versionCode 22`, `versionName "1.0.21"`. Release
 ### Status
 
 ✅ **Commit 19 проверен по артефакту CI.** Хаб имеет рабочий реестр агентов, сквозной конвейер сообщений, long-polling/SSE с чистой остановкой и живые счётчики в UI. APK подписан проектным ключом. Секретов и заглушек в коде нет.
+
+## Milestone: Commit 20 — UI navigation, chat with agent delivery, agent/task console
+
+### Self-Verification Checks
+
+| Check | Status | Notes |
+|-------|--------|-------|
+| **Atomicity** | ✅ | Three commits, each one logical change: `958d243` (feat: navigation + chat + agent screens + backend send path + DAO flows), `030d70e` (fix: the single compile error found by CI), `d0b97cf` (CI auto version bump). No unrelated refactors. |
+| **Contract & Type Consistency** | ✅ | `HubTab` routes ↔ `HubRoot` `when(tab)`; screen signatures match the call sites; `OrchestratorBridge.sendFromHub()` reuses the existing `upsertTask()`/`messageEvent()` implementation; new DAO flows return `Flow<List<Message>>` / `Flow<List<AgentKey>>`. |
+| **No Critical Stubs** | ✅ | `rg -i 'TODO\|FIXME\|XXX\|HACK\|not implemented yet'` over `ui/` and the two changed backend files — no matches. Empty-state texts are real empty states, not placeholder data. |
+| **Security & Permission Hygiene** | ✅ | No secret is written anywhere: hub keys stay SHA-256 digests (`HubKeys.hash`) and only the masked form is rendered. `rg -i 'ghp_\|github_pat\|password\s*=\s*"\|apikey\s*=\s*"\|secret\s*=\s*"\|BEGIN .*PRIVATE KEY'` over `app/src/main/java` — no matches. No GitHub token leaked into any file. |
+| **Documentation Parity** | ✅ | PROGRESS.md (Commit 20 section), HANDOFF.md (phase, Commit 20 block, artifact, verification, limitations), STATE.json, AUDIT_LOG.md all updated in the same docs commit. |
+| **Dependency reality check** | ✅ | Compose BOM 2025.10.01 resolves `material-icons-extended` to 1.7.8; `Icons.Filled.Chat` and `Icons.Filled.Storage` verified to exist inside `material-icons-extended-android-1.7.8.aar`; `Send`/`Home`/`Settings` verified inside `material-icons-core-android-1.7.8.aar`. |
+| **Static scans before push** | ✅ | String/comment-aware brace balance over 10 Kotlin files — all balanced; unused-import scan — only `getValue`/`setValue` false positives (used by `by` delegation). |
+| **CI green before state files** | ✅ | State files were only committed after Run #87 (`47980605674`, headSha `030d70e`) reached `conclusion == success`. |
+
+### Issues/Blockers Found & Fixes
+
+- **Issue:** the first CI run for this work (Run #86, `47980408237`, headSha `958d243`) failed at `:app:compileReleaseKotlin` with
+  `ChatScreen.kt:175:22 Argument type mismatch: actual type is 'Unit', but 'Function0<Unit>' was expected` / `Function invocation 'send()' expected`.
+  - **Cause:** `onSend = send` passed a *local* function by name, which Kotlin only supports in call position.
+  - **Fix:** `onSend = { send() }` (commit `030d70e`). Run #87 then passed and produced the release v1.0.22.
+- **Issue:** the signature-check helper script from Commit 19 was missing from `/var/minis/workspace`.
+  - **Fix:** rewritten as `/var/minis/workspace/verify_apk_signature.py`; while re-testing, two parsing bugs were found and fixed (the APK Signing Block is `[leading size:8][pairs…][trailing size:8][magic:16]`, and the leading field is a uint64 size, not a length-prefixed block). After the fix the extracted v2 signer certificate matches `cert.pem` byte-for-byte.
+
+### Verified against the CI artifact (v1.0.22)
+
+- APK size 25 288 754 bytes; SHA-256 `f161dc35713ef019573cf7f8baf1557ccfe4140475760aeebcb5307ebaabbe66` — identical to the checksum published by CI.
+- Signer certificate DER sha256 `409c09f52547ac277ef34ad181bfc44e8de6ebdaf502d8d8ad02c9868908d877` == `cert.pem` of the project keystore.
+- `classes3.dex` contains `ChatScreenKt`, `HubOverviewScreenKt`, `AgentsScreenKt`, `SettingsScreenKt`, `ui/navigation/HubTab`, plus `MainActivity`, `HubForegroundService`, `OrchestratorBridge`, `HubEventHub`, `AppDatabase_Impl`, `MessageDao`, `HubKeys`.
+- Binary `AndroidManifest.xml` still declares `ui.composers.MainActivity` and `bridges.HubForegroundService`.
+
+### Ограничения / что НЕ проверено
+
+- **Запуск на реальном устройстве не выполнялся.** Навигация между разделами, отправка сообщения из чата, доставка события через `/poll` и `/sse`, foreground-сервис и миграция Room 3→4 в рантайме не проверялись вживую.
+- **Локальная сборка невозможна** (PaX в песочнице); компиляция подтверждена только зелёным прогоном GitHub Actions.
+- **Автотестов в проекте нет**, эмулятора в песочнице нет — HTTP-коды и long-polling/SSE статически не тестировались.
+
+### Status
+
+✅ **Commit 20 проверен по артефакту CI.** Приложение получило четыре раздела с нижней навигацией, рабочий чат с сохранением в Room и постановкой в очередь доставки, консоль агентов с деталями и блокировкой. APK подписан проектным ключом, SHA-256 совпадает с CI. Секретов, токенов и TODO-заглушек в изменениях нет.

@@ -4,9 +4,36 @@
 
 - **Working directory:** `/root/agentbridge-hub`, branch `main`
 - **GitHub repo:** `https://github.com/Startuz777/agentbridge-hub`
-- **Phase:** Commit 19 — хаб доведён до сквозного рабочего состояния (реестр агентов в Room, валидация hub-ключа и статусов, long-polling/SSE с очередями доставки, конвейер сообщений, живые счётчики в UI). **Проверено:** CI Run #85 (`databaseId` 47977286380, headSha `292d8f3`) — success; auto-bump `69506b8` → релиз `v1.0.21` (build 22).
+- **Phase:** Commit 20 — UI доведён до полноценной навигации и рабочего чата: четыре раздела с нижней панелью («Хаб» / «Чат» / «Агенты» / «Настройки»), отправка сообщения агенту из приложения (`sendFromHub` → Room + очередь `HubEventHub` для `/poll` и `/sse`), реестр агентов с деталями/блокировкой/переходом в чат, живые ленты и счётчики из Room-Flow. **Проверено:** CI Run #87 (`databaseId` 47980605674, headSha `030d70e`) — success; auto-bump `d0b97cf` → релиз `v1.0.22` (build 23). Предыдущий прогон Run #86 (`958d243`) падал на `:app:compileReleaseKotlin` — причина и фикс ниже.
 - **Version model:** CI — единственный источник версии (auto-bump `versionCode`/`versionName` + commit-back с `[skip ci]`). Значения версии меняются на каждом push, поэтому в state-файлах они не фиксируются жёстко.
 - **Local build:** НЕВОЗМОЖНА — `gradlew`/JVM в песочнице падают (PaX: «Failed to mark page as executable»). Все APK — только через GitHub Actions.
+
+## Что изменено в Commit 20
+
+| Область | Содержание |
+|---|---|
+| `ui/navigation/HubTab.kt` | новый enum из четырёх разделов (label / icon / route / title) + `fromRoute()` |
+| `ui/composers/MainActivity.kt` | переписан в host приложения: верхняя панель, `NavigationBar`, поднятые Room-Flow (агенты, задачи, сообщения, три счётчика) и общее состояние «выбранный агент для чата». Класс `MainActivity` и старт `HubForegroundService` не менялись |
+| `ui/components/HubUi.kt` | общие компоненты: `InfoCard`, `SectionTitle`, `KeyValueRow`, `EmptyRow`, `StatusDot`, `StatusChip`, `CounterTile`, `VSpace`, форматтеры времени |
+| `ui/screens/HubOverviewScreen.kt` | карточка сервера со старт/стоп, три счётчика, превью последних агентов/сообщений/задач |
+| `ui/screens/ChatScreen.kt` | чипы фильтра по агенту («Все агенты» — только чтение), лента из Room-Flow, форма отправки, строка результата |
+| `ui/screens/AgentsScreen.kt` | реестр агентов с раскрытием в детали (id/статус/проект/задача/регистрация/IP/эндпоинты), блокировка/разблокировка, «Открыть чат», список задач |
+| `ui/screens/SettingsScreen.kt` | адреса, порт 8080, список эндпоинтов, режим long-polling/SSE, версия/пакет/префикс |
+| `core/OrchestratorBridge.kt` | `sendFromHub()` (400/403/404 + запись в Room + `upsertTask` + публикация в `HubEventHub`); `messageEvent()` получил `"direction"`; константы `HUB_SENDER`, `DIRECTION_INBOUND`, `DIRECTION_OUTBOUND` |
+| `data/AppDatabase.kt` | `MessageDao.getByTaskIdFlow()` / `getAllMessagesFlow()`; `AgentKeyDao.getByAgentIdFlow()` / `deleteAgent()` |
+
+### Артефакт релиза v1.0.22
+
+- `app-release.apk` — 25 288 754 байт, SHA-256 `f161dc35713ef019573cf7f8baf1557ccfe4140475760aeebcb5307ebaabbe66` (совпал с `sha256` из CI)
+- Подпись: APK Signing Block v2 (`0x7109871a`), сертификат подписанта DER sha256 `409c09f52547ac277ef34ad181bfc44e8de6ebdaf502d8d8ad02c9868908d877` = `cert.pem` keystore; проверка скриптом `/var/minis/workspace/verify_apk_signature.py`
+- Копия в чате: `/var/minis/attachments/AgentBridgeHub-1.0.22-030d70e.apk`
+- В `classes3.dex` присутствуют `ChatScreenKt`, `HubOverviewScreenKt`, `AgentsScreenKt`, `SettingsScreenKt`, `ui/navigation/HubTab`, плюс `MainActivity`, `HubForegroundService`, `OrchestratorBridge`, `HubEventHub`, `AppDatabase_Impl`, `MessageDao`, `HubKeys`
+
+### Что НЕ получилось с первого раза
+
+- Run #86 (`databaseId` 47980408237, headSha `958d243`) — failure на `:app:compileReleaseKotlin`:
+  `ChatScreen.kt:175:22 Argument type mismatch: actual type is 'Unit', but 'Function0<Unit>' was expected`
+  Причина: `onSend = send` — локальную функцию нельзя использовать в value-позиции. Исправлено коммитом `030d70e` (`onSend = { send() }`), после чего Run #87 — success.
 
 ## Что изменено в Commit 19
 
@@ -55,9 +82,19 @@ Hub-ключ: клиент придумывает `AGENTBRIDGE_<suffix>`, при
 - Подпись APK сверена с `cert.pem` из keystore (совпадение sha256 DER-сертификата).
 - **НЕ проверено:** реальный запуск на устройстве; локальная сборка (PaX) невозможна; миграция БД 3→4 в рантайме не прогонялась (Room-совместимость проверена только компиляцией KSP).
 
+### Проверка Commit 20 (по артефакту CI)
+
+- SHA-256 скачанного APK совпал с checksum, опубликованным CI (`f161dc35…bbe66`).
+- Подпись сверена с `cert.pem` keystore — `RESULT: MATCH`.
+- В `classes3.dex` найдены классы новых экранов и навигации (`ChatScreenKt`, `HubOverviewScreenKt`, `AgentsScreenKt`, `SettingsScreenKt`, `ui/navigation/HubTab`), а также `MainActivity`, `HubForegroundService`, `OrchestratorBridge`, `HubEventHub`, `AppDatabase_Impl`, `MessageDao`, `HubKeys`.
+- **НЕ проверено:** живой запуск на устройстве — навигация, отправка сообщения агенту, доставка через `/poll` и `/sse`, foreground-сервис, миграция Room 3→4. Автотестов в проекте нет.
+
 ## Открытые вопросы / известные ограничения
 
 - `hubKeyHash` привязывается по схеме TOFU (первая регистрация): агент, отправивший карточку с ключом A, обязан и дальше слать ключ A, иначе 401 `hub_key_mismatch`. Смена ключа возможна только после удаления записи агента из Room.
 - `isOnline` не «затухает» по времени: сбрасывается только при остановке сервиса (`markAllOffline`).
 - Настройки показывают `hubKey=<your-key>` как плейсхолдер, а не реальный ключ.
+- **В UI нет создания/ротации hub-ключа агента** — запись агента создаётся только его собственным запросом к `/agent/{key}/card` или `/register`. `AgentKeyDao.deleteAgent()` существует, но кнопки удаления агента в интерфейсе пока нет.
+- **Чат: отправка доступна только зарегистрированному агенту** (`sendFromHub` вернёт 404 для неизвестного ключа); при остановленном сервере событие остаётся в очереди `HubEventHub` и уйдёт агенту после следующего `/poll`/`/sse`.
+- Ветки `network/*` (клиенты LLM) и `bridges` Termux/Tasker/Shizuku по-прежнему не задействованы в UI.
 - Ветки `network/*` (клиенты LLM) и `bridges` Termux/Tasker/Shizuku в Commit 19 не затрагивались.

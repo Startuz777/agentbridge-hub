@@ -312,3 +312,28 @@
 - **Артефакт:** `app-release.apk` 25 255 986 байт, SHA-256 `61afe1c816486066ab9ed17abf284711b083deabb14576507fcae6e4eb1177c5`; копия `/var/minis/attachments/AgentBridgeHub-1.0.21-69506b8.apk`.
 - **Проверено по артефакту:** `classes3.dex` содержит `class_def` для `MainActivity` (superclass `androidx.activity.ComponentActivity`), `HubForegroundService` (`android.app.Service`), `AgentBridgeHubApplication` (`android.app.Application`), `AppDatabase_Impl` (`AppDatabase`), а также новые `HubKeys/HubJson/HubPayload/HubResult/HubEventHub/OrchestratorBridge/ExternalAgentServer/ConnectionCard`; `HubKeyAuth` в dex отсутствует. Подпись: APK Signing Block v2 (`0x7109871a`), сертификат подписанта DER sha256 `409c09f52547ac277ef34ad181bfc44e8de6ebdaf502d8d8ad02c9868908d877` = `cert.pem` keystore.
 - **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.
+
+## Commit 20 — Навигация по разделам, чат с доставкой агенту, консоль агентов и задач
+
+- **Goal:** довести UI и навигацию до полноценного рабочего функционала: четыре раздела с нижней панелью, чат с отправкой сообщений агенту (сохранение в Room + постановка в очередь `/poll`/`/sse`), экран агентов и задач с деталями, блокировкой и переходом в чат.
+- **Навигация (`ui/navigation/HubTab.kt`, `ui/composers/MainActivity.kt`):**
+  - `MainActivity` переписан в host приложения: верхняя панель (заголовок раздела, версия из `BuildConfig`, порт и состояние сервера) + `NavigationBar` с четырьмя вкладками.
+  - Разделы: «Хаб» (обзор), «Чат», «Агенты», «Настройки»; маршруты — стабильные строки (`route`), переключение state-based, выбранный агент для чата поднят в host (кнопка «Открыть чат» на экране агентов сразу открывает нужный диалог).
+  - Класс `MainActivity` и старт `HubForegroundService` не изменены — launcher-активность и сервис на месте.
+- **UI-компоненты (`ui/components/HubUi.kt`):** общие `InfoCard`, `SectionTitle`, `KeyValueRow`, `EmptyRow`, `StatusDot`, `StatusChip`, `CounterTile`, `VSpace`, форматтеры времени.
+- **Экраны (`ui/screens/`):**
+  - `HubOverviewScreen.kt` — карточка сервера со старт/стоп, три счётчика (агенты/задачи/сообщения), превью последних агентов, сообщений и задач из Room.
+  - `ChatScreen.kt` — чипы фильтра по агенту (плюс «Все агенты» в режиме чтения), лента сообщений из Room-Flow, форма отправки; результат отправки показывается строкой статуса (успех/403/404/ошибка).
+  - `AgentsScreen.kt` — реестр агентов: статус (ОНЛАЙН/ОФФЛАЙН/ЗАБЛОКИРОВАН), маскированный ключ, время активности, раскрытие карточки в детали (id, статус, проект, задача, регистрация, последний IP, эндпоинты агента), кнопки «Разблокировать/Заблокировать» и «Открыть чат»; ниже — список задач.
+  - `SettingsScreen.kt` — адреса (LAN/локально/LAN IP), порт 8080, список эндпоинтов, режим long-polling/SSE, версия, пакет, префикс hub-ключа.
+- **Бэкенд:**
+  - `core/OrchestratorBridge.kt`: добавлен `sendFromHub(agentKey, content, sender = "hub")` — сообщение из UI валидируется (400 пустое, 404 неизвестный агент, 403 заблокирован), сохраняется в Room, задача агента обновляется (`upsertTask`), событие публикуется в `HubEventHub` для `/poll` и `/sse`. `messageEvent()` теперь несёт `"direction"` (`inbound`/`outbound`); новые константы `HUB_SENDER`, `DIRECTION_INBOUND`, `DIRECTION_OUTBOUND`.
+  - `data/AppDatabase.kt`: `MessageDao.getByTaskIdFlow(taskId, limit)` и `getAllMessagesFlow(limit)` — живые ленты чата; `AgentKeyDao.getByAgentIdFlow(agentId)` и `deleteAgent(agentId)`.
+- **Проверки перед пушем:** сверены версии артефактов Compose BOM 2025.10.01 (`material-icons-extended` = 1.7.8) и наличие используемых иконок (`Icons.Filled.Chat`, `Icons.Filled.Storage` — extended; `Send`/`Home`/`Settings` — core) прямо в AAR; баланс скобок и неиспользуемые импорты — статическим сканером.
+- **Ошибка CI и её причина (честно):** первый прогон `Run #86` (`databaseId` 47980408237, headSha `958d243`) — **failure**: `:app:compileReleaseKotlin`, `ChatScreen.kt:175:22 Argument type mismatch: actual type is 'Unit', but 'Function0<Unit>' was expected` — локальную функцию нельзя передать в value-позиции. Исправлено коммитом `030d70e` (`onSend = { send() }`).
+- **Pushed to GitHub:** да (`958d243` feat, `030d70e` fix)
+- **CI verification:** `Run #87` (`databaseId` 47980605674, headSha `030d70e`) — **success**; auto-bump `d0b97cf` → версия 1.0.22 (build 23), релиз `v1.0.22`.
+- **Артефакт:** `app-release.apk` 25 288 754 байт, SHA-256 `f161dc35713ef019573cf7f8baf1557ccfe4140475760aeebcb5307ebaabbe66` (совпал с `sha256` из CI); копия `/var/minis/attachments/AgentBridgeHub-1.0.22-030d70e.apk`.
+- **Проверено по артефакту:** в `classes3.dex` присутствуют классы новых экранов (`ChatScreenKt`, `HubOverviewScreenKt`, `AgentsScreenKt`, `SettingsScreenKt`), `ui/navigation/HubTab`, а также `MainActivity`, `HubForegroundService`, `OrchestratorBridge`, `HubEventHub`, `AppDatabase_Impl`, `MessageDao`, `HubKeys`; бинарный `AndroidManifest.xml` содержит `ui.composers.MainActivity` и `bridges.HubForegroundService`. Подпись: APK Signing Block v2, сертификат подписанта DER sha256 `409c09f52547ac277ef34ad181bfc44e8de6ebdaf502d8d8ad02c9868908d877` = `cert.pem` keystore (скрипт `/var/minis/workspace/verify_apk_signature.py`).
+- **НЕ проверено:** реальный запуск на устройстве (навигация, чат, отправка сообщения агенту, foreground-сервис, миграция Room 3→4) — локальная сборка на устройстве невозможна (PaX), эмулятора в песочнице нет; автотестов в проекте нет.
+- **State files updated:** PROGRESS.md, HANDOFF.md, STATE.json, AUDIT_LOG.md.

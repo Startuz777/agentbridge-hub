@@ -1,6 +1,6 @@
 {
-  "phase": "Commit 19 (full hub runtime: agent registry, long-polling/SSE delivery, message pipeline; verified in release APK v1.0.21)",
-  "last_commit_goal": "Make the hub fully functional end to end: register agents in Room with hub-key binding and status gating, implement /health, /agent/{key}/card, /register, /poll (long-polling with timeout), /sse (keep-alive, clean close) and GET/POST /agent/{key}/messages with a real delivery queue, surface live counters and agent state in the dashboard, and drop the dead res/layout/activity_main.xml",
+  "phase": "Commit 20 (UI navigation + chat with agent delivery + agent/task console; verified in release APK v1.0.22)",
+  "last_commit_goal": "Turn the single dashboard screen into a real four-section app (bottom navigation: «Хаб» / «Чат» / «Агенты» / «Настройки») and finish the end-to-end UI -> Room -> agent path: a chat screen that reads messages from Room flows and sends a message to an agent through OrchestratorBridge.sendFromHub (persisted in Room, pushed into HubEventHub so /poll and /sse deliver it), plus an agent registry screen with detail, block/unblock and a chat shortcut, and wired the DAO flows those screens need.",
   "completed_modules": [
     "settings.gradle.kts",
     "root build.gradle.kts",
@@ -9,7 +9,13 @@
     ".github/workflows/android-ci.yml (auto-increment + commit-back [skip ci], keystore decode/cleanup, signed-APK check, sha256, GitHub Release)",
     "AgentBridgeHubApplication.kt (INSTANCE + database(); no server start)",
     "ui/theme/Color.kt + ui/theme/Theme.kt (Material3 dark scheme #0E1116 / #161B22 / #1F2630 / #10B981)",
-    "ui/composers/MainActivity.kt (Compose hub: server card, live counters via countFlow(), agent rows with ONLINE/OFFLINE/BLOCKED state and a block toggle, tasks, messages, settings pane with the real endpoint list, POST_NOTIFICATIONS on Android 13+)",
+    "ui/navigation/HubTab.kt (four destinations: label/icon/route/title + fromRoute())",
+    "ui/components/HubUi.kt (InfoCard, SectionTitle, KeyValueRow, EmptyRow, StatusDot, StatusChip, CounterTile, VSpace, timestamp formatters)",
+    "ui/screens/HubOverviewScreen.kt (server card with start/stop, agent/task/message counters, latest agents/messages/tasks)",
+    "ui/screens/ChatScreen.kt (agent filter chips, live Room message feed, composer -> sendFromHub, result line)",
+    "ui/screens/AgentsScreen.kt (agent registry, expandable detail with per-agent endpoints, block toggle, open-chat shortcut, task list)",
+    "ui/screens/SettingsScreen.kt (addresses, port 8080, endpoint list, mode, version/package/prefix)",
+    "ui/composers/MainActivity.kt (host: app bar, NavigationBar, hoisted Room flows and chat selection; launcher class unchanged)",
     "bridges/HubForegroundService.kt (IMPORTANCE_LOW channel, startForeground guard, owns ExternalAgentServer, stop off main thread, marks all agents offline on destroy)",
     "core/HubServerRuntime.kt (StateFlow<HubServerStatus>)",
     "core/HubKeys.kt (AGENTBRIDGE_ prefix + length/charset validation, masking, SHA-256 key binding — no hardcoded secrets)",
@@ -17,12 +23,12 @@
     "core/HubResult.kt (status code + JSON, Ktor-free)",
     "core/HubPayload.kt (POST /messages body validation)",
     "core/HubEventHub.kt (per-agent delivery queues for /poll and /sse, closed on server stop)",
-    "core/OrchestratorBridge.kt (registerAgent, authorizeAgent 400/401/403/404/503, setBlocked, markAllOffline, pending, counts, listMessages, handleMessage, one task row per agent)",
+    "core/OrchestratorBridge.kt (registerAgent, authorizeAgent 400/401/403/404/503, setBlocked, markAllOffline, pending, counts, listMessages, handleMessage, sendFromHub for UI-authored messages, direction-tagged events, one task row per agent)",
     "core/TurnManager.kt, core/DecisionManager.kt, core/TaskLockManager.kt",
     "external/ExternalAgentServer.kt (non-blocking startAsync/stop; GET /health, GET /agent/{key}/card, POST /agent/{key}/register, GET /agent/{key}/poll, GET /agent/{key}/sse, GET|POST /agent/{key}/messages; flat ?key= aliases; no WebSocket)",
     "external/ConnectionCard.kt (built from the live Room record, toJson())",
     "external/LanIpDetector.kt",
-    "data/AppDatabase.kt (schema v4 + MIGRATION_3_4 in-place upgrade; touch/markAllOffline/count/countFlow DAO queries; Flow lists for the dashboard)",
+    "data/AppDatabase.kt (schema v4 + MIGRATION_3_4 in-place upgrade; MessageDao.getByTaskIdFlow/getAllMessagesFlow, AgentKeyDao.getByAgentIdFlow/deleteAgent, touch/markAllOffline/count/countFlow)",
     "data/Project.kt (AgentKey with registration/heartbeat metadata)",
     "network/* (HTTP clients for cloud LLM providers)",
     "PROGRESS.md / HANDOFF.md / STATE.json / AUDIT_LOG.md"
@@ -32,6 +38,6 @@
     "external/HubKeyAuth.kt (prefix-only check, replaced by core/HubKeys.kt + the Room registration gate)",
     "res/layout/activity_main.xml (dead ConstraintLayout placeholder, unused by the Compose app)"
   ],
-  "active_locks_or_notes": "Commit 19 (292d8f3, CI Run #85 / 47977286380 success, auto-bump 69506b8 -> v1.0.21 build 22). Release v1.0.21: app-release.apk 25255986 bytes, sha256 61afe1c816486066ab9ed17abf284711b083deabb14576507fcae6e4eb1177c5. Verified on the artifact: classes3.dex has class_defs for MainActivity (-> androidx.activity.ComponentActivity), HubForegroundService (-> android.app.Service), AgentBridgeHubApplication (-> android.app.Application), AppDatabase_Impl (-> AppDatabase), plus HubKeys/HubJson/HubPayload/HubResult/HubEventHub/OrchestratorBridge/ExternalAgentServer/ConnectionCard; HubKeyAuth is absent from the dex. Binary AndroidManifest declares both manifest classes (UTF-16LE) and FOREGROUND_SERVICE_DATA_SYNC. APK signed with the project keystore (v2 signer cert DER sha256 409c09f52547ac277ef34ad181bfc44e8de6ebdaf502d8d8ad02c9868908d877 == cert.pem). NOT verified: an actual run on a device; local gradle is impossible in the sandbox (PaX); the 3->4 Room migration was never executed at runtime (KSP compile-time validation only).",
-  "next_action": "Optional follow-ups: run the APK on a device to exercise the hub screen, the foreground service and the 3->4 DB migration; add a way to rotate an agent's hub key (the binding is currently trust-on-first-use); decay isOnline by lastSeenAt instead of only on service stop; wire the Termux/Tasker/Shizuku bridges declared in the manifest."
+  "active_locks_or_notes": "Commit 20 (958d243 feat + 030d70e fix, CI Run #87 / 47980605674 success, auto-bump d0b97cf -> v1.0.22 build 23). Run #86 (47980408237, headSha 958d243) FAILED on :app:compileReleaseKotlin: ChatScreen.kt:175:22 'Argument type mismatch: actual type is Unit, but Function0<Unit> was expected' because a local function was passed by name (onSend = send); fixed in 030d70e as onSend = { send() }. Release v1.0.22: app-release.apk 25288754 bytes, sha256 f161dc35713ef019573cf7f8baf1557ccfe4140475760aeebcb5307ebaabbe66 (matches the CI-published checksum). Verified on the artifact: classes3.dex has class_defs for ChatScreenKt, HubOverviewScreenKt, AgentsScreenKt, SettingsScreenKt, ui.navigation.HubTab, MainActivity, HubForegroundService, OrchestratorBridge, HubEventHub, AppDatabase_Impl, MessageDao, HubKeys; the binary AndroidManifest still declares ui.composers.MainActivity and bridges.HubForegroundService; the APK Signing Block v2 signer certificate DER sha256 409c09f52547ac277ef34ad181bfc44e8de6ebdaf502d8d8ad02c9868908d877 equals cert.pem (verified with /var/minis/workspace/verify_apk_signature.py). NOT verified: an actual run on a device (navigation, chat send, /poll + /sse delivery, foreground service), local gradle is impossible in the sandbox (PaX), no automated tests exist, and the 3->4 Room migration was never executed at runtime (KSP compile-time validation only).",
+  "next_action": "Optional follow-ups: run the APK on a device to exercise the four tabs, the chat send path and the 3->4 DB migration; add UI actions for creating/rotating an agent's hub key (AgentKeyDao.deleteAgent() exists but no button uses it yet) and for deleting tasks; decay isOnline by lastSeenAt instead of only on service stop; wire the Termux/Tasker/Shizuku bridges declared in the manifest."
 }
