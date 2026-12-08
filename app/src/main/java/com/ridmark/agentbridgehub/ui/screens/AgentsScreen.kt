@@ -110,7 +110,7 @@ fun AgentsScreen(
                 )
             }
         } else {
-            items(agents, key = { it.id }) { agent ->
+            items(agents, key = { "agent-${it.id}" }) { agent ->
                 AgentCard(
                     agent = agent,
                     task = tasks.firstOrNull { it.taskId == agent.taskId },
@@ -153,7 +153,7 @@ fun AgentsScreen(
                 )
             }
         } else {
-            items(tasks, key = { it.id }) { task -> TaskCard(task) }
+            items(tasks, key = { "task-${it.id}" }) { task -> TaskCard(task) }
         }
     }
 
