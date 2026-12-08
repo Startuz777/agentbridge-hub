@@ -326,13 +326,56 @@ class OrchestratorBridge(private val db: AppDatabase) {
         messages = db.messageDao().count()
     )
 
-    /** Recent messages of one agent, newest first. */
-    suspend fun listMessages(agentKey: String, limit: Int): String {
+    /**
+     * `GET /agent/{key}/messages` — the message history one agent may read.
+     *
+     * Without [room] the answer is the **merged** feed of the agent's personal thread and of every
+     * room it belongs to, so an agent sees one continuous conversation instead of two inboxes it
+     * would have to poll separately. With [room] only that room is returned, and only for a member
+     * of it — a non-member gets `403 not_a_group_member`, which is the same rule the write path
+     * applies, so reading can never reach a room the agent cannot speak in.
+     *
+     * Messages come back oldest first (the order a chat-completions request expects); [limit]
+     * applies to the merged list. Every message carries `room` — empty for a personal one — which
+     * is a purely additive field.
+     */
+    suspend fun listMessages(agentKey: String, limit: Int, room: String? = null): HubResult {
         val taskId = taskIdFor(agentKey)
-        val messages = db.messageDao().getByTaskId(taskId, limit)
-        return buildString {
-            append("{\"agent\":").append(HubJson.esc(agentKey)).append(',')
+        val dao = db.messageDao()
+        val requested = room?.trim().orEmpty()
+        val groupIds = runCatching { db.agentGroupDao().groupIdsOf(agentKey) }.getOrDefault(emptyList())
+
+        if (requested.isNotEmpty() && requested !in groupIds) {
+            return HubResult.forbidden(
+                HubJson.error(
+                    "not_a_group_member",
+                    "agent \"$agentKey\" is not a member of group \"$requested\""
+                )
+            )
+        }
+
+        val messages = try {
+            when {
+                requested.isNotEmpty() -> dao.getByGroupId(requested, limit).reversed()
+                // `IN ()` is a SQLite syntax error, so an agent in no group reads its thread only.
+                groupIds.isEmpty() -> dao.getByTaskId(taskId, limit).reversed()
+                else -> dao.getByTaskIdAndGroups(taskId, groupIds, limit).reversed()
+            }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return HubResult.unavailable(
+                HubJson.error("storage_failure", e.message ?: e.javaClass.simpleName)
+            )
+        }
+
+        val json = buildString {
+            append('{')
+            append("\"agent\":").append(HubJson.esc(agentKey)).append(',')
             append("\"taskId\":").append(HubJson.esc(taskId)).append(',')
+            append("\"rooms\":[")
+                .append(groupIds.joinToString(",") { HubJson.esc(it) })
+                .append("],")
             append("\"messages\":[")
             messages.forEachIndexed { index, message ->
                 if (index > 0) append(',')
@@ -340,11 +383,13 @@ class OrchestratorBridge(private val db: AppDatabase) {
                 append("\"seq\":").append(message.id).append(',')
                 append("\"sender\":").append(HubJson.esc(message.sender)).append(',')
                 append("\"content\":").append(HubJson.esc(message.content)).append(',')
-                append("\"timestamp\":").append(message.timestamp.toEpochMilli())
+                append("\"timestamp\":").append(message.timestamp.toEpochMilli()).append(',')
+                append("\"room\":").append(HubJson.esc(message.groupId))
                 append('}')
             }
             append("]}")
         }
+        return HubResult.ok(json)
     }
 
     // -------------------------------------------------------------- messages
@@ -370,6 +415,34 @@ class OrchestratorBridge(private val db: AppDatabase) {
         val taskId = taskIdFor(agentKey)
         val sender = HubPayload.extractSender(rawBody, agentKey)
         val now = Instant.now()
+
+        // A message addressed to a room takes the room path: it is stored once and delivered to
+        // every member, and the right to speak (the membership mode) is the right to post. The
+        // blocked-agent check above already ran, so a blocked member never reaches this point.
+        val room = HubPayload.extractRoom(rawBody)
+        if (room.isNotEmpty()) {
+            if (db.agentGroupDao().getById(room) == null) {
+                return HubResult.notFound(
+                    HubJson.error("group_not_found", "group \"$room\" does not exist")
+                )
+            }
+            val membership = db.agentGroupDao().member(room, agentKey)
+                ?: return HubResult.forbidden(
+                    HubJson.error(
+                        "not_a_group_member",
+                        "agent \"$agentKey\" is not a member of group \"$room\""
+                    )
+                )
+            if (!AgentGroups.canWrite(membership.speakMode)) {
+                return HubResult.forbidden(
+                    HubJson.error(
+                        "read_only_member",
+                        "the agent is READ_ONLY in group \"$room\": it reads the room but does not speak"
+                    )
+                )
+            }
+            return postToRoom(room, content, sender)
+        }
 
         val seq = try {
             db.messageDao().upsert(
@@ -410,6 +483,104 @@ class OrchestratorBridge(private val db: AppDatabase) {
             }
         )
     }
+
+    // ------------------------------------------------------------------ rooms
+
+    /**
+     * Stores one message of a room and delivers it to **every** member (`/poll`, `/sse`).
+     *
+     * A room message is a single row shared by the whole group: its `taskId` is the identifier
+     * `room-<groupId>` and no `tasks` row is created, because a room is not a task and must not
+     * show up in the task list or in the dashboard counters.
+     *
+     * The author does not get its own message back, exactly like the 1-on-1 queue: an agent's
+     * inbox must not echo what it just said, or a simple polling client answers itself forever.
+     *
+     * Returns `202 {"accepted":true,"seq":N,"room":"grp-…","delivered":K}` where `K` is the number
+     * of members the event was queued for. `404 group_not_found` / `400 empty_message` otherwise.
+     */
+    suspend fun postToRoom(groupId: String, content: String, sender: String = HUB_SENDER): HubResult {
+        val text = content.trim()
+        if (text.isEmpty()) {
+            return HubResult.badRequest(
+                HubJson.error("empty_message", "message content must not be blank")
+            )
+        }
+        db.agentGroupDao().getById(groupId)
+            ?: return HubResult.notFound(
+                HubJson.error("group_not_found", "group \"$groupId\" does not exist")
+            )
+
+        val members = runCatching { db.agentGroupDao().members(groupId) }.getOrDefault(emptyList())
+        val roomTaskId = roomTaskId(groupId)
+        val now = Instant.now()
+        val seq = try {
+            db.messageDao().upsert(
+                Message(
+                    projectId = DEFAULT_PROJECT,
+                    taskId = roomTaskId,
+                    content = text,
+                    sender = sender,
+                    timestamp = now,
+                    groupId = groupId
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return HubResult.unavailable(
+                HubJson.error("storage_failure", e.message ?: e.javaClass.simpleName)
+            )
+        }
+
+        // Only the author's own liveness is refreshed: a room write says nothing about the other
+        // members being online, and flipping them online from here would fake heartbeats.
+        if (sender != HUB_SENDER) {
+            runCatching { db.agentKeyDao().touch(sender, now, true) }
+        }
+
+        var delivered = 0
+        for (member in members) {
+            if (member.agentId == sender) continue
+            HubEventHub.publish(
+                member.agentId,
+                messageEvent(
+                    agentKey = member.agentId,
+                    taskId = roomTaskId,
+                    seq = seq,
+                    sender = sender,
+                    content = text,
+                    now = now,
+                    direction = DIRECTION_INBOUND,
+                    room = groupId
+                )
+            )
+            delivered++
+        }
+
+        return HubResult.accepted(
+            buildString {
+                append('{')
+                append("\"accepted\":true,")
+                append("\"seq\":").append(seq).append(',')
+                append("\"room\":").append(HubJson.esc(groupId)).append(',')
+                append("\"delivered\":").append(delivered)
+                append('}')
+            }
+        )
+    }
+
+    /**
+     * The human's write path into a room — the counterpart of [sendFromHub] for a shared feed.
+     *
+     * It goes through [postToRoom], so a message typed in the app and a message posted by an agent
+     * land in the same row and reach the same members; only the sender differs (`hub`).
+     */
+    suspend fun sendFromRoom(
+        groupId: String,
+        content: String,
+        sender: String = HUB_SENDER
+    ): HubResult = postToRoom(groupId, content, sender)
 
     // ---------------------------------------------------------------- groups
 
@@ -911,6 +1082,13 @@ class OrchestratorBridge(private val db: AppDatabase) {
         )
     }
 
+    /**
+     * One pre-rendered delivery event.
+     *
+     * [room] is empty for a 1-on-1 message and holds the group id for a room message — an additive
+     * field only: every field that existed before keeps its name and meaning, so a client written
+     * against the old payload keeps working unchanged.
+     */
     private fun messageEvent(
         agentKey: String,
         taskId: String,
@@ -918,7 +1096,8 @@ class OrchestratorBridge(private val db: AppDatabase) {
         sender: String,
         content: String,
         now: Instant,
-        direction: String
+        direction: String,
+        room: String = ""
     ): String = buildString {
         append('{')
         append("\"type\":\"message\",")
@@ -928,7 +1107,8 @@ class OrchestratorBridge(private val db: AppDatabase) {
         append("\"seq\":").append(seq).append(',')
         append("\"sender\":").append(HubJson.esc(sender)).append(',')
         append("\"content\":").append(HubJson.esc(content)).append(',')
-        append("\"timestamp\":").append(now.toEpochMilli())
+        append("\"timestamp\":").append(now.toEpochMilli()).append(',')
+        append("\"room\":").append(HubJson.esc(room))
         append('}')
     }
 
@@ -979,6 +1159,12 @@ class OrchestratorBridge(private val db: AppDatabase) {
         private const val ID_SUFFIX_LENGTH = 12
 
         fun taskIdFor(agentKey: String): String = "task-$agentKey"
+
+        /**
+         * The identifier a room's messages are stored under. It is a `tasks` id by shape only —
+         * no row is ever created for it, because a room is not a task.
+         */
+        fun roomTaskId(groupId: String): String = "room-$groupId"
     }
 }
 

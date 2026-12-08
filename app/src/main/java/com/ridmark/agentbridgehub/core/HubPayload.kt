@@ -50,4 +50,23 @@ object HubPayload {
         }
         return fallback
     }
+
+    /**
+     * Optional room of a message (`room`, alias `groupId`).
+     *
+     * Returns an empty string when the payload is not a JSON object or carries no room, which is
+     * exactly the 1-on-1 case — plain text can never address a room, so a plain-text body keeps
+     * behaving as before.
+     */
+    fun extractRoom(rawBody: String?): String {
+        val body = rawBody?.trim().orEmpty()
+        if (!body.startsWith("{")) return ""
+        val obj = runCatching { lenientJson.parseToJsonElement(body).jsonObject }.getOrNull()
+            ?: return ""
+        for (key in listOf("room", "groupId")) {
+            val value = (obj[key] as? JsonPrimitive)?.contentOrNull?.trim()
+            if (!value.isNullOrEmpty()) return value
+        }
+        return ""
+    }
 }

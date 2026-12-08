@@ -38,10 +38,14 @@ import java.io.IOException
  * | POST   | `/agent/{key}/register`    | explicit registration                           |
  * | GET    | `/agent/{key}/poll`        | long-polling (`timeout` seconds)                |
  * | GET    | `/agent/{key}/sse`         | server-sent events with keep-alive              |
- * | GET    | `/agent/{key}/messages`    | recent message history                          |
- * | POST   | `/agent/{key}/messages`    | store a message and queue it for delivery       |
+ * | GET    | `/agent/{key}/messages`    | history: own thread + every room (`?room=`)      |
+ * | POST   | `/agent/{key}/messages`    | store a message (`{"room":"grp-…"}` for a room)  |
  *
  * There is **no** WebSocket endpoint, so none is advertised anywhere.
+ *
+ * A message posted with `"room"` is stored once and delivered to every member of that group; the
+ * reply is `202 {"accepted":true,"seq":N,"room":"grp-…","delivered":K}`. Without `room` the request
+ * behaves exactly as before (one agent, one thread).
  *
  * Lifecycle: created and stopped by [com.ridmark.agentbridgehub.bridges.HubForegroundService].
  * Startup is non-blocking ([startAsync]) so the service thread is never parked inside Netty.
@@ -304,7 +308,9 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
             ?.toIntOrNull()
             ?.coerceIn(1, OrchestratorBridge.MAX_HISTORY)
             ?: DEFAULT_MESSAGE_LIMIT
-        respondText(bridge.listMessages(ok.agentKey, limit), ContentType.Application.Json, HttpStatusCode.OK)
+        // `?room=grp-…` narrows the feed to one room; without it the answer is the merge of the
+        // agent's personal thread and every room it belongs to.
+        respondHub(bridge.listMessages(ok.agentKey, limit, request.queryParameters["room"]))
     }
 
     private suspend fun ApplicationCall.postMessage() {

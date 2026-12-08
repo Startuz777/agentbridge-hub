@@ -33,14 +33,28 @@ data class Task(
     val metadata: String? = null
 )
 
-@Entity(tableName = "messages")
+/**
+ * One message of a conversation.
+ *
+ * [groupId] tells the two kinds apart: empty means a personal 1-on-1 exchange (the agent's own
+ * `task-<agentId>` thread, exactly as before), non-empty means a message of a **room** — a group
+ * from `agent_groups` — where one row is the common feed of every member. A room message carries
+ * `taskId = "room-<groupId>"`, a string identifier only: no row of `tasks` is created for a room,
+ * because a room is not a task.
+ */
+@Entity(
+    tableName = "messages",
+    indices = [Index(value = ["groupId", "timestamp"])]
+)
 data class Message(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
     val projectId: String,
     val taskId: String,
     val content: String,
     val timestamp: Instant = Instant.now(),
-    val sender: String = "user"
+    val sender: String = "user",
+    /** Group (room) the message belongs to; empty for a 1-on-1 conversation. */
+    val groupId: String = ""
 )
 
 /**

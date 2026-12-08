@@ -30,6 +30,9 @@ import java.time.Instant
  * Version 7: added the `agent_groups` / `agent_group_members` tables and the `groupId` column of
  *            `memory_notes`, so a notebook can be personal or shared by a group. Added in place by
  *            [MIGRATION_6_7] — no data is dropped.
+ * Version 8: the `messages` table gained the `groupId` column (empty = a personal 1-on-1 thread,
+ *            otherwise a message of a room) plus its `(groupId, timestamp)` index. Added in place by
+ *            [MIGRATION_7_8] — no data is dropped and every existing message stays personal.
  */
 @Database(
     entities = [
@@ -50,7 +53,7 @@ import java.time.Instant
         BridgeConfig::class,
         AppSettings::class
     ],
-    version = 7,
+    version = 8,
     exportSchema = false
 )
 @TypeConverters(InstantConverter::class)
@@ -78,7 +81,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "agentbridge_hub.db"
                 )
-                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
                 .fallbackToDestructiveMigration()
                 .build().also { INSTANCE = it }
             }
@@ -185,6 +188,23 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL(
                     "CREATE INDEX IF NOT EXISTS `index_agent_group_members_agentId` " +
                         "ON `agent_group_members` (`agentId`)"
+                )
+            }
+        }
+
+        /**
+         * Schema 7 -> 8: the room column of `messages`.
+         *
+         * Purely additive: one column (every existing message is a 1-on-1 message, so it defaults
+         * to the empty string) and the index rooms are read through, named exactly as Room
+         * generates it for `@Entity(indices = [Index(value = ["groupId", "timestamp"])])`.
+         */
+        val MIGRATION_7_8: Migration = object : Migration(7, 8) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE `messages` ADD COLUMN `groupId` TEXT NOT NULL DEFAULT ''")
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_messages_groupId_timestamp` " +
+                        "ON `messages` (`groupId`, `timestamp`)"
                 )
             }
         }
@@ -308,6 +328,31 @@ interface MessageDao {
     /** Latest messages across all tasks — used by the hub dashboard. */
     @Query("SELECT * FROM messages ORDER BY timestamp DESC LIMIT :limit")
     fun getRecentMessagesFlow(limit: Int = 20): Flow<List<Message>>
+
+    // ------------------------------------------------------------------ rooms
+    //
+    // A room message is one row shared by every member of the group (`groupId` names the room),
+    // so its `taskId` is only an identifier (`room-<groupId>`) and never a `tasks` row.
+
+    /** Newest [limit] messages of a room, newest first. */
+    @Query("SELECT * FROM messages WHERE groupId = :groupId ORDER BY timestamp DESC, id DESC LIMIT :limit")
+    suspend fun getByGroupId(groupId: String, limit: Int = 100): List<Message>
+
+    /** Live room feed, oldest first — the shape a chat screen renders. */
+    @Query("SELECT * FROM messages WHERE groupId = :groupId ORDER BY timestamp ASC, id ASC LIMIT :limit")
+    fun getByGroupIdFlow(groupId: String, limit: Int = 500): Flow<List<Message>>
+
+    /**
+     * Newest [limit] messages of an agent's personal thread **and** of every room it belongs to.
+     *
+     * `IN (:groupIds)` must never be called with an empty list (Room expands it to `IN ()`, which
+     * SQLite rejects) — callers use [getByTaskId] when the agent is in no group.
+     */
+    @Query(
+        "SELECT * FROM messages WHERE taskId = :taskId OR groupId IN (:groupIds) " +
+            "ORDER BY timestamp DESC, id DESC LIMIT :limit"
+    )
+    suspend fun getByTaskIdAndGroups(taskId: String, groupIds: List<String>, limit: Int): List<Message>
 
     @Query("SELECT COUNT(*) FROM messages")
     suspend fun count(): Int
