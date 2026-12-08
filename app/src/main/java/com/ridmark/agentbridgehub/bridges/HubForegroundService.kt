@@ -18,6 +18,7 @@ import com.ridmark.agentbridgehub.core.HUB_DEFAULT_PORT
 import com.ridmark.agentbridgehub.core.HubServerRuntime
 import com.ridmark.agentbridgehub.core.OrchestratorBridge
 import com.ridmark.agentbridgehub.external.ExternalAgentServer
+import com.ridmark.agentbridgehub.external.LanIpDetector
 import com.ridmark.agentbridgehub.ui.composers.MainActivity
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -53,6 +54,10 @@ class HubForegroundService : Service() {
     /** The single heartbeat-decay coroutine, so repeated starts do not stack loops. */
     @Volatile
     private var decayJob: Job? = null
+
+    /** The single LAN-address refresh coroutine (see [startLanRefreshLoop]). */
+    @Volatile
+    private var lanJob: Job? = null
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -92,6 +97,7 @@ class HubForegroundService : Service() {
         val orchestrator = bridge ?: app?.let { OrchestratorBridge(it.database()) }
         bridge = null
         decayJob = null
+        lanJob = null
         serviceScope.cancel()
         // Stop off the main thread: Netty needs a few hundred ms to release port 8080, and
         // every connected agent has to be flagged offline before the process can go away.
@@ -112,6 +118,7 @@ class HubForegroundService : Service() {
         val current = server
         if (current != null && current.isRunning) {
             bridge?.let { startOfflineDecayLoop(it) }
+            startLanRefreshLoop()
             notifyStatus("Hub на порту $port")
             return
         }
@@ -130,6 +137,7 @@ class HubForegroundService : Service() {
         server = srv
 
         startOfflineDecayLoop(orchestrator)
+        startLanRefreshLoop()
 
         serviceScope.launch {
             val started = srv.startAsync(port)
@@ -156,6 +164,28 @@ class HubForegroundService : Service() {
                     // Surface liveness on the dashboard: «Авто-ОФФЛАЙН: отключено N».
                     .onSuccess { flipped -> HubServerRuntime.addAutoOffline(flipped) }
                     .onFailure { Log.w(TAG, "Offline decay failed", it) }
+            }
+        }
+    }
+
+    /**
+     * Keeps [HubServerRuntime]'s LAN verdict honest.
+     *
+     * `HubServerRuntime.markStarted` captures the LAN address exactly once, when the server
+     * starts. If Wi-Fi is switched on (or off) afterwards, the Хаб/Настройки screens and the
+     * agent cards would keep showing a stale verdict — «LAN недоступен (нет Wi-Fi)» while
+     * `/card` already serves the real LAN URL. This loop republishes the freshly detected
+     * address every [LAN_REFRESH_INTERVAL_MS]; `refreshLan` is a no-op when nothing changed,
+     * so it costs nothing while the address is stable.
+     *
+     * Started once — [ensureServerRunning] may be re-entered from repeated `onStartCommand`.
+     */
+    private fun startLanRefreshLoop() {
+        if (lanJob?.isActive == true) return
+        lanJob = serviceScope.launch {
+            while (isActive) {
+                HubServerRuntime.refreshLan(LanIpDetector.getLanIp())
+                delay(LAN_REFRESH_INTERVAL_MS)
             }
         }
     }
@@ -211,6 +241,9 @@ class HubForegroundService : Service() {
         const val CHANNEL_ID = "agentbridge_hub_channel"
         const val NOTIFICATION_ID = 1
         const val EXTRA_PORT = "extra_port"
+
+        /** How often the running hub re-reads the LAN address (see [startLanRefreshLoop]). */
+        const val LAN_REFRESH_INTERVAL_MS = 5_000L
 
         /** Starts (or re-promotes) the hub foreground service on [port]. */
         fun start(context: Context, port: Int = HUB_DEFAULT_PORT) {

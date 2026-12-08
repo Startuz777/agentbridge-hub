@@ -84,6 +84,20 @@ object HubServerRuntime {
         )
     }
 
+    /**
+     * Republishes the LAN verdict when the detected address changed.
+     *
+     * The address is captured once when the server starts, so a Wi-Fi network that appears
+     * (or disappears) later would otherwise leave the whole UI reporting a stale verdict —
+     * the screens would keep saying "LAN недоступен" while `/card` already serves the real
+     * LAN URL. Callers pass a freshly detected value (see `LanIpDetector.getLanIp`).
+     */
+    fun refreshLan(lanIp: String?) {
+        val current = _status.value
+        if (!current.running || current.lanIp == lanIp) return
+        _status.value = current.copy(lanIp = lanIp)
+    }
+
     fun markStopped() {
         _status.value = _status.value.copy(
             running = false,
