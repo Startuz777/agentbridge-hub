@@ -3,31 +3,54 @@ package com.ridmark.agentbridgehub.ui.screens
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.Button
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.ridmark.agentbridgehub.BuildConfig
+import com.ridmark.agentbridgehub.core.AutoResponder
 import com.ridmark.agentbridgehub.core.HubKeys
 import com.ridmark.agentbridgehub.core.HubServerStatus
+import com.ridmark.agentbridgehub.data.LlmStore
 import com.ridmark.agentbridgehub.ui.components.InfoCard
 import com.ridmark.agentbridgehub.ui.components.KeyValueRow
 import com.ridmark.agentbridgehub.ui.components.VSpace
+import com.ridmark.agentbridgehub.ui.theme.HubColors
+import kotlinx.coroutines.launch
 
 /**
- * «Настройки» — server addresses, the real endpoint list and build identity.
+ * «Настройки» — server addresses, the real endpoint list, the optional in-app LLM auto-responder
+ * and build identity.
  *
  * Read from the live [HubServerStatus], so the URLs shown are exactly the ones an agent must
- * call (LAN IP included). No key is ever displayed: only the `AGENTBRIDGE_` prefix and a
- * masked placeholder.
+ * call. No hub key is ever displayed: only the `AGENTBRIDGE_` prefix and a masked placeholder.
+ * The LLM API key is write-only here — it goes straight into the encrypted [LlmStore] and is
+ * only shown back as a mask.
  */
 @Composable
 fun SettingsScreen(status: HubServerStatus, context: Context) {
@@ -114,6 +137,8 @@ fun SettingsScreen(status: HubServerStatus, context: Context) {
             }
         }
 
+        item { LlmSettingsCard() }
+
         item {
             InfoCard {
                 Text(
@@ -130,6 +155,192 @@ fun SettingsScreen(status: HubServerStatus, context: Context) {
         }
 
         item { Spacer(modifier = Modifier.height(8.dp)) }
+    }
+}
+
+/**
+ * «Авто-ответ агента (LLM)» — the settings of the in-app answering agent (Mode A).
+ *
+ * Everything is stored through [LlmStore] in encrypted preferences, so the API key never touches
+ * the Room schema. «Сохранить» writes the form; «Проверить подключение» performs one tiny real
+ * request with the *saved* configuration, which is the only way to know the key and the model
+ * actually work before a chat message depends on it.
+ */
+@Composable
+private fun LlmSettingsCard() {
+    val scope = rememberCoroutineScope()
+    var enabled by remember { mutableStateOf(LlmStore.enabled()) }
+    var preset by remember { mutableStateOf(LlmStore.preset()) }
+    var baseUrl by remember { mutableStateOf(LlmStore.baseUrl()) }
+    var model by remember { mutableStateOf(LlmStore.model()) }
+    var systemPrompt by remember { mutableStateOf(LlmStore.systemPrompt()) }
+    var keyInput by remember { mutableStateOf("") }
+    var notice by remember { mutableStateOf<String?>(null) }
+    var testing by remember { mutableStateOf(false) }
+    var testResult by remember { mutableStateOf<String?>(null) }
+
+    InfoCard {
+        Text(
+            text = "Авто-ответ агента (LLM)",
+            style = MaterialTheme.typography.titleMedium,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        VSpace(4.dp)
+        Text(
+            text = "Когда включено, приложение само отвечает в чате: после вашего сообщения " +
+                "уходит запрос в выбранный провайдер, а ответ сохраняется как сообщение агента. " +
+                "Поддерживается протокол OpenAI (/chat/completions).",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        VSpace(10.dp)
+
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Switch(
+                checked = enabled,
+                onCheckedChange = {
+                    enabled = it
+                    LlmStore.setEnabled(it)
+                    notice = if (it) "Авто-ответ включён." else "Авто-ответ выключен."
+                }
+            )
+            Spacer(modifier = Modifier.width(8.dp))
+            Text(
+                text = if (enabled) "Отвечать автоматически: да" else "Отвечать автоматически: нет",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+        }
+
+        VSpace(10.dp)
+        Text(
+            text = "Провайдер",
+            style = MaterialTheme.typography.labelLarge,
+            color = MaterialTheme.colorScheme.onSurface
+        )
+        Row(
+            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            LlmStore.Preset.entries.forEach { entry ->
+                FilterChip(
+                    selected = preset == entry,
+                    onClick = {
+                        preset = entry
+                        LlmStore.applyPreset(entry)
+                        baseUrl = LlmStore.baseUrl()
+                        model = LlmStore.model()
+                        notice = "Подставлены настройки «${entry.title}» — проверьте модель и ключ."
+                    },
+                    label = { Text(entry.title, maxLines = 1) }
+                )
+            }
+        }
+
+        VSpace(8.dp)
+        OutlinedTextField(
+            value = baseUrl,
+            onValueChange = { baseUrl = it },
+            label = { Text("Base URL (https://…/v1)") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        VSpace(6.dp)
+        OutlinedTextField(
+            value = model,
+            onValueChange = { model = it },
+            label = { Text("Модель") },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        VSpace(6.dp)
+        OutlinedTextField(
+            value = keyInput,
+            onValueChange = { keyInput = it },
+            label = {
+                Text(
+                    if (LlmStore.hasApiKey()) "API-ключ (сохранён: ${LlmStore.maskedApiKey()})"
+                    else "API-ключ"
+                )
+            },
+            singleLine = true,
+            modifier = Modifier.fillMaxWidth()
+        )
+        VSpace(6.dp)
+        OutlinedTextField(
+            value = systemPrompt,
+            onValueChange = { systemPrompt = it },
+            label = { Text("Системный промпт") },
+            maxLines = 4,
+            modifier = Modifier.fillMaxWidth()
+        )
+
+        VSpace(10.dp)
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Button(
+                onClick = {
+                    LlmStore.save(
+                        preset = preset,
+                        baseUrl = baseUrl,
+                        model = model,
+                        apiKey = keyInput.ifBlank { null },
+                        systemPrompt = systemPrompt
+                    )
+                    keyInput = ""
+                    notice = buildString {
+                        append("Сохранено: ")
+                        append(if (LlmStore.hasApiKey()) "ключ есть" else "ключа нет")
+                        append(" · модель ")
+                        append(LlmStore.model().ifBlank { "—" })
+                        if (enabled && LlmStore.config() == null) {
+                            append(" · не хватает: ${LlmStore.missingReason()}")
+                        }
+                    }
+                }
+            ) { Text("Сохранить") }
+
+            OutlinedButton(
+                onClick = {
+                    testing = true
+                    testResult = null
+                    scope.launch {
+                        testResult = try {
+                            "Провайдер ответил: " + AutoResponder.testConnection()
+                        } catch (t: Throwable) {
+                            "Ошибка: " + (t.message ?: t.javaClass.simpleName)
+                        }
+                        testing = false
+                    }
+                },
+                enabled = !testing
+            ) { Text(if (testing) "Проверяю…" else "Проверить подключение") }
+        }
+
+        notice?.let { line ->
+            VSpace(6.dp)
+            Text(
+                text = line,
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+        testResult?.let { line ->
+            VSpace(6.dp)
+            Text(
+                text = line,
+                style = MaterialTheme.typography.bodySmall,
+                fontFamily = FontFamily.Monospace,
+                color = if (line.startsWith("Ошибка")) HubColors.Error else HubColors.Success
+            )
+        }
+        VSpace(6.dp)
+        Text(
+            text = "«Проверить подключение» использует уже сохранённые значения — сначала нажмите " +
+                "«Сохранить». Локальный Base URL на 127.0.0.1 разрешён (например, Ollama).",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
     }
 }
 

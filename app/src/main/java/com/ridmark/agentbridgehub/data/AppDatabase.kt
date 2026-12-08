@@ -212,6 +212,13 @@ interface MessageDao {
     suspend fun trimOldMessages(taskId: String, keepFromId: Long): Int
 
     /**
+     * Deletes the whole conversation of one task (the «Очистить историю» action in the chat).
+     * Returns the number of deleted rows; the task row itself is kept.
+     */
+    @Query("DELETE FROM messages WHERE taskId = :taskId")
+    suspend fun clearTask(taskId: String): Int
+
+    /**
      * Live conversation of one agent, oldest first — feeds the chat screen.
      *
      * Room re-runs the query on every insert, so a message written by the hub (UI) or by the

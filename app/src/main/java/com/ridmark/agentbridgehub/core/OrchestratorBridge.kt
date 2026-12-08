@@ -367,8 +367,9 @@ class OrchestratorBridge(private val db: AppDatabase) {
         upsertTask(taskId, STATUS_RUNNING, seq, now)
         db.agentKeyDao().touch(agentKey, now, true)
 
-        val event = messageEvent(agentKey, taskId, seq, sender, content, now, DIRECTION_INBOUND)
-        HubEventHub.publish(agentKey, event)
+        // No event is published here on purpose: the delivery queue is the agent's *inbox*, so
+        // handing an agent its own message back makes a naive polling client answer itself in a
+        // loop (observed on the device). The UI reads Room flows, so nothing is lost.
 
         val decision = decisions.recordDecision(
             DEFAULT_PROJECT, taskId, seq.toInt(), DecisionStatus.APPROVED, agentKey
@@ -453,6 +454,71 @@ class OrchestratorBridge(private val db: AppDatabase) {
                 append("\"taskId\":").append(HubJson.esc(taskId)).append(',')
                 append("\"seq\":").append(seq).append(',')
                 append("\"queued\":").append(queued)
+                append('}')
+            }
+        )
+    }
+
+    /**
+     * Conversation of one agent, oldest first — the order a chat-completions request expects.
+     * Used by the in-app auto-responder ([AutoResponder]) to rebuild the context.
+     */
+    suspend fun conversation(agentKey: String, limit: Int = 20): List<Message> =
+        db.messageDao().getByTaskId(taskIdFor(agentKey), limit).reversed()
+
+    /**
+     * Stores a message authored by the agent itself (the in-app auto-responder) and refreshes
+     * the task row.
+     *
+     * Shares the storage rules with [handleMessage] but deliberately does **not** publish a
+     * delivery event: the agent's queue is its inbox, and echoing an agent's own answer back
+     * would make any simple polling client answer itself forever.
+     */
+    suspend fun postAgentReply(agentKey: String, content: String): HubResult {
+        val text = content.trim()
+        if (text.isEmpty()) {
+            return HubResult.badRequest(HubJson.error("empty_message", "message content must not be blank"))
+        }
+        val agent = db.agentKeyDao().getByAgentId(agentKey)
+            ?: return HubResult.notFound(
+                HubJson.error("agent_not_registered", "agent \"$agentKey\" is not registered")
+            )
+        if (agent.status == STATUS_BLOCKED) {
+            return HubResult.forbidden(
+                HubJson.error("agent_blocked", "agent \"$agentKey\" is blocked by the hub operator")
+            )
+        }
+
+        val taskId = taskIdFor(agentKey)
+        val now = Instant.now()
+        val seq = try {
+            db.messageDao().upsert(
+                Message(
+                    projectId = agent.projectId.ifBlank { DEFAULT_PROJECT },
+                    taskId = taskId,
+                    content = text,
+                    sender = agentKey,
+                    timestamp = now
+                )
+            )
+        } catch (e: Exception) {
+            return HubResult.unavailable(
+                HubJson.error("storage_failure", e.message ?: e.javaClass.simpleName)
+            )
+        }
+
+        upsertTask(taskId, STATUS_RUNNING, seq, now)
+        db.agentKeyDao().touch(agentKey, now, true)
+
+        return HubResult.accepted(
+            buildString {
+                append('{')
+                append("\"agent\":").append(HubJson.esc(agentKey)).append(',')
+                append("\"accepted\":true,")
+                append("\"direction\":\"").append(DIRECTION_INBOUND).append("\",")
+                append("\"taskId\":").append(HubJson.esc(taskId)).append(',')
+                append("\"seq\":").append(seq).append(',')
+                append("\"queued\":false")
                 append('}')
             }
         )

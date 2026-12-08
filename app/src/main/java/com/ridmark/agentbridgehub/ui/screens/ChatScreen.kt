@@ -21,12 +21,14 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Send
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -42,9 +44,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ridmark.agentbridgehub.core.AutoResponder
 import com.ridmark.agentbridgehub.core.OrchestratorBridge
 import com.ridmark.agentbridgehub.data.AgentKey
 import com.ridmark.agentbridgehub.data.AppDatabase
+import com.ridmark.agentbridgehub.data.LlmStore
 import com.ridmark.agentbridgehub.data.Message
 import com.ridmark.agentbridgehub.ui.components.EmptyRow
 import com.ridmark.agentbridgehub.ui.components.formatShortTimestamp
@@ -78,6 +82,11 @@ fun ChatScreen(
     var sending by remember { mutableStateOf(false) }
     var statusLine by remember { mutableStateOf<String?>(null) }
     var statusIsError by remember { mutableStateOf(false) }
+    var confirmClear by remember { mutableStateOf(false) }
+    val responderState by AutoResponder.state.collectAsState()
+
+    // A failure belongs to the agent it happened for: drop it when the user switches agent.
+    LaunchedEffect(selectedAgent) { AutoResponder.reset() }
 
     val messages by remember(selectedAgent) {
         if (selectedAgent.isNullOrBlank()) {
@@ -111,7 +120,14 @@ fun ChatScreen(
                 hubResult.isSuccess -> {
                     input = ""
                     statusIsError = false
-                    statusLine = "Отправлено агенту «$agent» — сохранено в Room и поставлено в очередь доставки."
+                    if (LlmStore.enabled()) {
+                        // Mode A: the app answers as the agent (see core/AutoResponder).
+                        statusLine = "Отправлено агенту «$agent» — агент отвечает…"
+                        AutoResponder.reply(agent, bridge)
+                    } else {
+                        statusLine = "Отправлено агенту «$agent» — сохранено в Room и поставлено " +
+                            "в очередь доставки. Авто-ответ выключен («Настройки»)."
+                    }
                 }
                 else -> {
                     statusIsError = true
@@ -130,6 +146,18 @@ fun ChatScreen(
                 statusLine = null
             }
         )
+
+        if (!selectedAgent.isNullOrBlank() && messages.isNotEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Spacer(modifier = Modifier.weight(1f))
+                TextButton(onClick = { confirmClear = true }) {
+                    Text("Очистить историю", style = MaterialTheme.typography.labelMedium)
+                }
+            }
+        }
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
             if (messages.isEmpty()) {
@@ -158,6 +186,16 @@ fun ChatScreen(
             }
         }
 
+        responderText(responderState, selectedAgent)?.let { line ->
+            Text(
+                text = line,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (responderState is AutoResponder.State.Failed) HubColors.Error
+                else HubColors.Warning,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)
+            )
+        }
+
         statusLine?.let { line ->
             Text(
                 text = line,
@@ -177,6 +215,43 @@ fun ChatScreen(
                 "Выберите агента, чтобы отправить сообщение"
             } else {
                 null
+            }
+        )
+    }
+
+    val agent = selectedAgent
+    if (confirmClear && !agent.isNullOrBlank()) {
+        AlertDialog(
+            onDismissRequest = { confirmClear = false },
+            title = { Text("Очистить историю?") },
+            text = {
+                Text(
+                    text = "Будут удалены все сообщения переписки с «$agent» " +
+                        "(${messages.size} шт.). Агент, его ключ и журнал ключа останутся. " +
+                        "Действие необратимо.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmClear = false
+                        scope.launch {
+                            val removed = runCatching {
+                                database.messageDao().clearTask(OrchestratorBridge.taskIdFor(agent))
+                            }
+                            statusIsError = removed.isFailure
+                            statusLine = removed.fold(
+                                onSuccess = { "История очищена: удалено $it сообщений." },
+                                onFailure = { "Не удалось очистить историю: ${it.message}" }
+                            )
+                        }
+                    }
+                ) { Text("Удалить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmClear = false }) { Text("Отмена") }
             }
         )
     }
@@ -317,6 +392,17 @@ private fun ComposerRow(
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
+}
+
+/**
+ * One line describing what the in-app auto-responder is doing for the *currently selected*
+ * agent, or `null` when there is nothing to say (idle, or the state belongs to another agent).
+ */
+private fun responderText(state: AutoResponder.State, agent: String?): String? = when (state) {
+    is AutoResponder.State.Thinking -> if (state.agentId == agent) "Агент отвечает…" else null
+    is AutoResponder.State.Failed ->
+        if (state.agentId == agent) "Ответ агента не получен: ${state.reason}" else null
+    AutoResponder.State.Idle -> null
 }
 
 /** Extracts the `message` field of the hub error envelope, falling back to the raw JSON. */
