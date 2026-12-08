@@ -4,7 +4,7 @@
 
 - **Working directory:** `/root/agentbridge-hub`, branch `main`
 - **GitHub repo:** `https://github.com/Startuz777/agentbridge-hub`
-- **Phase:** Commit 24 — Шаг 4: честный LAN-адрес, самодиагностика агента, журнал ключей, счётчик авто-ОФФЛАЙН. `HubServerStatus.lanIp` стал `String?` (+`lanAvailable`), `/card` отдаёт `lanAvailable`/`lanNote`, новый `core/ConnectionCheck.kt` (кнопка «Проверить подключение»), журнал `key_events` (Room **v5** + `MIGRATION_4_5`), `HubServerRuntime.autoOfflineCount`, уточнены тексты про `timeout`, добавлен `network_security_config.xml` (cleartext только для loopback). **Проверено:** CI Run #91 (`databaseId` 48034279260, headSha `a3f2b2a`) и Run #92 (`databaseId` 48035857290, headSha `28ed1f8`) — success; релизы `v1.0.26` (build 27) и `v1.0.27` (build 28); **живой прогон §4.2 выполнен** на устройстве.
+- **Phase:** Commit 26 — Mode A доведён до живого ответа на устройстве (два бага приложения: не-nullable `content` и малый бюджет токенов у «Проверить»). Полный разбор — в разделе «Commit 26» в конце файла. Шаг 4 и более раннее остаются в силе. **Предыдущая фаза (Commit 24):** Шаг 4: честный LAN-адрес, самодиагностика агента, журнал ключей, счётчик авто-ОФФЛАЙН. `HubServerStatus.lanIp` стал `String?` (+`lanAvailable`), `/card` отдаёт `lanAvailable`/`lanNote`, новый `core/ConnectionCheck.kt` (кнопка «Проверить подключение»), журнал `key_events` (Room **v5** + `MIGRATION_4_5`), `HubServerRuntime.autoOfflineCount`, уточнены тексты про `timeout`, добавлен `network_security_config.xml` (cleartext только для loopback). **Проверено:** CI Run #91 (`databaseId` 48034279260, headSha `a3f2b2a`) и Run #92 (`databaseId` 48035857290, headSha `28ed1f8`) — success; релизы `v1.0.26` (build 27) и `v1.0.27` (build 28); **живой прогон §4.2 выполнен** на устройстве.
 - **Предыдущая фаза:** Commit 23 — Шаг 3: управление ключом агента и фоновая гигиена. `OrchestratorBridge.rotateKey()` (новый ключ, перепривязка SHA-256, старый ключ → `401 hub_key_mismatch`), `deleteAgent()` (строка агента + зашифрованный ключ, история `tasks`/`messages` сохраняется), `decayOffline()` + `AgentKeyDao.markOfflineIfStale()` (авто-ОФФЛАЙН, вызывается из `HubForegroundService` каждые 30 с, порог 90 с), новый `core/AgentTaskBrief.kt` («Скопировать задачу для агента»). **Проверено:** CI Run #90 (`databaseId` 48011012523, headSha `06700e2`) — success; auto-bump `41edcd8` → релиз `v1.0.25` (build 26).
 - **Version model:** CI — единственный источник версии (auto-bump `versionCode`/`versionName` + commit-back с `[skip ci]`). Значения версии меняются на каждом push, поэтому в state-файлах они не фиксируются жёстко.
 - **Local build:** НЕВОЗМОЖНА — `gradlew`/JVM в песочнице падают (PaX: «Failed to mark page as executable»). Все APK — только через GitHub Actions.
@@ -194,3 +194,33 @@ Hub-ключ: клиент придумывает `AGENTBRIDGE_<suffix>`, при
 - **Плейнтекст hub-ключа хранится зашифрованно на устройстве** (`HubKeyStore` над `EncryptedSharedPreferences`, Android Keystore); в Room — только SHA-256 и маска.
 - **Чат: отправка доступна только зарегистрированному агенту** (`sendFromHub` вернёт 404 для неизвестного ключа); при остановленном сервере событие остаётся в очереди `HubEventHub` и уйдёт агенту после следующего `/poll`/`/sse`.
 - Ветки `network/*` (клиенты LLM) и `bridges` Termux/Tasker/Shizuku по-прежнему не задействованы в UI.
+
+## Commit 26 — Mode A доведён до живого ответа (`f390db4`, `557adcf`)
+
+**Жалоба:** «установил последнюю версию, но не могу установить модель».
+
+**Найдено вживую (два дефекта приложения, а не проблема провайдера):**
+
+| Дефект | Симптом | Правка |
+|---|---|---|
+| `network/LlmModels.kt`: `ChatMessage.content` — не-nullable `String` | Ответ reasoning-модели (`content: null`) ронял парсер сырым `Unexpected 'null' value instead of string literal at $.choices[0].message.content`; экран показывал это пользователю | `content: String?`, добавлено поле `reasoning`; пустой ответ из-за reasoning получает подсказку «выберите модель без reasoning» |
+| `core/AutoResponder.kt`: тест-запрос «Проверить» просил 16 (затем 512) токенов | Reasoning-модель тратила бюджет до появления `content`, проверка падала там, где реальный ответ (800 токенов) проходил | «Проверить» использует `MAX_TOKENS` (тот же бюджет, что и ответ) |
+
+**Важная поправка к прежнему выводу:** первым был прислан ключ **другого** аккаунта — с 0 кредитов
+и лимитом 1 запрос/сутки. У текущего ключа **37 из 50** бесплатных запросов в сутки. То есть
+прежний «блокер» был следствием неверного ключа, а не лимитов как таковых.
+
+**Проверено на устройстве (v1.0.35, установлена через Shizuku, sha256 совпал при передаче):**
+
+- «Проверить» → **«Провайдер ответил: работает»** на `recursive/flint-v1.1:free`.
+- Сквозной авто-ответ в чате: `#27` (человек) → `#28` (агент); цикла нет, `/health` → `messages:7`.
+- Список моделей (11 бесплатных), выбор модели, «Сохранить» — работают.
+
+**Артефакты:** v1.0.34 — sha256 `15f7458034cd6e8d733a9e6b53a60c045b69a5c93ddab94274287b3d06d0dc02`;
+v1.0.35 — sha256 `690fe360eb11e221c00bb9b3ff5588701e342f2d7109f38dc18caec7c9d03b60`. Оба: подпись v2,
+SPKI подписанта = SPKI `cert.pem` → MATCH. Копии в чатах:
+`/var/minis/attachments/AgentBridgeHub-1.0.34-f390db4.apk`, `…-1.0.35-557adcf.apk`.
+
+**Известные ограничения бесплатного тарифа OpenRouter (не баги приложения):** `google/gemma-*` →
+`Provider returned error` (лимит апстрима Google); `nvidia/nemotron-*` → reasoning-only
+(`content: null`); `liquid/lfm-3-1.7b:free` → отвечает примерно 2 раза из 3.
