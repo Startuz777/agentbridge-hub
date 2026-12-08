@@ -30,7 +30,7 @@
   SHA-256 `3a8e9d5c52bf02245c5c0a78becb39ee15fd5e6bde32e4d76b96e9828dd47642` (v1.0.26) и
   `de6c1819eb2545dae40a4cbae99b12daad6db29d5bc59bf63d2a6c75d19ca53f` (v1.0.27) — оба совпали с CI.
 - Подпись: APK Signing Block v2; SPKI подписанта sha256 `eb4bd06e0dad49fe2a2bd3be568453a1146c921affdc975f70b4f72525ea21c9` = SPKI `cert.pem` → `RESULT: MATCH`.
-- Копии в чате: `/var/minis/attachments/AgentBridgeHub-1.0.26-a3f2b2a.apk`, `/var/minis/attachments/AgentBridgeHub-1.0.27-28ed1f8.apk`.
+- Копии в чате: `/var/minis/attachments/AgentBridgeHub-1.0.26-a3f2b2a.apk`, `/var/minis/attachments/AgentBridgeHub-1.0.27-28ed1f8.apk`, `/var/minis/attachments/AgentBridgeHub-1.0.28-6b7fa2e.apk`.
 
 ### Живой прогон (v1.0.27 на устройстве, curl из песочницы → `127.0.0.1:8080`)
 
@@ -39,6 +39,22 @@
 через 25 с. На устройстве в UI подтверждены «Проверить подключение» (✔/✖ построчно) и «Журнал
 ключа» («создан»), а после установки APK `/health` вернул `agents:1` — значит миграция Room
 v4→v5 прошла без потери данных. Подробности — в `PROGRESS.md`.
+
+### Commit 24.1 — v1.0.28 (build 29): живой LAN-вердикт
+
+Найдено пользователем при живом тесте: при включённом Wi-Fi `/card` уже отдавал
+`lanAvailable:true` (`http://192.168.100.x:8080`), а «Хаб»/«Настройки» и эндпоинты в карточке
+агента продолжали показывать «LAN недоступен (нет Wi-Fi)» — `HubServerRuntime.markStarted()` снимал
+адрес один раз при старте. Коммит `6b7fa2e` (fix): `HubServerRuntime.refreshLan(lanIp: String?)` +
+петля `startLanRefreshLoop()` в `HubForegroundService` раз в 5 с. CI Run #93 (`databaseId`
+48041015220) — success → **v1.0.28 (build 29)**, `app-release.apk` 25 338 338 байт, sha256
+`fecdf1d07091216089d98382d5986b58c8b65250cb3fcff1bc7407abc1d2fd56` (совпал с CI), подпись v2 → MATCH.
+
+Проверено на устройстве: «Хаб» → `LAN http://192.168.100.x:8080`; «Настройки» → `LAN URL`/`LAN IP`
+= `192.168.100.x`; эндпоинты карточки — на LAN; «Проверить подключение» на агенте `minina` дало
+**пять ✔** (сервер, ключ, `/health`, `/card online:true`, `LAN-адрес 192.168.100.x`);
+`curl http://192.168.100.x:8080/health` из песочницы → `HTTP 200`; после установки `/health`
+вернул `agents:1`, `messages:5` (данные целы).
 
 ## Что изменено в Commit 23
 
