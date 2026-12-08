@@ -24,6 +24,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.runBlocking
 
 /**
  * Owns the embedded Ktor hub server for the whole app lifetime.
@@ -76,13 +77,21 @@ class HubForegroundService : Service() {
         Log.d(TAG, "HubForegroundService destroyed")
         val runningServer = server
         server = null
+        val app = application as? AgentBridgeHubApplication
+        val bridge = app?.let { OrchestratorBridge(it.database()) }
         serviceScope.cancel()
-        if (runningServer == null) {
-            HubServerRuntime.markStopped()
-        } else {
-            // Stop off the main thread: Netty needs a few hundred ms to release the port.
-            Thread({ runningServer.stop() }, "hub-server-stop").start()
-        }
+        // Stop off the main thread: Netty needs a few hundred ms to release port 8080, and
+        // every connected agent has to be flagged offline before the process can go away.
+        Thread({
+            if (bridge != null) {
+                runCatching { runBlocking { bridge.markAllOffline() } }
+            }
+            if (runningServer != null) {
+                runningServer.stop()
+            } else {
+                HubServerRuntime.markStopped()
+            }
+        }, "hub-server-stop").start()
         super.onDestroy()
     }
 

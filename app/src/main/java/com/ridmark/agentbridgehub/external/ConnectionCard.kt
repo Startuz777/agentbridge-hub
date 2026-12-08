@@ -1,37 +1,77 @@
 package com.ridmark.agentbridgehub.external
 
+import com.ridmark.agentbridgehub.core.HubJson
+
 /**
- * Connection Card per agent key: displayed in the UI for manual connection of external agents.
- * Includes URLs, token, sample requests, system instruction, and watcher scripts.
+ * Connection Card for one agent: everything an external agent needs in order to talk to the hub.
+ *
+ * Built from the live Room record of the agent, so the card always reflects the real
+ * registration state (status, registration time, last heartbeat) and the real endpoints.
+ * Only long-polling and SSE exist — there is no WebSocket endpoint, so none is advertised.
  */
 data class ConnectionCard(
-    /** Unique agent key / hub key. */
+    /** Agent identity taken from the `/agent/{key}` path segment. */
     val agentKey: String,
 
-    /** Local bind URL (127.0.0.1). */
-    val localUrl: String,
+    /** Human readable agent name. */
+    val displayName: String,
 
-    /** LAN bind URL (auto-detected IP). */
+    /** `ACTIVE`, `BLOCKED` or `NEW`. */
+    val status: String,
+
+    /** Masked hub key (never the raw secret). */
+    val hubKeyMasked: String,
+
+    val registeredAtEpochMs: Long,
+    val lastSeenAtEpochMs: Long,
+    val isOnline: Boolean,
+
+    val localUrl: String,
     val lanUrl: String,
 
-    /** Auth token for agent connections. */
-    val token: String,
+    val healthUrl: String,
+    val cardUrl: String,
+    val pollUrl: String,
+    val sseUrl: String,
+    val messagesUrl: String,
+    val registerUrl: String,
 
-    /** Sample cURL request for long-polling. */
     val sampleLongPollCurl: String,
-
-    /** Sample cURL request for SSE. */
     val sampleSseCurl: String,
+    val samplePostCurl: String,
 
     /** Ready-to-paste system instruction for the agent. */
     val systemInstruction: String,
 
-    /**
-     * Brief description of the connection mode.
-     *
-     * Only the endpoints that really exist on [ExternalAgentServer] are advertised:
-     * long-polling (`/agent/{key}/poll`) and SSE (`/agent/{key}/sse`). There is no
-     * WebSocket endpoint, so a `ws://.../ws` sample must never be offered again.
-     */
+    /** Brief description of the connection mode. */
     val modeDescription: String = "Long-Polling / SSE via port 8080"
-)
+) {
+
+    /** Renders the card as a single JSON object. */
+    fun toJson(): String = buildString {
+        append('{')
+        append("\"agentKey\":").append(HubJson.esc(agentKey)).append(',')
+        append("\"displayName\":").append(HubJson.esc(displayName)).append(',')
+        append("\"status\":").append(HubJson.esc(status)).append(',')
+        append("\"hubKeyMasked\":").append(HubJson.esc(hubKeyMasked)).append(',')
+        append("\"registeredAt\":").append(registeredAtEpochMs).append(',')
+        append("\"lastSeenAt\":").append(lastSeenAtEpochMs).append(',')
+        append("\"online\":").append(isOnline).append(',')
+        append("\"localUrl\":").append(HubJson.esc(localUrl)).append(',')
+        append("\"lanUrl\":").append(HubJson.esc(lanUrl)).append(',')
+        append("\"endpoints\":{")
+        append("\"health\":").append(HubJson.esc(healthUrl)).append(',')
+        append("\"card\":").append(HubJson.esc(cardUrl)).append(',')
+        append("\"poll\":").append(HubJson.esc(pollUrl)).append(',')
+        append("\"sse\":").append(HubJson.esc(sseUrl)).append(',')
+        append("\"messages\":").append(HubJson.esc(messagesUrl)).append(',')
+        append("\"register\":").append(HubJson.esc(registerUrl))
+        append("},")
+        append("\"sampleLongPollCurl\":").append(HubJson.esc(sampleLongPollCurl)).append(',')
+        append("\"sampleSseCurl\":").append(HubJson.esc(sampleSseCurl)).append(',')
+        append("\"samplePostCurl\":").append(HubJson.esc(samplePostCurl)).append(',')
+        append("\"systemInstruction\":").append(HubJson.esc(systemInstruction)).append(',')
+        append("\"modeDescription\":").append(HubJson.esc(modeDescription))
+        append('}')
+    }
+}

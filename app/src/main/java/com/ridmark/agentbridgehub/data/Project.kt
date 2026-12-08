@@ -42,6 +42,13 @@ data class Message(
     val sender: String = "user"
 )
 
+/**
+ * A registered external agent.
+ *
+ * [agentId] is the identity taken from the `/agent/{key}` path segment; [hubKeyHash] is the
+ * SHA-256 digest of the hub key the agent bound on first registration, so the raw secret is
+ * never persisted. [status] is `ACTIVE`, `BLOCKED` or `NEW` (see `OrchestratorBridge`).
+ */
 @Entity(tableName = "agents")
 data class AgentKey(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
@@ -49,7 +56,21 @@ data class AgentKey(
     val keyId: String,
     val projectId: String,
     val taskId: String,
-    val status: String = "NEW"
+    val status: String = "NEW",
+    /** Human readable name; defaults to [agentId]. */
+    val displayName: String = "",
+    /** SHA-256 of the hub key bound at registration (never the key itself). */
+    val hubKeyHash: String = "",
+    /** Masked hub key, safe to render in the dashboard and in the connection card. */
+    val hubKeyMasked: String = "",
+    /** Last IP the agent was seen from. */
+    val lastIp: String = "",
+    /** When the agent first registered (epoch ms; 0 for rows migrated from schema v3). */
+    val registeredAt: Instant = Instant.now(),
+    /** Last heartbeat / request from the agent. */
+    val lastSeenAt: Instant = Instant.now(),
+    /** True while the agent is talking to a running hub; cleared when the hub stops. */
+    val isOnline: Boolean = false
 )
 
 @Entity(tableName = "provider_configs")

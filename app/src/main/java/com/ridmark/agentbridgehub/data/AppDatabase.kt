@@ -12,6 +12,8 @@ import androidx.room.Room
 import androidx.room.RoomDatabase
 import androidx.room.TypeConverter
 import androidx.room.TypeConverters
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 import java.time.Instant
 
@@ -19,6 +21,9 @@ import java.time.Instant
  * AgentBridge Hub — Room database with all schema entities.
  *
  * Version 3 (Commit 3): added all schema entities.
+ * Version 4: the `agents` table gained registration/heartbeat metadata
+ *            (displayName, hubKeyHash, hubKeyMasked, lastIp, registeredAt, lastSeenAt,
+ *            isOnline). Upgraded in place by [MIGRATION_3_4] — no data is dropped.
  */
 @Database(
     entities = [
@@ -35,7 +40,7 @@ import java.time.Instant
         BridgeConfig::class,
         AppSettings::class
     ],
-    version = 3,
+    version = 4,
     exportSchema = false
 )
 @TypeConverters(InstantConverter::class)
@@ -60,8 +65,28 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "agentbridge_hub.db"
                 )
+                .addMigrations(MIGRATION_3_4)
                 .fallbackToDestructiveMigration()
                 .build().also { INSTANCE = it }
+            }
+        }
+
+        /**
+         * Schema 3 -> 4: the `agents` table gained registration/heartbeat columns.
+         *
+         * Existing rows are kept; the new columns fall back to empty strings and epoch 0
+         * (rendered as "—" in the dashboard) until the agent talks to the hub again.
+         * The column list, affinity and nullability match the [AgentKey] entity exactly.
+         */
+        val MIGRATION_3_4: Migration = object : Migration(3, 4) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE agents ADD COLUMN displayName TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE agents ADD COLUMN hubKeyHash TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE agents ADD COLUMN hubKeyMasked TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE agents ADD COLUMN lastIp TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE agents ADD COLUMN registeredAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE agents ADD COLUMN lastSeenAt INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE agents ADD COLUMN isOnline INTEGER NOT NULL DEFAULT 0")
             }
         }
     }
@@ -137,6 +162,12 @@ interface TaskDao {
     @Query("SELECT * FROM tasks ORDER BY updatedAt DESC LIMIT :limit")
     fun getRecentTasksFlow(limit: Int = 20): Flow<List<Task>>
 
+    @Query("SELECT COUNT(*) FROM tasks")
+    suspend fun count(): Int
+
+    @Query("SELECT COUNT(*) FROM tasks")
+    fun countFlow(): Flow<Int>
+
     @Query("DELETE FROM tasks WHERE taskId = :taskId")
     suspend fun deleteTask(taskId: String): Int
 }
@@ -158,6 +189,12 @@ interface MessageDao {
     /** Latest messages across all tasks — used by the hub dashboard. */
     @Query("SELECT * FROM messages ORDER BY timestamp DESC LIMIT :limit")
     fun getRecentMessagesFlow(limit: Int = 20): Flow<List<Message>>
+
+    @Query("SELECT COUNT(*) FROM messages")
+    suspend fun count(): Int
+
+    @Query("SELECT COUNT(*) FROM messages")
+    fun countFlow(): Flow<Int>
 }
 
 /**
@@ -177,8 +214,22 @@ interface AgentKeyDao {
     @Query("UPDATE agents SET status = :status WHERE agentId = :agentId")
     suspend fun updateStatus(agentId: String, status: String): Int
 
-    /** All registered agents — used by the hub dashboard. */
-    @Query("SELECT * FROM agents ORDER BY agentId ASC")
+    /** Heartbeat: bumps the last-seen timestamp and the online flag. */
+    @Query("UPDATE agents SET lastSeenAt = :now, isOnline = :online WHERE agentId = :agentId")
+    suspend fun touch(agentId: String, now: Instant, online: Boolean): Int
+
+    /** Called when the hub stops — nobody is connected any more. */
+    @Query("UPDATE agents SET isOnline = 0")
+    suspend fun markAllOffline(): Int
+
+    @Query("SELECT COUNT(*) FROM agents")
+    suspend fun count(): Int
+
+    @Query("SELECT COUNT(*) FROM agents")
+    fun countFlow(): Flow<Int>
+
+    /** All registered agents, most recently active first — used by the hub dashboard. */
+    @Query("SELECT * FROM agents ORDER BY lastSeenAt DESC, agentId ASC")
     fun getAllAgentsFlow(): Flow<List<AgentKey>>
 }
 

@@ -47,6 +47,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -64,9 +65,11 @@ import com.ridmark.agentbridgehub.data.AgentKey
 import com.ridmark.agentbridgehub.data.AppDatabase
 import com.ridmark.agentbridgehub.data.Message
 import com.ridmark.agentbridgehub.data.Task
-import com.ridmark.agentbridgehub.external.HubKeyAuth
+import com.ridmark.agentbridgehub.core.HubKeys
+import com.ridmark.agentbridgehub.core.OrchestratorBridge
 import com.ridmark.agentbridgehub.ui.theme.AgentBridgeHubTheme
 import com.ridmark.agentbridgehub.ui.theme.HubColors
+import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.time.Instant
 import java.util.Date
@@ -124,7 +127,7 @@ private enum class HubTab { HUB, SETTINGS }
 private val timestampFormat = SimpleDateFormat("dd.MM HH:mm:ss", Locale.getDefault())
 
 private fun formatTimestamp(instant: Instant?): String =
-    if (instant == null) "—" else timestampFormat.format(Date.from(instant))
+    if (instant == null || instant.toEpochMilli() <= 0L) "—" else timestampFormat.format(Date.from(instant))
 
 @Composable
 private fun HubRoot() {
@@ -133,9 +136,15 @@ private fun HubRoot() {
     val status by HubServerRuntime.status.collectAsState()
     var tab by remember { mutableStateOf(HubTab.HUB) }
 
+    val bridge = remember(database) { OrchestratorBridge(database) }
+    val scope = rememberCoroutineScope()
+
     val agents by database.agentKeyDao().getAllAgentsFlow().collectAsState(initial = emptyList())
     val tasks by database.taskDao().getRecentTasksFlow().collectAsState(initial = emptyList())
     val messages by database.messageDao().getRecentMessagesFlow().collectAsState(initial = emptyList())
+    val agentCount by database.agentKeyDao().countFlow().collectAsState(initial = 0)
+    val taskCount by database.taskDao().countFlow().collectAsState(initial = 0)
+    val messageCount by database.messageDao().countFlow().collectAsState(initial = 0)
 
     // The server is owned by the foreground service: start it once the UI is on screen.
     LaunchedEffect(Unit) {
@@ -163,11 +172,18 @@ private fun HubRoot() {
                     agents = agents,
                     tasks = tasks,
                     messages = messages,
+                    agentCount = agentCount,
+                    taskCount = taskCount,
+                    messageCount = messageCount,
                     onStart = {
                         runCatching { HubForegroundService.start(context) }
                             .onFailure { HubServerRuntime.markFailed(it.message ?: "foreground_service_start_failed") }
                     },
-                    onStop = { runCatching { HubForegroundService.stop(context) } }
+                    onStop = { runCatching { HubForegroundService.stop(context) } },
+                    onToggleBlock = { agent ->
+                        val blocked = agent.status == OrchestratorBridge.STATUS_BLOCKED
+                        scope.launch { bridge.setBlocked(agent.agentId, !blocked) }
+                    }
                 )
             } else {
                 SettingsContent(status = status, context = context)
@@ -215,8 +231,12 @@ private fun HubContent(
     agents: List<AgentKey>,
     tasks: List<Task>,
     messages: List<Message>,
+    agentCount: Int,
+    taskCount: Int,
+    messageCount: Int,
     onStart: () -> Unit,
-    onStop: () -> Unit
+    onStop: () -> Unit,
+    onToggleBlock: (AgentKey) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -225,21 +245,23 @@ private fun HubContent(
     ) {
         item { ServerCard(status = status, onStart = onStart, onStop = onStop) }
 
-        item { SectionTitle("Агенты", agents.size) }
+        item { SectionTitle("Агенты", agentCount) }
         if (agents.isEmpty()) {
             item { EmptyRow("Нет подключённых агентов. Выдайте агенту URL из настроек.") }
         } else {
-            items(agents, key = { it.id }) { agent -> AgentRow(agent) }
+            items(agents, key = { it.id }) { agent ->
+                AgentRow(agent = agent, onToggleBlock = { onToggleBlock(agent) })
+            }
         }
 
-        item { SectionTitle("Задачи", tasks.size) }
+        item { SectionTitle("Задачи", taskCount) }
         if (tasks.isEmpty()) {
             item { EmptyRow("Задач в базе нет.") }
         } else {
             items(tasks, key = { it.id }) { task -> TaskRow(task) }
         }
 
-        item { SectionTitle("Сообщения", messages.size) }
+        item { SectionTitle("Сообщения", messageCount) }
         if (messages.isEmpty()) {
             item { EmptyRow("Сообщений в базе нет.") }
         } else {
@@ -301,11 +323,30 @@ private fun ServerCard(status: HubServerStatus, onStart: () -> Unit, onStop: () 
 }
 
 @Composable
-private fun AgentRow(agent: AgentKey) {
+private fun AgentRow(agent: AgentKey, onToggleBlock: () -> Unit) {
+    val blocked = agent.status == OrchestratorBridge.STATUS_BLOCKED
+    val statusText = when {
+        blocked -> "ЗАБЛОКИРОВАН"
+        agent.isOnline -> "ОНЛАЙН"
+        else -> "ОФФЛАЙН"
+    }
+    val statusColor = when {
+        blocked -> HubColors.Error
+        agent.isOnline -> HubColors.Success
+        else -> MaterialTheme.colorScheme.onSurfaceVariant
+    }
+    val maskedKey = agent.hubKeyMasked.ifBlank { "—" }
     InfoCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                modifier = Modifier
+                    .size(8.dp)
+                    .clip(CircleShape)
+                    .background(statusColor)
+            )
+            Spacer(modifier = Modifier.width(8.dp))
             Text(
-                text = agent.agentId,
+                text = agent.displayName.ifBlank { agent.agentId },
                 style = MaterialTheme.typography.bodyMedium,
                 fontFamily = FontFamily.Monospace,
                 color = MaterialTheme.colorScheme.onSurface,
@@ -314,17 +355,29 @@ private fun AgentRow(agent: AgentKey) {
                 modifier = Modifier.weight(1f)
             )
             Text(
-                text = agent.status,
+                text = statusText,
                 style = MaterialTheme.typography.labelMedium,
-                color = if (agent.status == "ACTIVE") HubColors.Success else MaterialTheme.colorScheme.onSurfaceVariant
+                color = statusColor
             )
         }
         Spacer(modifier = Modifier.height(4.dp))
         Text(
-            text = "проект ${agent.projectId} · задача ${agent.taskId}",
+            text = "id ${agent.agentId} · ключ $maskedKey",
+            style = MaterialTheme.typography.bodySmall,
+            fontFamily = FontFamily.Monospace,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
+            text = "активность ${formatTimestamp(agent.lastSeenAt)} · проект ${agent.projectId}",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
         )
+        Spacer(modifier = Modifier.height(4.dp))
+        TextButton(onClick = onToggleBlock) {
+            Text(if (blocked) "Разблокировать" else "Заблокировать")
+        }
     }
 }
 
@@ -385,7 +438,7 @@ private fun MessageRow(message: Message) {
 
 @Composable
 private fun SettingsContent(status: HubServerStatus, context: Context) {
-    val hubKeySample = "${HubKeyAuth.HUB_KEY_PREFIX}demo"
+    val hubKeySample = "${HubKeys.PREFIX}<your-key>"
     val baseUrl = status.lanUrl
 
     LazyColumn(
@@ -426,7 +479,15 @@ private fun SettingsContent(status: HubServerStatus, context: Context) {
                 KeyValueRow("Long-poll", "$baseUrl/agent/<key>/poll?hubKey=$hubKeySample")
                 KeyValueRow("SSE", "$baseUrl/agent/<key>/sse?hubKey=$hubKeySample")
                 KeyValueRow("POST", "$baseUrl/agent/<key>/messages?hubKey=$hubKeySample")
+                KeyValueRow("История", "$baseUrl/agent/<key>/messages?hubKey=$hubKeySample")
+                KeyValueRow("Регистрация", "$baseUrl/agent/<key>/register?hubKey=$hubKeySample")
                 Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Ключ должен начинаться с ${HubKeys.PREFIX} и привязывается к агенту при первой регистрации.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                Spacer(modifier = Modifier.height(4.dp))
                 Text(
                     text = "WebSocket-эндпоинт не реализован: используйте long-polling или SSE.",
                     style = MaterialTheme.typography.bodySmall,
@@ -445,7 +506,7 @@ private fun SettingsContent(status: HubServerStatus, context: Context) {
                 Spacer(modifier = Modifier.height(8.dp))
                 KeyValueRow("Версия", "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})")
                 KeyValueRow("Пакет", BuildConfig.APPLICATION_ID)
-                KeyValueRow("Hub key prefix", HubKeyAuth.HUB_KEY_PREFIX)
+                KeyValueRow("Hub key prefix", HubKeys.PREFIX)
             }
         }
     }

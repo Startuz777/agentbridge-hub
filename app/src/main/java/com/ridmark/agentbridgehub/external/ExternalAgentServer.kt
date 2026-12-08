@@ -1,26 +1,47 @@
 package com.ridmark.agentbridgehub.external
 
 import com.ridmark.agentbridgehub.core.HUB_DEFAULT_PORT
+import com.ridmark.agentbridgehub.core.HubEventHub
+import com.ridmark.agentbridgehub.core.HubJson
+import com.ridmark.agentbridgehub.core.HubKeys
+import com.ridmark.agentbridgehub.core.HubResult
 import com.ridmark.agentbridgehub.core.HubServerRuntime
 import com.ridmark.agentbridgehub.core.OrchestratorBridge
 import io.ktor.http.ContentType
+import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
-import io.ktor.server.application.*
+import io.ktor.server.application.Application
+import io.ktor.server.application.ApplicationCall
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
-import io.ktor.server.request.*
-import io.ktor.server.response.*
-import io.ktor.server.routing.*
+import io.ktor.server.request.receiveText
+import io.ktor.server.response.header
+import io.ktor.server.response.respondText
+import io.ktor.server.response.respondTextWriter
+import io.ktor.server.routing.get
+import io.ktor.server.routing.post
+import io.ktor.server.routing.route
+import io.ktor.server.routing.routing
 import kotlinx.coroutines.CancellationException
-import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import java.io.IOException
 
 /**
  * Embedded Ktor (Netty) server exposed to external agents on port 8080.
  *
- * Endpoints that really exist: `/health`, `/agent/{key}/card`, `/agent/{key}/poll`,
- * `/agent/{key}/sse`, `POST /agent/{key}/messages`. There is **no** WebSocket endpoint,
- * so the connection card advertises long-polling / SSE only.
+ * Routes (both the `/agent/{key}/...` form and a flat form that takes `?key=`):
+ *
+ * | method | path                       | meaning                                        |
+ * |--------|----------------------------|------------------------------------------------|
+ * | GET    | `/health`                  | readiness + counters, never blocks              |
+ * | GET    | `/agent/{key}/card`        | live connection card; registers the agent       |
+ * | POST   | `/agent/{key}/register`    | explicit registration                           |
+ * | GET    | `/agent/{key}/poll`        | long-polling (`timeout` seconds)                |
+ * | GET    | `/agent/{key}/sse`         | server-sent events with keep-alive              |
+ * | GET    | `/agent/{key}/messages`    | recent message history                          |
+ * | POST   | `/agent/{key}/messages`    | store a message and queue it for delivery       |
+ *
+ * There is **no** WebSocket endpoint, so none is advertised anywhere.
  *
  * Lifecycle: created and stopped by [com.ridmark.agentbridgehub.bridges.HubForegroundService].
  * Startup is non-blocking ([startAsync]) so the service thread is never parked inside Netty.
@@ -73,7 +94,7 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
         }
     }
 
-    /** Stops the server and releases the port. Safe to call when it is not running. */
+    /** Stops the server, releases the port and unblocks every streaming handler. */
     fun stop() {
         try {
             stopAction?.invoke()
@@ -82,144 +103,286 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
         } finally {
             stopAction = null
             running = false
+            // Wake up /poll and /sse so they answer instead of hanging on a dead port.
+            HubEventHub.closeAll()
             HubServerRuntime.markStopped()
         }
     }
 
+    // ------------------------------------------------------------------ routes
+
     private fun Application.hubModule(port: Int) {
         routing {
-            get("/health") {
-                call.respondText("{\"status\":\"ok\"}", ContentType.Application.Json)
-            }
+            get("/health") { call.health(port) }
+            get("/card") { call.card(port) }
+            get("/poll") { call.poll() }
+            get("/sse") { call.sse() }
+            get("/messages") { call.listMessages() }
+            post("/messages") { call.postMessage() }
+            post("/register") { call.register() }
 
             route("/agent/{key}") {
-                get("/card") {
-                    val key = call.parameters["key"]
-                    if (key == null) {
-                        call.respond(HttpStatusCode.BadRequest, "{\"error\":\"missing key\"}")
-                        return@get
-                    }
-                    val hubKey = call.queryParameters["hubKey"]
-                    if (hubKey == null || !HubKeyAuth.isValidHubKey(hubKey)) {
-                        call.respond(HttpStatusCode.Unauthorized, "{\"error\":\"invalid hub key\"}")
-                        return@get
-                    }
-                    val card = ConnectionCard(
-                        agentKey = key,
-                        localUrl = "http://127.0.0.1:$port/agent/$key",
-                        lanUrl = "http://$lanIp:$port/agent/$key",
-                        token = HubKeyAuth.maskedKey(key),
-                        sampleLongPollCurl = "curl -s \"http://$lanIp:$port/agent/$key/poll?hubKey=$hubKey\"",
-                        sampleSseCurl = "curl -N -s \"http://$lanIp:$port/agent/$key/sse?hubKey=$hubKey\"",
-                        systemInstruction = "Use the above endpoints to poll, stream, or send messages. Include hubKey query param.",
-                        modeDescription = "Long-Polling / SSE via port $port"
-                    )
-                    // Built by hand instead of relying on a serializer for a plain data class.
-                    val cardJson = buildString {
-                        append("{")
-                        append("\"agentKey\":").append(quote(card.agentKey)).append(',')
-                        append("\"localUrl\":").append(quote(card.localUrl)).append(',')
-                        append("\"lanUrl\":").append(quote(card.lanUrl)).append(',')
-                        append("\"token\":").append(quote(card.token)).append(',')
-                        append("\"sampleLongPollCurl\":").append(quote(card.sampleLongPollCurl)).append(',')
-                        append("\"sampleSseCurl\":").append(quote(card.sampleSseCurl)).append(',')
-                        append("\"systemInstruction\":").append(quote(card.systemInstruction)).append(',')
-                        append("\"modeDescription\":").append(quote(card.modeDescription))
-                        append("}")
-                    }
-                    call.respondText(cardJson, ContentType.Application.Json)
-                }
-
-                get("/poll") {
-                    val key = call.parameters["key"]
-                    if (key == null) {
-                        call.respond(HttpStatusCode.BadRequest, "{\"error\":\"missing key\"}")
-                        return@get
-                    }
-                    val hubKey = call.queryParameters["hubKey"]
-                    if (hubKey == null || !HubKeyAuth.isValidHubKey(hubKey)) {
-                        call.respond(HttpStatusCode.Unauthorized, "{\"error\":\"invalid hub key\"}")
-                        return@get
-                    }
-                    val resp = bridgeOrchestrator?.pending(key)
-                        ?: "{\"agent\":\"$key\",\"status\":\"bridge_unavailable\"}"
-                    call.respondText(resp, ContentType.Application.Json)
-                }
-
-                get("/sse") {
-                    val key = call.parameters["key"]
-                    if (key == null) {
-                        call.respond(HttpStatusCode.BadRequest, "{\"error\":\"missing key\"}")
-                        return@get
-                    }
-                    val hubKey = call.queryParameters["hubKey"]
-                    if (hubKey == null || !HubKeyAuth.isValidHubKey(hubKey)) {
-                        call.respond(HttpStatusCode.Unauthorized, "{\"error\":\"invalid hub key\"}")
-                        return@get
-                    }
-                    // SSE stream: periodically stream real pending data from Room via bridge.pending(key).
-                    // Emits SSE formatted lines: data: {"agent":"...","status":"...","messages":N,"pending":N}\n\n
-                    val bridgeRef = bridgeOrchestrator
-                    if (bridgeRef == null) {
-                        // No bridge attached – emit an explicit error event instead of fabricated data.
-                        call.respondTextWriter(
-                            ContentType.Text.EventStream,
-                            writer = {
-                                write("data: {\"agent\":\"$key\",\"error\":\"bridge_unavailable\"}\n\n")
-                                flush()
-                            }
-                        )
-                        return@get
-                    }
-                    call.respondTextWriter(
-                        ContentType.Text.EventStream,
-                        writer = {
-                            while (true) {
-                                try {
-                                    val pending = bridgeRef.pending(key)
-                                    write("data: $pending\n\n")
-                                    flush()
-                                    delay(2000)
-                                } catch (e: IOException) {
-                                    // Client disconnected – stop streaming
-                                    break
-                                } catch (e: CancellationException) {
-                                    // Coroutine cancelled – rethrow
-                                    throw e
-                                } catch (e: Exception) {
-                                    delay(1000)
-                                }
-                            }
-                        }
-                    )
-                }
-
-                post("/messages") {
-                    val key = call.parameters["key"]
-                    if (key == null) {
-                        call.respond(HttpStatusCode.BadRequest, "{\"error\":\"missing key\"}")
-                        return@post
-                    }
-                    val hubKey = call.queryParameters["hubKey"]
-                    if (hubKey == null || !HubKeyAuth.isValidHubKey(hubKey)) {
-                        call.respond(HttpStatusCode.Unauthorized, "{\"error\":\"invalid hub key\"}")
-                        return@post
-                    }
-                    val body = call.receiveText()
-                    val resp = bridgeOrchestrator?.handleMessage(key, body)
-                        ?: "{\"error\":\"bridge_unavailable\"}"
-                    call.respondText(resp, ContentType.Application.Json)
-                }
+                get("/card") { call.card(port) }
+                get("/poll") { call.poll() }
+                get("/sse") { call.sse() }
+                get("/messages") { call.listMessages() }
+                post("/messages") { call.postMessage() }
+                post("/register") { call.register() }
             }
         }
     }
 
-    private fun quote(value: String): String {
-        val escaped = value.replace("\\", "\\\\").replace("\"", "\\\"")
-        return "\"" + escaped + "\""
+    // --------------------------------------------------------------- handlers
+
+    private suspend fun ApplicationCall.health(port: Int) {
+        val runtime = HubServerRuntime.status.value
+        val counts = runCatching { bridgeOrchestrator?.counts() }.getOrNull()
+        val uptimeSec =
+            if (runtime.startedAtEpochMs > 0L) (System.currentTimeMillis() - runtime.startedAtEpochMs) / 1000 else 0L
+        val json = buildString {
+            append('{')
+            append("\"status\":\"ok\",")
+            append("\"service\":\"agentbridge-hub\",")
+            append("\"running\":").append(runtime.running).append(',')
+            append("\"port\":").append(port).append(',')
+            append("\"uptimeSec\":").append(uptimeSec).append(',')
+            append("\"agents\":").append(counts?.agents ?: 0).append(',')
+            append("\"tasks\":").append(counts?.tasks ?: 0).append(',')
+            append("\"messages\":").append(counts?.messages ?: 0).append(',')
+            append("\"mode\":\"long-polling+sse\"")
+            append('}')
+        }
+        respondText(json, ContentType.Application.Json, HttpStatusCode.OK)
+    }
+
+    private suspend fun ApplicationCall.card(port: Int) {
+        val ok = authorized(autoRegister = true) ?: return
+        val bridge = requireBridge() ?: return
+        val agent = bridge.agentRecord(ok.agentKey)
+        if (agent == null) {
+            respondHub(HubResult.unavailable(HubJson.error("storage_failure", "agent record missing after registration")))
+            return
+        }
+
+        val key = ok.hubKey
+        val localBase = "http://127.0.0.1:$port/agent/${ok.agentKey}"
+        val lanBase = "http://$lanIp:$port/agent/${ok.agentKey}"
+        val card = ConnectionCard(
+            agentKey = ok.agentKey,
+            displayName = agent.displayName.ifBlank { agent.agentId },
+            status = agent.status,
+            hubKeyMasked = agent.hubKeyMasked.ifBlank { HubKeys.masked(key) },
+            registeredAtEpochMs = agent.registeredAt.toEpochMilli(),
+            lastSeenAtEpochMs = agent.lastSeenAt.toEpochMilli(),
+            isOnline = agent.isOnline,
+            localUrl = localBase,
+            lanUrl = lanBase,
+            healthUrl = "http://$lanIp:$port/health",
+            cardUrl = "$lanBase/card?hubKey=$key",
+            pollUrl = "$lanBase/poll?hubKey=$key&timeout=$DEFAULT_POLL_TIMEOUT_SEC",
+            sseUrl = "$lanBase/sse?hubKey=$key",
+            messagesUrl = "$lanBase/messages?hubKey=$key",
+            registerUrl = "$lanBase/register?hubKey=$key",
+            sampleLongPollCurl = "curl -s \"$lanBase/poll?hubKey=$key&timeout=$DEFAULT_POLL_TIMEOUT_SEC\"",
+            sampleSseCurl = "curl -N -s \"$lanBase/sse?hubKey=$key\"",
+            samplePostCurl = "curl -s -X POST \"$lanBase/messages?hubKey=$key\" " +
+                "-H \"Content-Type: application/json\" -d '{\"content\":\"hello\"}'",
+            systemInstruction = "Poll $lanBase/poll?hubKey=$key for tasks and events, stream " +
+                "$lanBase/sse?hubKey=$key, and POST messages to $lanBase/messages?hubKey=$key. " +
+                "Always send the hubKey query parameter.",
+            modeDescription = "Long-Polling / SSE via port $port"
+        )
+        respondText(card.toJson(), ContentType.Application.Json, HttpStatusCode.OK)
+    }
+
+    private suspend fun ApplicationCall.register() {
+        val ok = authorized(autoRegister = true) ?: return
+        val bridge = requireBridge() ?: return
+        val agent = bridge.agentRecord(ok.agentKey)
+        val json = buildString {
+            append('{')
+            append("\"agent\":").append(HubJson.esc(ok.agentKey)).append(',')
+            append("\"registered\":true,")
+            append("\"status\":").append(HubJson.esc(agent?.status ?: OrchestratorBridge.STATUS_ACTIVE)).append(',')
+            append("\"hubKeyMasked\":").append(HubJson.esc(agent?.hubKeyMasked ?: HubKeys.masked(ok.hubKey))).append(',')
+            append("\"registeredAt\":").append(agent?.registeredAt?.toEpochMilli() ?: 0L)
+            append('}')
+        }
+        respondText(json, ContentType.Application.Json, HttpStatusCode.OK)
+    }
+
+    private suspend fun ApplicationCall.poll() {
+        val ok = authorized(autoRegister = false) ?: return
+        val bridge = requireBridge() ?: return
+
+        val timeoutSec = request.queryParameters["timeout"]
+            ?.toIntOrNull()
+            ?.coerceIn(MIN_POLL_TIMEOUT_SEC, MAX_POLL_TIMEOUT_SEC)
+            ?: DEFAULT_POLL_TIMEOUT_SEC
+
+        val channel = HubEventHub.queue(ok.agentKey)
+        val event = withTimeoutOrNull(timeoutSec * 1000L) { channel.receiveCatching().getOrNull() }
+
+        if (channel.isClosedForReceive) {
+            respondHub(HubResult.unavailable(HubJson.error("server_stopped", "the hub server is shutting down")))
+            return
+        }
+        if (event != null) {
+            respondText(
+                "{\"agent\":${HubJson.esc(ok.agentKey)},\"timeout\":false,\"events\":[$event]}",
+                ContentType.Application.Json,
+                HttpStatusCode.OK
+            )
+            return
+        }
+        // Long-poll window elapsed without an event: answer with the current snapshot.
+        val snapshot = bridge.pending(ok.agentKey)
+        respondText(
+            "{\"agent\":${HubJson.esc(ok.agentKey)},\"timeout\":true,\"events\":[],\"snapshot\":$snapshot}",
+            ContentType.Application.Json,
+            HttpStatusCode.OK
+        )
+    }
+
+    private suspend fun ApplicationCall.sse() {
+        val ok = authorized(autoRegister = false) ?: return
+
+        val channel = HubEventHub.queue(ok.agentKey)
+        response.header(HttpHeaders.CacheControl, "no-cache")
+        response.header(HttpHeaders.Connection, "keep-alive")
+        response.header("X-Accel-Buffering", "no")
+        respondTextWriter(ContentType.Text.EventStream, writer = {
+            try {
+                write(": connected ${ok.agentKey}\n\n")
+                write("retry: 3000\n\n")
+                flush()
+                while (true) {
+                    val event = withTimeoutOrNull(KEEP_ALIVE_INTERVAL_MS) {
+                        channel.receiveCatching().getOrNull()
+                    }
+                    // The hub stopped: end the stream cleanly instead of hanging.
+                    if (channel.isClosedForReceive) break
+                    if (event != null) {
+                        write("data: $event\n\n")
+                    } else {
+                        write(": keep-alive\n\n")
+                    }
+                    flush()
+                }
+            } catch (e: IOException) {
+                // Client disconnected — stop streaming.
+            }
+        })
+    }
+
+    private suspend fun ApplicationCall.listMessages() {
+        val ok = authorized(autoRegister = false) ?: return
+        val bridge = requireBridge() ?: return
+        val limit = request.queryParameters["limit"]
+            ?.toIntOrNull()
+            ?.coerceIn(1, OrchestratorBridge.MAX_HISTORY)
+            ?: DEFAULT_MESSAGE_LIMIT
+        respondText(bridge.listMessages(ok.agentKey, limit), ContentType.Application.Json, HttpStatusCode.OK)
+    }
+
+    private suspend fun ApplicationCall.postMessage() {
+        val ok = authorized(autoRegister = false) ?: return
+        val bridge = requireBridge() ?: return
+
+        val body: String? = try {
+            receiveText()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            null
+        }
+        respondHub(bridge.handleMessage(ok.agentKey, body))
+    }
+
+    // ----------------------------------------------------------------- helpers
+
+    /** `200`/`202`/`4xx` + JSON body. */
+    private suspend fun ApplicationCall.respondHub(result: HubResult) {
+        respondText(result.json, ContentType.Application.Json, HttpStatusCode.fromValue(result.code))
+    }
+
+    private suspend fun ApplicationCall.requireBridge(): OrchestratorBridge? {
+        val bridge = bridgeOrchestrator
+        if (bridge == null) {
+            respondHub(HubResult.unavailable(HubJson.error("bridge_unavailable", "the hub database is not attached yet")))
+        }
+        return bridge
+    }
+
+    /**
+     * Validates the key pair and the agent record.
+     *
+     * Returns `null` after responding when the request must not proceed; the caller then
+     * simply returns. 400 for a missing key, 401 for a bad hub key, 403 for a blocked
+     * agent, 404 for an unknown agent, 503 when the database is not attached.
+     */
+    private suspend fun ApplicationCall.authorized(autoRegister: Boolean): Auth.Ok? {
+        val auth = resolveAuth()
+        if (auth is Auth.Denied) {
+            respondHub(auth.result)
+            return null
+        }
+        val ok = auth as Auth.Ok
+        val bridge = requireBridge() ?: return null
+        val gate = bridge.authorizeAgent(ok.agentKey, ok.hubKey, clientIp(), autoRegister)
+        if (gate != null) {
+            respondHub(gate)
+            return null
+        }
+        return ok
+    }
+
+    private fun ApplicationCall.resolveAuth(): Auth {
+        val agentKey = parameters["key"]?.takeIf { it.isNotBlank() }
+            ?: request.queryParameters["key"]?.takeIf { it.isNotBlank() }
+        if (agentKey == null) {
+            return Auth.Denied(
+                HubResult.badRequest(
+                    HubJson.error("missing_key", "parameter \"key\" is required (path segment or query)")
+                )
+            )
+        }
+        val hubKey = request.queryParameters["hubKey"] ?: request.queryParameters["hub_key"]
+        val rejection = HubKeys.validate(hubKey)
+        if (rejection != null) {
+            return Auth.Denied(
+                HubResult.unauthorized(
+                    HubJson.error("invalid_hub_key", "hub key rejected: ${rejection.name.lowercase()}")
+                )
+            )
+        }
+        return Auth.Ok(agentKey, hubKey.orEmpty())
+    }
+
+    private fun ApplicationCall.clientIp(): String =
+        request.headers["X-Forwarded-For"]
+            ?.substringBefore(',')
+            ?.trim()
+            .orEmpty()
+            .ifBlank { request.local.remoteHost }
+
+    /** Result of [resolveAuth]: either a validated key pair or the error to send. */
+    private sealed class Auth {
+        data class Ok(val agentKey: String, val hubKey: String) : Auth()
+        data class Denied(val result: HubResult) : Auth()
     }
 
     companion object {
+        /** Long-poll window when the client does not ask for one. */
+        const val DEFAULT_POLL_TIMEOUT_SEC = 25
+        const val MIN_POLL_TIMEOUT_SEC = 1
+        const val MAX_POLL_TIMEOUT_SEC = 55
+
+        /** Comment-only SSE frame sent when nothing happened, so proxies keep the socket open. */
+        const val KEEP_ALIVE_INTERVAL_MS = 15_000L
+
+        const val DEFAULT_MESSAGE_LIMIT = 20
+
         @Volatile
         private var INSTANCE: ExternalAgentServer? = null
 
