@@ -256,14 +256,26 @@ fun ChatScreen(
             )
         }
 
-        if ((room != null || !selectedAgent.isNullOrBlank()) && messages.isNotEmpty()) {
+        if (messages.isNotEmpty()) {
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
+                Text(
+                    text = "Сообщений: ${messages.size}",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
                 Spacer(modifier = Modifier.weight(1f))
                 TextButton(onClick = { confirmClear = true }) {
-                    Text("Очистить историю", style = MaterialTheme.typography.labelMedium)
+                    Text(
+                        text = if (room == null && selectedAgent.isNullOrBlank()) {
+                            "Очистить всё"
+                        } else {
+                            "Очистить историю"
+                        },
+                        style = MaterialTheme.typography.labelMedium
+                    )
                 }
             }
         }
@@ -351,20 +363,21 @@ fun ChatScreen(
         }
     }
 
+    val clearingAll = room == null && selectedAgent.isNullOrBlank()
     val clearTarget = room ?: selectedAgent?.takeIf { it.isNotBlank() }
-    if (confirmClear && clearTarget != null) {
-        val clearName = if (room != null) {
-            "комнаты «${groups.firstOrNull { it.groupId == room }?.name ?: room}»"
-        } else {
-            "переписки с «$clearTarget»"
+    if (confirmClear && (clearingAll || clearTarget != null)) {
+        val clearName = when {
+            clearingAll -> "всех переписок и комнат"
+            room != null -> "комнаты «${groups.firstOrNull { it.groupId == room }?.name ?: room}»"
+            else -> "переписки с «$clearTarget»"
         }
         AlertDialog(
             onDismissRequest = { confirmClear = false },
-            title = { Text("Очистить историю?") },
+            title = { Text(if (clearingAll) "Очистить всё?" else "Очистить историю?") },
             text = {
                 Text(
                     text = "Будут удалены все сообщения $clearName " +
-                        "(${messages.size} шт.). Агенты, их ключи и журнал ключа останутся. " +
+                        "(${messages.size} шт.). Агенты, их ключи и настройки останутся. " +
                         "Действие необратимо.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -375,12 +388,18 @@ fun ChatScreen(
                     onClick = {
                         confirmClear = false
                         scope.launch {
-                            val taskId = if (room != null) {
-                                OrchestratorBridge.roomTaskId(room)
-                            } else {
-                                OrchestratorBridge.taskIdFor(clearTarget)
+                            val removed = runCatching {
+                                if (clearingAll) {
+                                    database.messageDao().clearAll()
+                                } else {
+                                    val taskId = if (room != null) {
+                                        OrchestratorBridge.roomTaskId(room)
+                                    } else {
+                                        OrchestratorBridge.taskIdFor(clearTarget.orEmpty())
+                                    }
+                                    database.messageDao().clearTask(taskId)
+                                }
                             }
-                            val removed = runCatching { database.messageDao().clearTask(taskId) }
                             statusIsError = removed.isFailure
                             statusLine = removed.fold(
                                 onSuccess = { "История очищена: удалено $it сообщений." },

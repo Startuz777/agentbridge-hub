@@ -289,6 +289,10 @@ interface TaskDao {
 
     @Query("DELETE FROM tasks WHERE taskId = :taskId")
     suspend fun deleteTask(taskId: String): Int
+
+    /** Deletes every task row — the «Очистить задачи» action on the storage screen. */
+    @Query("DELETE FROM tasks")
+    suspend fun clearAll(): Int
 }
 
 /**
@@ -311,6 +315,13 @@ interface MessageDao {
      */
     @Query("DELETE FROM messages WHERE taskId = :taskId")
     suspend fun clearTask(taskId: String): Int
+
+    /**
+     * Deletes every message of every conversation — the «Очистить историю сообщений» action on
+     * the storage screen. Returns the number of deleted rows.
+     */
+    @Query("DELETE FROM messages")
+    suspend fun clearAll(): Int
 
     /**
      * Live conversation of one agent, oldest first — feeds the chat screen.
@@ -413,6 +424,14 @@ interface AgentKeyDao {
     /** Removes an agent and its registration binding (the chat history stays in `messages`). */
     @Query("DELETE FROM agents WHERE agentId = :agentId")
     suspend fun deleteAgent(agentId: String): Int
+
+    /** Every registered agent id — needed to drop the per-agent hub keys on a full reset. */
+    @Query("SELECT agentId FROM agents")
+    suspend fun allAgentIds(): List<String>
+
+    /** Deletes every agent row — the «Сбросить всё» action on the storage screen. */
+    @Query("DELETE FROM agents")
+    suspend fun clearAll(): Int
 }
 
 /**
@@ -433,6 +452,17 @@ interface KeyEventDao {
     /** Live version of [getByAgentId] — the agent card refreshes itself after every event. */
     @Query("SELECT * FROM key_events WHERE agentId = :agentId ORDER BY at DESC, id DESC LIMIT :limit")
     fun getByAgentIdFlow(agentId: String, limit: Int = 5): Flow<List<KeyEvent>>
+
+    /** Drops the journal of one agent — called when the agent itself is deleted. */
+    @Query("DELETE FROM key_events WHERE agentId = :agentId")
+    suspend fun deleteByAgentId(agentId: String): Int
+
+    /** Deletes the whole key journal — «Очистить задачи и журнал» on the storage screen. */
+    @Query("DELETE FROM key_events")
+    suspend fun clearAll(): Int
+
+    @Query("SELECT COUNT(*) FROM key_events")
+    suspend fun count(): Int
 }
 
 /**
@@ -448,6 +478,10 @@ interface TaskLockDao {
 
     @Query("DELETE FROM task_locks WHERE taskId = :taskId AND owner = :owner")
     suspend fun deleteLock(taskId: String, owner: String): Int
+
+    /** Drops every lock — part of the full reset on the storage screen. */
+    @Query("DELETE FROM task_locks")
+    suspend fun clearAll(): Int
 }
 
 /**
@@ -562,6 +596,10 @@ interface MemoryNoteDao {
     /** Live view of a group notebook, newest first. */
     @Query("SELECT * FROM memory_notes WHERE scope = :scope AND groupId = :groupId ORDER BY id DESC LIMIT :limit")
     fun groupFlow(groupId: String, scope: String, limit: Int): Flow<List<MemoryNote>>
+
+    /** Deletes every notebook record — the «Сбросить всё» action on the storage screen. */
+    @Query("DELETE FROM memory_notes")
+    suspend fun clearAll(): Int
 }
 
 /**
@@ -608,6 +646,14 @@ interface AgentGroupDao {
     /** Called when an agent is deleted: no dead memberships are left behind. */
     @Query("DELETE FROM agent_group_members WHERE agentId = :agentId")
     suspend fun deleteMembershipsOf(agentId: String): Int
+
+    /** Drops every group — the «Сбросить всё» action on the storage screen. */
+    @Query("DELETE FROM agent_groups")
+    suspend fun clearAll(): Int
+
+    /** Drops every membership — part of the same full reset. */
+    @Query("DELETE FROM agent_group_members")
+    suspend fun clearAllMembers(): Int
 
     /** Groups with their member count — the management list on the «Агенты» screen. */
     @Query(

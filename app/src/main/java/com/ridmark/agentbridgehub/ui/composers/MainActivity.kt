@@ -52,6 +52,7 @@ import com.ridmark.agentbridgehub.ui.screens.GroupsScreen
 import com.ridmark.agentbridgehub.ui.screens.ProviderScreen
 import com.ridmark.agentbridgehub.ui.screens.ProvidersScreen
 import com.ridmark.agentbridgehub.ui.screens.SettingsMenuScreen
+import com.ridmark.agentbridgehub.ui.screens.StorageScreen
 import com.ridmark.agentbridgehub.ui.theme.AgentBridgeHubTheme
 
 /**
@@ -278,6 +279,19 @@ private fun HubRoot() {
                             onOpenGroup = { openGroupId = it }
                         )
 
+                        section == "storage" -> StorageScreen(
+                            database = database,
+                            onBack = { settingsSection = null },
+                            onWiped = {
+                                // A full reset emptied every table and every preference, so any
+                                // screen-level selection that pointed at the old data goes too.
+                                settingsSection = null
+                                openProviderId = null
+                                openGroupId = null
+                                chatAgent = null
+                            }
+                        )
+
                         section == "about" -> AboutScreen(onBack = { settingsSection = null })
 
                         else -> SettingsMenuScreen(
@@ -285,6 +299,7 @@ private fun HubRoot() {
                             onOpenProviders = { settingsSection = "providers" },
                             onOpenGroups = { settingsSection = "groups" },
                             onOpenAutoReply = { settingsSection = "autoreply" },
+                            onOpenStorage = { settingsSection = "storage" },
                             onOpenAbout = { settingsSection = "about" }
                         )
                     }

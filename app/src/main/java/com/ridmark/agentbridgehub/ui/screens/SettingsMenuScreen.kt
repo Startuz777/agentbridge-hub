@@ -18,10 +18,10 @@ import com.ridmark.agentbridgehub.ui.components.MenuRow
 /**
  * «Настройки» — a short menu, not a page.
  *
- * Three rows, and each one is a different question the user can have: which models are available,
- * who answers the agents, and what this build is. The server state and the addresses live on the
- * «Хаб» screen, the per-agent key and instructions live in the agent card — duplicating either
- * here is what made the old single settings page unreadable.
+ * Each row is a different question the user can have: which models are available, who answers the
+ * agents, what is stored on the device, and what this build is. The server state and the addresses
+ * live on the «Хаб» screen, the per-agent key and instructions live in the agent card —
+ * duplicating either here is what made the old single settings page unreadable.
  */
 @Composable
 fun SettingsMenuScreen(
@@ -29,6 +29,7 @@ fun SettingsMenuScreen(
     onOpenProviders: () -> Unit,
     onOpenGroups: () -> Unit,
     onOpenAutoReply: () -> Unit,
+    onOpenStorage: () -> Unit,
     onOpenAbout: () -> Unit
 ) {
     val providers = LlmStore.providers()
@@ -84,6 +85,15 @@ fun SettingsMenuScreen(
                 subtitle = autoReplySubtitle(),
                 trailing = "›",
                 onClick = onOpenAutoReply
+            )
+        }
+
+        item {
+            MenuRow(
+                title = "Хранилище и очистка",
+                subtitle = "переписка, задачи, журнал и полный сброс",
+                trailing = "›",
+                onClick = onOpenStorage
             )
         }
 

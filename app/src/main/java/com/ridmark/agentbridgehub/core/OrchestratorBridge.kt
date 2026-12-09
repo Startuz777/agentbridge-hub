@@ -190,14 +190,14 @@ class OrchestratorBridge(private val db: AppDatabase) {
     }
 
     /**
-     * Removes an agent from the registry, drops its stored hub key and cleans up after it.
+     * Removes an agent from the registry and cleans up **everything** it left behind.
      *
-     * The `tasks`/`messages` history is a journal and is deliberately kept, but two things must not
-     * survive the agent: its **personal notebook**, which nobody could ever read again once the hub
-     * key is gone (the `memory_notes` table has no foreign key, so the rows would be plain
-     * orphans), and its **group memberships**, which would otherwise leave dead entries in every
-     * member list. Shared records the agent wrote into a group notebook stay: they belong to that
-     * group's history, not to the agent.
+     * Earlier this kept the agent's `tasks`/`messages` history and its key journal as a "journal",
+     * but nothing could ever read them again once the hub key was gone: the task counter only grew,
+     * the chat history belonged to nobody, and the journal rows were pure orphans. All of it now
+     * goes with the agent, together with its **personal notebook** and its **group memberships**
+     * (which would otherwise leave dead entries in every member list). Shared records the agent
+     * wrote into a group notebook stay: they belong to that group's history, not to the agent.
      *
      * A later `GET /agent/{id}/card` with any valid key therefore registers the id again as a brand
      * new agent (no previous binding is left to match against).
@@ -208,19 +208,18 @@ class OrchestratorBridge(private val db: AppDatabase) {
         if (db.agentKeyDao().getByAgentId(agentId) == null) return false
         db.agentKeyDao().deleteAgent(agentId)
         HubKeyStore.remove(agentId)
-        val notes = runCatching {
+        runCatching {
             db.memoryNoteDao().deleteByAgent(agentId, MemoryNotebook.SCOPE_PRIVATE)
-        }.getOrDefault(0)
-        val memberships = runCatching {
+        }
+        runCatching {
             db.agentGroupDao().deleteMembershipsOf(agentId)
-        }.getOrDefault(0)
-        // Logged after the row is gone: the journal has no foreign key, so this entry survives.
-        logKeyEvent(
-            agentId,
-            EVENT_DELETED,
-            "агент удалён из реестра, ключ удалён; личная тетрадь удалена (записей: $notes), " +
-                "выход из групп: $memberships"
-        )
+        }
+        // The internal bookkeeping that used to outlive the agent: its task row, its conversation
+        // and its key journal. No foreign key ties them to `agents`, so nothing else would ever
+        // remove them.
+        runCatching { db.messageDao().clearTask(taskIdFor(agentId)) }
+        runCatching { db.taskDao().deleteTask(taskIdFor(agentId)) }
+        runCatching { db.keyEventDao().deleteByAgentId(agentId) }
         return true
     }
 

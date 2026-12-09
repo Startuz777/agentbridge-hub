@@ -763,16 +763,6 @@ private fun keyEventLabel(event: String): String = when (event) {
     else -> event
 }
 
-/** Short label of a key-journal event. */
-private fun eventLabel(event: String): String = when (event) {
-    OrchestratorBridge.EVENT_CREATED -> "создан"
-    OrchestratorBridge.EVENT_ROTATED -> "ключ сменён"
-    OrchestratorBridge.EVENT_DELETED -> "удалён"
-    OrchestratorBridge.EVENT_BLOCKED -> "заблокирован"
-    OrchestratorBridge.EVENT_UNBLOCKED -> "разблокирован"
-    else -> event
-}
-
 /**
  * «Группы агента»: the groups the agent belongs to, with its right to speak in each of them.
  *
