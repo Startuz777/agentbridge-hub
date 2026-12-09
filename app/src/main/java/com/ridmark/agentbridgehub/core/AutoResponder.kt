@@ -47,8 +47,11 @@ object AutoResponder {
     /** How much of the conversation is sent to the provider. */
     private const val HISTORY_LIMIT = 20
 
-    /** Upper bound of the generated answer; also keeps the request body well-formed. */
-    private const val MAX_TOKENS = 800
+    /**
+     * Output budget used when a caller does not pass one (the provider screen always passes the
+     * provider's own value — a reasoning model needs far more than a chat model).
+     */
+    private const val MAX_TOKENS = LlmStore.DEFAULT_MAX_TOKENS
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -165,15 +168,32 @@ object AutoResponder {
     suspend fun testConnection(): String {
         val config = LlmStore.config()
             ?: throw IllegalStateException("не настроено: ${LlmStore.missingReason()}")
-        return testConnection(config.baseUrl, config.model, config.apiKey)
+        return testConnection(
+            baseUrl = config.baseUrl,
+            model = config.model,
+            apiKey = config.apiKey,
+            maxTokens = config.maxTokens,
+            temperature = config.temperature,
+            reasoning = config.reasoning
+        )
     }
 
     /**
      * Same probe, for a provider the user is still editing: the provider screen can validate an
      * address/model/key before they are saved and made active, which is the only way the "test"
      * button can be useful while filling the form in.
+     *
+     * The model settings are passed through as well, so the probe fails exactly where a real reply
+     * would fail — a reasoning model given too small a budget answers with `content: null`.
      */
-    suspend fun testConnection(baseUrl: String, model: String, apiKey: String): String {
+    suspend fun testConnection(
+        baseUrl: String,
+        model: String,
+        apiKey: String,
+        maxTokens: Int = MAX_TOKENS,
+        temperature: Double = LlmStore.DEFAULT_TEMPERATURE,
+        reasoning: String = ""
+    ): String {
         if (baseUrl.isBlank()) throw IllegalStateException("не задан адрес провайдера")
         if (model.isBlank()) throw IllegalStateException("не задана модель")
         val client = HttpClientFactory.create()
@@ -190,9 +210,9 @@ object AutoResponder {
                 ChatRequest(
                     model = model,
                     messages = listOf(ChatMessage("user", "Ответь одним словом: работает")),
-                    // Same budget as a real reply: a stingier probe would fail models the reply
-                    // path handles (reasoning models spend it all on `reasoning` first).
-                    maxTokens = MAX_TOKENS
+                    temperature = temperature,
+                    maxTokens = maxTokens,
+                    reasoningEffort = reasoning.ifBlank { null }
                 )
             )
             val choice = response.choices?.firstOrNull()
@@ -247,7 +267,13 @@ object AutoResponder {
         val client = HttpClientFactory.create()
         return try {
             val response = OpenAiCompatibleClient(config.asProviderConfig(), client).chat(
-                ChatRequest(model = config.model, messages = messages, maxTokens = MAX_TOKENS)
+                ChatRequest(
+                    model = config.model,
+                    messages = messages,
+                    temperature = config.temperature,
+                    maxTokens = config.maxTokens,
+                    reasoningEffort = config.reasoning.ifBlank { null }
+                )
             )
             val choice = response.choices?.firstOrNull()
             choice?.message?.content?.trim()?.takeIf { it.isNotEmpty() }

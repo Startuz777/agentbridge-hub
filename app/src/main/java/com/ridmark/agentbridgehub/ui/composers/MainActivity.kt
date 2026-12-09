@@ -46,7 +46,6 @@ import com.ridmark.agentbridgehub.ui.screens.AgentsScreen
 import com.ridmark.agentbridgehub.ui.screens.ChatScreen
 import com.ridmark.agentbridgehub.ui.screens.HubOverviewScreen
 import com.ridmark.agentbridgehub.ui.screens.AboutScreen
-import com.ridmark.agentbridgehub.ui.screens.AgentConnectionScreen
 import com.ridmark.agentbridgehub.ui.screens.AutoReplyScreen
 import com.ridmark.agentbridgehub.ui.screens.ProviderScreen
 import com.ridmark.agentbridgehub.ui.screens.ProvidersScreen
@@ -246,39 +245,29 @@ private fun HubRoot() {
                             onBack = { openProviderId = null }
                         )
 
-                        section == null -> SettingsMenuScreen(
-                            status = status,
-                            onOpenProviders = { settingsSection = "providers" },
-                            onOpenLocalModel = { settingsSection = "local" },
-                            onOpenAutoReply = { settingsSection = "autoreply" },
-                            onOpenConnection = { settingsSection = "connection" },
-                            onOpenAbout = { settingsSection = "about" }
-                        )
-
                         section == "providers" -> ProvidersScreen(
-                            localOnly = false,
-                            onBack = { settingsSection = null },
-                            onOpenProvider = { openProviderId = it }
-                        )
-
-                        section == "local" -> ProvidersScreen(
-                            localOnly = true,
                             onBack = { settingsSection = null },
                             onOpenProvider = { openProviderId = it }
                         )
 
                         section == "autoreply" -> AutoReplyScreen(
-                            onBack = { settingsSection = null },
-                            onOpenProviders = { settingsSection = "providers" }
-                        )
-
-                        section == "connection" -> AgentConnectionScreen(
                             status = status,
-                            context = context,
-                            onBack = { settingsSection = null }
+                            onBack = { settingsSection = null },
+                            onOpenProviders = { settingsSection = "providers" },
+                            onOpenAgents = {
+                                settingsSection = null
+                                route = HubTab.AGENTS.route
+                            }
                         )
 
-                        else -> AboutScreen(onBack = { settingsSection = null })
+                        section == "about" -> AboutScreen(onBack = { settingsSection = null })
+
+                        else -> SettingsMenuScreen(
+                            status = status,
+                            onOpenProviders = { settingsSection = "providers" },
+                            onOpenAutoReply = { settingsSection = "autoreply" },
+                            onOpenAbout = { settingsSection = "about" }
+                        )
                     }
                 }
             }

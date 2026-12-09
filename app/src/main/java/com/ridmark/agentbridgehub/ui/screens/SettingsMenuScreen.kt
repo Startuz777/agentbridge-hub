@@ -16,25 +16,22 @@ import com.ridmark.agentbridgehub.data.LlmStore
 import com.ridmark.agentbridgehub.ui.components.MenuRow
 
 /**
- * «Настройки» — a short menu, one row per topic, instead of one long page with everything on it.
+ * «Настройки» — a short menu, not a page.
  *
- * Each row opens its own screen (see `SettingsRoute`), so a change never requires scrolling past
- * unrelated blocks. Every subtitle is computed from the live state, so the menu itself answers the
- * questions a user actually has ("is the auto-reply on?", "which provider is active?", "can another
- * device reach the hub?") without opening anything.
+ * Three rows, and each one is a different question the user can have: which models are available,
+ * who answers the agents, and what this build is. The server state and the addresses live on the
+ * «Хаб» screen, the per-agent key and instructions live in the agent card — duplicating either
+ * here is what made the old single settings page unreadable.
  */
 @Composable
 fun SettingsMenuScreen(
     status: HubServerStatus,
     onOpenProviders: () -> Unit,
-    onOpenLocalModel: () -> Unit,
     onOpenAutoReply: () -> Unit,
-    onOpenConnection: () -> Unit,
     onOpenAbout: () -> Unit
 ) {
     val providers = LlmStore.providers()
     val active = LlmStore.activeProvider()
-    val localCount = providers.count { it.isLocal }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -49,7 +46,8 @@ fun SettingsMenuScreen(
                     color = MaterialTheme.colorScheme.onSurface
                 )
                 Text(
-                    text = "Выберите раздел — каждый открывается отдельным экраном.",
+                    text = "Состояние сервера и адреса — на экране «Хаб», ключ и инструкция агента — " +
+                        "в его карточке на экране «Агенты».",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -59,9 +57,11 @@ fun SettingsMenuScreen(
         item {
             MenuRow(
                 title = "Провайдеры моделей",
-                subtitle = when {
-                    providers.isEmpty() -> "пока ничего не добавлено"
-                    else -> "${providers.size} шт. · активен: ${active?.title.orEmpty().ifBlank { "—" }}"
+                subtitle = if (providers.isEmpty()) {
+                    "не добавлено ни одного — добавьте облачный сервис или свой адрес"
+                } else {
+                    val name = active?.let { it.title.ifBlank { it.preset.title } } ?: "не выбран"
+                    providers.size.toString() + " шт. · активен: " + name
                 },
                 trailing = "›",
                 onClick = onOpenProviders
@@ -70,26 +70,8 @@ fun SettingsMenuScreen(
 
         item {
             MenuRow(
-                title = "Модель из другого приложения",
-                subtitle = if (localCount == 0) {
-                    "Ollama, LM Studio и любой сервер на этом телефоне"
-                } else {
-                    "$localCount шт. на этом телефоне"
-                },
-                trailing = "›",
-                onClick = onOpenLocalModel
-            )
-        }
-
-        item {
-            MenuRow(
                 title = "Авто-ответ агента",
-                subtitle = if (LlmStore.enabled()) {
-                    val model = active?.let { LlmStore.effectiveModel(it) }.orEmpty()
-                    "включён · " + model.ifBlank { "провайдер не настроен" }
-                } else {
-                    "выключен — агенты отвечают только по вашему сообщению"
-                },
+                subtitle = autoReplySubtitle(),
                 trailing = "›",
                 onClick = onOpenAutoReply
             )
@@ -97,24 +79,25 @@ fun SettingsMenuScreen(
 
         item {
             MenuRow(
-                title = "Подключение агентов",
-                subtitle = "порт ${status.port} · " + if (status.lanAvailable) {
-                    "LAN ${status.lanIp}"
-                } else {
-                    "LAN недоступен (нет Wi-Fi)"
-                },
-                trailing = "›",
-                onClick = onOpenConnection
-            )
-        }
-
-        item {
-            MenuRow(
                 title = "О приложении",
-                subtitle = "v${BuildConfig.VERSION_NAME} (build ${BuildConfig.VERSION_CODE})",
+                subtitle = "v" + BuildConfig.VERSION_NAME + " (build " + BuildConfig.VERSION_CODE + ")" +
+                    " · сервер " + if (status.running) "запущен" else "остановлен",
                 trailing = "›",
                 onClick = onOpenAbout
             )
+        }
+    }
+}
+
+/** One line telling the user who will answer, without opening the section. */
+private fun autoReplySubtitle(): String {
+    val provider = LlmStore.activeProvider()
+    return when (LlmStore.responderMode()) {
+        LlmStore.ResponderMode.APP -> "отвечает агент из другого приложения на телефоне"
+        LlmStore.ResponderMode.LAPTOP -> "отвечает агент на ноутбуке по Wi-Fi"
+        LlmStore.ResponderMode.BUILTIN -> {
+            val model = provider?.let { LlmStore.effectiveModel(it) } ?: "провайдер не выбран"
+            (if (LlmStore.enabled()) "включён · " else "выключен · ") + model
         }
     }
 }

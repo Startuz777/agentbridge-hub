@@ -30,7 +30,13 @@ data class ChatRequest(
     val model: String,
     val messages: List<ChatMessage>,
     val temperature: Double = 0.7,
-    @SerialName("max_tokens") val maxTokens: Int? = null
+    @SerialName("max_tokens") val maxTokens: Int? = null,
+    /**
+     * Optional reasoning effort (`low`/`medium`/`high`), sent as `reasoning_effort` — the field
+     * OpenAI and OpenRouter both accept. Left `null` it is not encoded at all (`encodeDefaults`
+     * is off), so a provider that has never heard of it never sees it.
+     */
+    @SerialName("reasoning_effort") val reasoningEffort: String? = null
 )
 
 @Serializable

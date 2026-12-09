@@ -172,28 +172,34 @@ fun ChatScreen(
                         room != null -> {
                             val delivered = hubIntField(hubResult.json, "delivered") ?: 0
                             statusLine = when {
-                                !LlmStore.enabled() ->
-                                    "Отправлено в комнату — доставлено участникам: $delivered. " +
-                                        "Счётчик реплик агентов сброшен."
                                 // «СТОП ВСЁ» gates the agent path, so a round would be empty.
                                 stopped ->
                                     "Отправлено в комнату — доставлено участникам: $delivered. " +
                                         "Агенты остановлены (СТОП ВСЁ) — авто-ответ не запускается."
-                                else -> {
+                                LlmStore.autoReplyActive() -> {
                                     AutoResponder.replyToRoom(room, bridge)
                                     "Отправлено в комнату — доставлено участникам: $delivered. " +
                                         "Агенты отвечают…"
                                 }
+                                LlmStore.responderMode() == LlmStore.ResponderMode.BUILTIN ->
+                                    "Отправлено в комнату — доставлено участникам: $delivered. " +
+                                        "Авто-ответ выключен («Авто-ответ агента»)."
+                                else ->
+                                    "Отправлено в комнату — доставлено участникам: $delivered. " +
+                                        "Отвечает внешний агент."
                             }
                         }
-                        LlmStore.enabled() -> {
+                        LlmStore.autoReplyActive() -> {
                             // Mode A: the app answers as the agent (see core/AutoResponder).
                             statusLine = "Отправлено агенту «$agent» — агент отвечает…"
                             AutoResponder.reply(agent.orEmpty(), bridge)
                         }
-                        else -> {
+                        LlmStore.responderMode() == LlmStore.ResponderMode.BUILTIN -> {
                             statusLine = "Отправлено агенту «$agent» — сохранено в Room и поставлено " +
-                                "в очередь доставки. Авто-ответ выключен («Настройки»)."
+                                "в очередь доставки. Авто-ответ выключен («Авто-ответ агента»)."
+                        }
+                        else -> {
+                            statusLine = "Отправлено агенту «$agent» — отвечает внешний агент."
                         }
                     }
                 }

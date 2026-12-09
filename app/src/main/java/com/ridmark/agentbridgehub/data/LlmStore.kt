@@ -12,22 +12,20 @@ import java.util.UUID
  *
  * Commit 34 replaced the single hard-coded configuration with a **list** of providers, the way a
  * model manager is normally organised: several entries, one of them active, each with its own
- * address, model and key. [Preset.kind] separates the two situations the user meets — a cloud
- * service that needs a key (OpenRouter, OpenAI, DeepSeek, Groq) and a model served by another app
- * **on this phone** (Ollama, LM Studio), which normally has no auth at all.
+ * address, model, key and model settings. Commit 35 removed the second, confusing way of adding a
+ * provider (a separate "model from another app" list) — the list below is the only place providers
+ * are created, and whether a key is required follows from the address: a model on this phone is
+ * reached at `127.0.0.1` and normally has no auth at all.
  *
- * Only **OpenAI-compatible** chat completions are wired: that single protocol covers all of the
- * above and anything else that speaks `/chat/completions`.
+ * Only **OpenAI-compatible** chat completions are wired: that single protocol covers every type
+ * offered here and anything else that speaks `/chat/completions`. Types that need a different
+ * protocol (Anthropic, Gemini) are deliberately absent rather than present and broken.
  */
 object LlmStore {
 
-    /** Where the model actually runs — decides the wording and whether a key is required. */
-    enum class Kind { CLOUD, LOCAL }
-
-    /** Wire protocol of the provider. Only OpenAI-compatible endpoints are supported today. */
+    /** Endpoint family of the provider; every entry speaks the OpenAI-compatible protocol. */
     enum class Preset(
         val title: String,
-        val kind: Kind,
         val baseUrl: String,
         val defaultModel: String,
         val hint: String
@@ -35,30 +33,23 @@ object LlmStore {
         // A :free model on purpose: an OpenRouter key without credits answers 402 on every paid
         // model, which is exactly the trap a fresh install would fall into.
         OPENROUTER(
-            "OpenRouter", Kind.CLOUD, "https://openrouter.ai/api/v1",
+            "OpenRouter", "https://openrouter.ai/api/v1",
             "nvidia/nemotron-3-ultra-550b-a55b:free",
             "Ключ из личного кабинета OpenRouter. Без кредитов работают только модели с «:free»."
         ),
-        OPENAI("OpenAI", Kind.CLOUD, "https://api.openai.com/v1", "gpt-4o-mini", "Ключ платный."),
+        OPENAI("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini", "Ключ платный."),
         DEEPSEEK(
-            "DeepSeek", Kind.CLOUD, "https://api.deepseek.com/v1", "deepseek-chat",
+            "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat",
             "OpenAI-совместимый API."
         ),
         GROQ(
-            "Groq", Kind.CLOUD, "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile",
+            "Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile",
             "Быстрые модели, часть — бесплатно."
         ),
-        OLLAMA(
-            "Ollama на телефоне", Kind.LOCAL, "http://127.0.0.1:11434/v1", "llama3.1",
-            "Модель запущена в другом приложении на этом же телефоне. Ключ обычно не нужен."
-        ),
-        LM_STUDIO(
-            "LM Studio / другое приложение", Kind.LOCAL, "http://127.0.0.1:1234/v1", "",
-            "Любое приложение на этом телефоне, отдающее OpenAI-совместимый /chat/completions."
-        ),
         CUSTOM(
-            "Свой адрес", Kind.CLOUD, "", "",
-            "Любой OpenAI-совместимый сервер: адрес, модель и ключ вводятся вручную."
+            "Свой адрес", "", "",
+            "Любой OpenAI-совместимый сервер: облако, ноутбук в той же сети или модель, " +
+                "запущенная на этом телефоне (например http://127.0.0.1:11434/v1)."
         );
 
         companion object {
@@ -67,17 +58,41 @@ object LlmStore {
         }
     }
 
-    /** One configured provider. [apiKey] is stored encrypted and only ever shown as a mask. */
+    /**
+     * True when [baseUrl] points at this device. Such a provider needs no API key — a model served
+     * by another app on the phone normally has no auth at all — and it is also the only case where
+     * plain `http://` is allowed by the app's network security config.
+     */
+    fun isLoopback(baseUrl: String): Boolean {
+        val url = baseUrl.trim().lowercase()
+        return url.startsWith("http://127.0.0.1") || url.startsWith("http://localhost") ||
+            url.startsWith("https://127.0.0.1") || url.startsWith("https://localhost")
+    }
+
+    /**
+     * One configured provider — the shape Minis uses for a provider instance: a label, a type, a
+     * credential and the model settings the request is built from.
+     *
+     * [apiKey] is stored encrypted and only ever shown as a mask. The three model fields are what
+     * the OpenAI-compatible request carries beyond the model id: the output budget, the sampling
+     * temperature and the optional reasoning effort. They live on the provider (not globally)
+     * because the useful values differ per model — a reasoning model needs a much larger budget
+     * than a chat model, and that was a real failure before this commit.
+     */
     data class Provider(
         val id: String,
         val title: String,
         val preset: Preset,
         val baseUrl: String,
         val model: String,
-        val apiKey: String = ""
+        val apiKey: String = "",
+        val maxTokens: Int = DEFAULT_MAX_TOKENS,
+        val temperature: Double = DEFAULT_TEMPERATURE,
+        /** `""` = whatever the model does by default; otherwise `low`/`medium`/`high`. */
+        val reasoning: String = ""
     ) {
-        val kind: Kind get() = preset.kind
-        val isLocal: Boolean get() = kind == Kind.LOCAL
+        /** True when the address points at this device, so no key is required. */
+        val isLocal: Boolean get() = isLoopback(baseUrl.trim().ifBlank { preset.baseUrl })
     }
 
     /** Everything the auto-responder needs for one chat completion request. */
@@ -85,19 +100,47 @@ object LlmStore {
         val baseUrl: String,
         val model: String,
         val apiKey: String,
-        val systemPrompt: String
+        val systemPrompt: String,
+        val maxTokens: Int,
+        val temperature: Double,
+        val reasoning: String
     )
+
+    /**
+     * Who is supposed to answer an agent in this hub.
+     *
+     * [BUILTIN] is the in-app responder (Mode A): the phone itself calls the provider.
+     * [APP] and [LAPTOP] mean an external agent answers — one running in another app on this
+     * phone, or on a computer reached over Wi-Fi. In those two modes the app must **not** answer
+     * on its own, otherwise a human message would get two different replies.
+     */
+    enum class ResponderMode { BUILTIN, APP, LAPTOP;
+        companion object {
+            fun fromId(id: String?): ResponderMode =
+                entries.firstOrNull { it.name == id } ?: BUILTIN
+        }
+    }
 
     private const val K_ENABLED = "llm_enabled"
     private const val K_SYSTEM = "llm_system"
     private const val K_PROVIDERS = "llm_providers_json"
     private const val K_ACTIVE = "llm_active_provider"
+    private const val K_RESPONDER = "llm_responder_mode"
 
     // The single-provider layout used before Commit 34; read once and migrated, never written.
     private const val K_LEGACY_PRESET = "llm_preset"
     private const val K_LEGACY_BASE_URL = "llm_base_url"
     private const val K_LEGACY_MODEL = "llm_model"
     private const val K_LEGACY_API_KEY = "llm_api_key"
+
+    /** Output budget of a reply when the provider does not say otherwise. */
+    const val DEFAULT_MAX_TOKENS = 800
+
+    /** Sampling temperature when the provider does not say otherwise (the API's own default). */
+    const val DEFAULT_TEMPERATURE = 0.7
+
+    /** Effort levels offered for `reasoning_effort`; `""` (first) means "do not send it". */
+    val REASONING_LEVELS = listOf("", "low", "medium", "high")
 
     /** Default system prompt; the user can override it in the auto-reply screen. */
     const val DEFAULT_SYSTEM_PROMPT =
@@ -113,6 +156,21 @@ object LlmStore {
     fun enabled(): Boolean = bool(K_ENABLED, false)
 
     fun setEnabled(value: Boolean) = setBool(K_ENABLED, value)
+
+    /** Which responder the user chose (built-in model, another app on the phone, a laptop). */
+    fun responderMode(): ResponderMode =
+        ResponderMode.fromId(SecretsManager.getString(K_RESPONDER))
+
+    fun setResponderMode(mode: ResponderMode) =
+        SecretsManager.putString(K_RESPONDER, mode.name)
+
+    /**
+     * True only when the in-app responder should actually run: switched on, set to [BUILTIN] and
+     * pointed at a complete provider. The chat screens gate on this, so choosing an external
+     * agent cannot produce a second, competing answer.
+     */
+    fun autoReplyActive(): Boolean =
+        enabled() && responderMode() == ResponderMode.BUILTIN && config() != null
 
     fun systemPrompt(): String =
         SecretsManager.getString(K_SYSTEM)?.takeIf { it.isNotBlank() } ?: DEFAULT_SYSTEM_PROMPT
@@ -144,7 +202,13 @@ object LlmStore {
                     preset = Preset.fromId(o.optString("preset")),
                     baseUrl = o.optString("baseUrl"),
                     model = o.optString("model"),
-                    apiKey = o.optString("apiKey")
+                    apiKey = o.optString("apiKey"),
+                    maxTokens = o.optInt("maxTokens", DEFAULT_MAX_TOKENS)
+                        .takeIf { it > 0 } ?: DEFAULT_MAX_TOKENS,
+                    temperature = o.optDouble("temperature", DEFAULT_TEMPERATURE)
+                        .takeIf { !it.isNaN() } ?: DEFAULT_TEMPERATURE,
+                    reasoning = o.optString("reasoning").takeIf { REASONING_LEVELS.contains(it) }
+                        .orEmpty()
                 )
             }
         }.getOrDefault(emptyList())
@@ -161,6 +225,9 @@ object LlmStore {
                     .put("baseUrl", provider.baseUrl)
                     .put("model", provider.model)
                     .put("apiKey", provider.apiKey)
+                    .put("maxTokens", provider.maxTokens)
+                    .put("temperature", provider.temperature)
+                    .put("reasoning", provider.reasoning)
             )
         }
         SecretsManager.putString(K_PROVIDERS, array.toString())
@@ -274,7 +341,10 @@ object LlmStore {
             baseUrl = effectiveBaseUrl(provider),
             model = effectiveModel(provider),
             apiKey = provider.apiKey.trim(),
-            systemPrompt = systemPrompt()
+            systemPrompt = systemPrompt(),
+            maxTokens = provider.maxTokens,
+            temperature = provider.temperature,
+            reasoning = provider.reasoning
         )
     }
 
