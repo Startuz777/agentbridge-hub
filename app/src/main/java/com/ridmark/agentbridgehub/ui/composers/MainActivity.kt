@@ -144,7 +144,6 @@ private fun HubRoot() {
     var chatAgent by rememberSaveable { mutableStateOf<String?>(null) }
 
     val agents by database.agentKeyDao().getAllAgentsFlow().collectAsState(initial = emptyList())
-    val tasks by database.taskDao().getRecentTasksFlow().collectAsState(initial = emptyList())
     val messages by database.messageDao().getRecentMessagesFlow().collectAsState(initial = emptyList())
     val agentCount by database.agentKeyDao().countFlow().collectAsState(initial = 0)
     val messageCount by database.messageDao().countFlow().collectAsState(initial = 0)
@@ -233,7 +232,6 @@ private fun HubRoot() {
 
                 HubTab.AGENTS -> AgentsScreen(
                     agents = agents,
-                    tasks = tasks,
                     status = status,
                     bridge = bridge,
                     onOpenChat = { agentKey ->

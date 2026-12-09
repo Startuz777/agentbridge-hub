@@ -4,6 +4,8 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.content.Context
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -18,6 +20,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -39,6 +42,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.ridmark.agentbridgehub.core.AgentGroups
+import com.ridmark.agentbridgehub.core.AgentRoles
 import com.ridmark.agentbridgehub.core.AgentTaskBrief
 import com.ridmark.agentbridgehub.core.ConnectionCheck
 import com.ridmark.agentbridgehub.core.ConnectionCheckItem
@@ -53,7 +57,6 @@ import com.ridmark.agentbridgehub.data.GroupOverview
 import com.ridmark.agentbridgehub.data.HubKeyStore
 import com.ridmark.agentbridgehub.data.KeyEvent
 import com.ridmark.agentbridgehub.data.MemoryNote
-import com.ridmark.agentbridgehub.data.Task
 import com.ridmark.agentbridgehub.external.LanIpDetector
 import com.ridmark.agentbridgehub.ui.components.EmptyRow
 import com.ridmark.agentbridgehub.ui.components.InfoCard
@@ -88,7 +91,6 @@ private const val NOTEBOOK_PREVIEW = 5
 @Composable
 fun AgentsScreen(
     agents: List<AgentKey>,
-    tasks: List<Task>,
     status: HubServerStatus,
     bridge: OrchestratorBridge,
     onOpenChat: (String) -> Unit
@@ -103,6 +105,7 @@ fun AgentsScreen(
     var revealTitle by rememberSaveable { mutableStateOf("Агент создан") }
     var rotateTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    var roleTarget by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Groups own the shared notebooks, so they live on the same screen as the agents that fill
     // them. The list comes straight from Room: a new group appears without a manual refresh.
@@ -135,7 +138,6 @@ fun AgentsScreen(
             items(agents, key = { "agent-${it.id}" }) { agent ->
                 AgentCard(
                     agent = agent,
-                    task = tasks.firstOrNull { it.taskId == agent.taskId },
                     status = status,
                     bridge = bridge,
                     expanded = expandedAgent == agent.agentId,
@@ -150,6 +152,7 @@ fun AgentsScreen(
                         }
                     },
                     onOpenChat = { onOpenChat(agent.agentId) },
+                    onEditRole = { roleTarget = agent.agentId },
                     onRotate = { rotateTarget = agent.agentId },
                     onDelete = { deleteTarget = agent.agentId }
                 )
@@ -282,16 +285,37 @@ fun AgentsScreen(
     }
 
     val revealKey = createdKey
-    if (revealKey != null) {
-        CreatedAgentDialog(
+    if (revealKey != null) {        CreatedAgentDialog(
             title = revealTitle,
             agentId = createdAgentId.orEmpty(),
+            displayName = agents.firstOrNull { it.agentId == createdAgentId }
+                ?.displayName.orEmpty(),
+            roleTitle = agents.firstOrNull { it.agentId == createdAgentId }
+                ?.let { roleLabel(it) }.orEmpty(),
             hubKey = revealKey,
             status = status,
             onDismiss = {
                 createdKey = null
                 createdAgentId = null
             }
+        )
+    }
+
+    // Role editor: the role carries rights, so it is edited in its own dialog with the effect of
+    // each choice spelled out — never as a bare dropdown in a long card.
+    val roleAgent = agents.firstOrNull { it.agentId == roleTarget }
+    if (roleAgent != null) {
+        RoleDialog(
+            agent = roleAgent,
+            onSave = { kind, title ->
+                val target = roleAgent.agentId
+                roleTarget = null
+                scope.launch {
+                    val ok = runCatching { bridge.setRole(target, kind, title) }.getOrDefault(false)
+                    actionError = if (ok) null else "Не удалось сохранить роль агента $target"
+                }
+            },
+            onDismiss = { roleTarget = null }
         )
     }
 }
@@ -325,6 +349,78 @@ private fun ConfirmDialog(
 }
 
 /** Name prompt opened by «＋ Добавить агента». */
+/**
+ * Role editor for one agent.
+ *
+ * The role is a permission, not a label, so the dialog spells out what each choice does instead of
+ * leaving the user to guess: a coordinator may hand out work («@имя» opens the floor for the member
+ * it names), an observer only reads.
+ */
+@Composable
+private fun RoleDialog(
+    agent: AgentKey,
+    onSave: (String, String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var kind by remember(agent.agentId) { mutableStateOf(AgentRoles.fromId(agent.roleKind)) }
+    var title by remember(agent.agentId) {
+        mutableStateOf(agent.roleTitle.ifBlank { AgentRoles.defaultTitle(agent.roleKind) })
+    }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Роль агента") },
+        text = {
+            Column {
+                Text(
+                    text = "Роль даёт права: координатор может давать задания другим агентам, " +
+                        "наблюдатель только читает. Человек сохраняет все права при любой роли.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                VSpace(8.dp)
+                Row(
+                    modifier = Modifier.horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    AgentRoles.ORDER.forEach { id ->
+                        FilterChip(
+                            selected = kind == id,
+                            onClick = {
+                                val previousDefault = AgentRoles.defaultTitle(kind)
+                                kind = id
+                                if (title.isBlank() || title == previousDefault) {
+                                    title = AgentRoles.defaultTitle(id)
+                                }
+                            },
+                            label = { Text(AgentRoles.label(id), maxLines = 1) }
+                        )
+                    }
+                }
+                VSpace(6.dp)
+                Text(
+                    text = AgentRoles.hint(kind),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                VSpace(8.dp)
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("Название роли") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(kind, title) }) { Text("Сохранить") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Отмена") }
+        }
+    )
+}
+
 @Composable
 private fun CreateAgentDialog(
     onDismiss: () -> Unit,
@@ -374,6 +470,8 @@ private fun CreateAgentDialog(
 private fun CreatedAgentDialog(
     title: String = "Агент создан",
     agentId: String,
+    displayName: String,
+    roleTitle: String,
     hubKey: String,
     status: HubServerStatus,
     onDismiss: () -> Unit
@@ -429,7 +527,7 @@ private fun CreatedAgentDialog(
                         copyToClipboard(
                             context,
                             "AgentBridge connection package",
-                            buildConnectionPackage(agentId, hubKey, status)
+                            buildConnectionPackage(agentId, displayName, roleTitle, hubKey, status)
                         )
                         copiedPackage = true
                     }
@@ -448,12 +546,18 @@ private fun CreatedAgentDialog(
  */
 private fun buildConnectionPackage(
     agentId: String,
+    displayName: String,
+    roleTitle: String,
     hubKey: String,
     status: HubServerStatus
 ): String {
     val lanIp = LanIpDetector.getLanIp() ?: status.lanIp
-    return ConnectionPackage.build(agentId, hubKey, lanIp, status.port)
+    return ConnectionPackage.build(agentId, displayName, roleTitle, hubKey, lanIp, status.port)
 }
+
+/** Role label of an agent for the UI: the operator's text, or the role's default name. */
+private fun roleLabel(agent: AgentKey): String =
+    agent.roleTitle.ifBlank { AgentRoles.defaultTitle(agent.roleKind) }
 
 /** Copies [text] to the system clipboard under [label]. */
 private fun copyToClipboard(context: Context, label: String, text: String) {
@@ -465,13 +569,13 @@ private fun copyToClipboard(context: Context, label: String, text: String) {
 @Composable
 private fun AgentCard(
     agent: AgentKey,
-    task: Task?,
     status: HubServerStatus,
     bridge: OrchestratorBridge,
     expanded: Boolean,
     onToggleExpand: () -> Unit,
     onToggleBlock: () -> Unit,
     onOpenChat: () -> Unit,
+    onEditRole: () -> Unit,
     onRotate: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -528,6 +632,13 @@ private fun AgentCard(
             overflow = TextOverflow.Ellipsis
         )
         Text(
+            text = "роль: ${roleLabel(agent)} (${AgentRoles.label(agent.roleKind)})",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis
+        )
+        Text(
             text = "активность ${formatTimestamp(agent.lastSeenAt)} · ${if (expanded) "свернуть" else "подробнее"}",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -538,6 +649,10 @@ private fun AgentCard(
             KeyValueRow("Статус", agent.status)
             KeyValueRow("Проект", agent.projectId)
             KeyValueRow("Задача", agent.taskId)
+            KeyValueRow("Роль", roleLabel(agent) + " · " + AgentRoles.label(agent.roleKind))
+            OutlinedButton(onClick = onEditRole, modifier = Modifier.fillMaxWidth()) {
+                Text("Изменить роль")
+            }
             KeyValueRow("Зарегистр.", formatTimestamp(agent.registeredAt))
             KeyValueRow("Последний IP", agent.lastIp.ifBlank { "—" })
             VSpace(6.dp)
@@ -584,7 +699,13 @@ private fun AgentCard(
                                     copyToClipboard(
                                         context,
                                         "AgentBridge connection package",
-                                        buildConnectionPackage(agent.agentId, key, status)
+                                        buildConnectionPackage(
+                                            agent.agentId,
+                                            agent.displayName,
+                                            roleLabel(agent),
+                                            key,
+                                            status
+                                        )
                                     )
                                     "Пакет подключения скопирован в буфер обмена."
                                 }
@@ -686,10 +807,8 @@ private fun AgentCard(
                             "AgentBridge agent task brief",
                             AgentTaskBrief.build(
                                 agentId = agent.agentId,
-                                taskId = agent.taskId.ifBlank { OrchestratorBridge.taskIdFor(agent.agentId) },
-                                projectId = agent.projectId.ifBlank { OrchestratorBridge.DEFAULT_PROJECT },
-                                status = task?.status ?: OrchestratorBridge.STATUS_NONE,
-                                seq = task?.seqNum ?: 0L,
+                                displayName = agent.displayName,
+                                roleTitle = roleLabel(agent),
                                 lanIp = LanIpDetector.getLanIp() ?: status.lanIp,
                                 port = status.port,
                                 hubKey = key

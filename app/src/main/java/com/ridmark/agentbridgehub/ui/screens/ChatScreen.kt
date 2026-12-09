@@ -1,6 +1,7 @@
 package com.ridmark.agentbridgehub.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -22,6 +23,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
@@ -243,6 +246,19 @@ fun ChatScreen(
                 members = members,
                 floor = roomFloor,
                 stopped = stopped,
+                onSetMode = { agentId, mode ->
+                    scope.launch {
+                        val result = runCatching {
+                            bridge.setMemberMode(room, agentId, mode)
+                        }.getOrNull()
+                        statusIsError = result?.ok != true
+                        statusLine = if (result?.ok == true) {
+                            "Режим участника изменён: $agentId → ${modeShortLabel(mode)}."
+                        } else {
+                            "Не удалось изменить режим: ${result?.message ?: "ошибка"}"
+                        }
+                    }
+                },
                 onStopAll = {
                     bridge.stopAllAgents()
                     statusIsError = false
@@ -449,13 +465,13 @@ private fun AgentFilterRow(
             label = { Text("Все агенты") }
         )
         agents.forEach { agent ->
-            val blocked = agent.status == OrchestratorBridge.STATUS_BLOCKED
             FilterChip(
                 selected = selectedAgent == agent.agentId,
                 onClick = { onSelectAgent(agent.agentId) },
                 label = {
                     Text(
-                        text = agent.displayName.ifBlank { agent.agentId } + if (blocked) " · блок" else "",
+                        text = agent.displayName.ifBlank { agent.agentId } +
+                            agentChipSuffix(agent),
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -463,6 +479,18 @@ private fun AgentFilterRow(
             )
         }
     }
+}
+
+/**
+ * Short state of an agent for the chat chip: «блок» / «онлайн» / «оффлайн».
+ *
+ * The chip used to carry only a block marker, so the chat could not tell whether the other side
+ * was actually listening — which is exactly what the user needs to know before writing.
+ */
+private fun agentChipSuffix(agent: AgentKey): String = when {
+    agent.status == OrchestratorBridge.STATUS_BLOCKED -> " · блок"
+    agent.isOnline -> " · онлайн"
+    else -> " · оффлайн"
 }
 
 /**
@@ -622,6 +650,7 @@ private fun RoomPanel(
     members: List<GroupMemberView>,
     floor: OrchestratorBridge.RoomFloorSnapshot?,
     stopped: Boolean,
+    onSetMode: (String, String) -> Unit,
     onStopAll: () -> Unit,
     onResume: () -> Unit
 ) {
@@ -644,14 +673,35 @@ private fun RoomPanel(
             } else {
                 members.forEach { member ->
                     val verdict = floor?.members?.firstOrNull { it.agentId == member.agentId }
-                    Text(
-                        text = (member.displayName?.ifBlank { member.agentId } ?: member.agentId) +
-                            " · " + modeShortLabel(member.speakMode),
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    var menuOpen by remember(member.agentId) { mutableStateOf(false) }
+                    Box {
+                        Text(
+                            text = (member.displayName?.ifBlank { member.agentId } ?: member.agentId) +
+                                " · " + (verdict?.roleTitle?.takeIf { it.isNotBlank() } ?: "исполнитель") +
+                                " · " + modeShortLabel(member.speakMode) + " ▾",
+                            style = MaterialTheme.typography.bodyMedium,
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clickable { menuOpen = true }
+                        )
+                        // The mode can be changed right here: the panel is where the human sees who
+                        // may speak, so it is also where they should be able to change it without
+                        // going back to the group card.
+                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                            AgentGroups.MODE_ORDER.forEach { mode ->
+                                DropdownMenuItem(
+                                    text = { Text(modeMenuLabel(mode)) },
+                                    onClick = {
+                                        menuOpen = false
+                                        if (mode != member.speakMode) onSetMode(member.agentId, mode)
+                                    }
+                                )
+                            }
+                        }
+                    }
                     Text(
                         text = when {
                             stopped -> "⏸ остановлено (СТОП ВСЁ)"
@@ -705,6 +755,14 @@ private fun modeShortLabel(mode: String): String = when (mode) {
     AgentGroups.MODE_ACTIVE -> "активный"
     AgentGroups.MODE_MENTION_ONLY -> "по обращению"
     AgentGroups.MODE_READ_ONLY -> "только чтение"
+    else -> mode
+}
+
+/** Full label of a speak mode inside the room-panel dropdown. */
+private fun modeMenuLabel(mode: String): String = when (mode) {
+    AgentGroups.MODE_ACTIVE -> "активный — отвечает на любую реплику"
+    AgentGroups.MODE_MENTION_ONLY -> "по обращению — только на «@имя»"
+    AgentGroups.MODE_READ_ONLY -> "только чтение — не пишет в чат и тетрадь"
     else -> mode
 }
 
