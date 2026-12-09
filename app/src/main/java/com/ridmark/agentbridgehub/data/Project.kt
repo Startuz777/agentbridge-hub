@@ -96,7 +96,16 @@ data class AgentKey(
     /** Last heartbeat / request from the agent. */
     val lastSeenAt: Instant = Instant.now(),
     /** True while the agent is talking to a running hub; cleared when the hub stops. */
-    val isOnline: Boolean = false
+    val isOnline: Boolean = false,
+    /**
+     * Team role of the agent — one of `LEAD` / `MEMBER` / `OBSERVER` (see `AgentRoles`).
+     *
+     * Stored as a plain string so the entity does not depend on the `core` package; an unknown
+     * value is treated as `MEMBER` by `AgentRoles.fromId`, never as a coordinator.
+     */
+    val roleKind: String = "MEMBER",
+    /** Free-text role label shown to the human and given to the agent, e.g. «Исполнитель 1». */
+    val roleTitle: String = ""
 )
 
 /**

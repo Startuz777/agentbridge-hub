@@ -37,6 +37,9 @@ import java.time.Instant
  *            `completionTokens`, `totalTokens`) so the chat and the storage screen can show what
  *            the in-app responder actually spent. Added in place by [MIGRATION_8_9] — no data is
  *            dropped and every existing row reads as 0 tokens (nothing was measured before).
+ * Version 10: the `agents` table gained the team role (`roleKind`, `roleTitle`), which carries
+ *            rights: a coordinator may hand out the floor, an observer never writes. Added in
+ *            place by [MIGRATION_9_10] — every existing agent becomes a plain executor.
  */
 @Database(
     entities = [
@@ -57,7 +60,7 @@ import java.time.Instant
         BridgeConfig::class,
         AppSettings::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 @TypeConverters(InstantConverter::class)
@@ -226,6 +229,20 @@ abstract class AppDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE messages ADD COLUMN promptTokens INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE messages ADD COLUMN completionTokens INTEGER NOT NULL DEFAULT 0")
                 db.execSQL("ALTER TABLE messages ADD COLUMN totalTokens INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
+        /**
+         * Schema 9 -> 10: the `agents` table gained the team role.
+         *
+         * Purely additive. The default `MEMBER` is the safe choice: an existing agent becomes a
+         * plain executor, never a coordinator, so upgrading cannot silently hand anyone the right
+         * to assign work. The operator grants `LEAD` explicitly.
+         */
+        val MIGRATION_9_10: Migration = object : Migration(9, 10) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE agents ADD COLUMN roleKind TEXT NOT NULL DEFAULT 'MEMBER'")
+                db.execSQL("ALTER TABLE agents ADD COLUMN roleTitle TEXT NOT NULL DEFAULT ''")
             }
         }
     }

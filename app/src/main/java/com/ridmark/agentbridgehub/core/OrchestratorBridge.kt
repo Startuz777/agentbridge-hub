@@ -190,6 +190,26 @@ class OrchestratorBridge(private val db: AppDatabase) {
     }
 
     /**
+     * Sets the team role of an agent — the user's «координатор / исполнитель 1 / наблюдатель».
+     *
+     * The role is not decoration: it decides who may hand out the floor (`@имя` from a coordinator
+     * gives another member the word) and whether the agent may write at all (an observer never
+     * does). An unknown role id falls back to a plain executor, never to a coordinator.
+     *
+     * Returns `false` when the id is unknown.
+     */
+    suspend fun setRole(agentId: String, roleKind: String, roleTitle: String): Boolean {
+        val existing = db.agentKeyDao().getByAgentId(agentId) ?: return false
+        db.agentKeyDao().upsert(
+            existing.copy(
+                roleKind = AgentRoles.fromId(roleKind),
+                roleTitle = roleTitle.trim().take(ROLE_TITLE_MAX)
+            )
+        )
+        return true
+    }
+
+    /**
      * Removes an agent from the registry and cleans up **everything** it left behind.
      *
      * Earlier this kept the agent's `tasks`/`messages` history and its key journal as a "journal",
@@ -439,7 +459,7 @@ class OrchestratorBridge(private val db: AppDatabase) {
                         "agent \"$agentKey\" is not a member of group \"$room\""
                     )
                 )
-            if (!AgentGroups.canWrite(membership.speakMode)) {
+            if (!mayWriteInRooms(agentKey, membership.speakMode)) {
                 return HubResult.forbidden(
                     HubJson.error(
                         "read_only_member",
@@ -698,19 +718,47 @@ class OrchestratorBridge(private val db: AppDatabase) {
         mode: String,
         last: Message?
     ): Floor.Verdict {
+        // A role can only take rights away: an observer is read-only in every room, whatever its
+        // own mode says. The mode itself stays untouched in the database, so clearing the role
+        // restores exactly what the operator had configured.
+        val role = roleKindOf(agentId)
+        val effectiveMode = if (AgentRoles.canSpeak(role)) mode else AgentGroups.MODE_READ_ONLY
+        // Handing out the floor is a coordinator's right: the human always has it, an agent only
+        // with the LEAD role. A plain executor may still address someone with «@имя», but its
+        // mention does not open the floor for them.
         val mentioned = last != null &&
             last.sender != agentId &&
+            mayAssignFrom(last.sender) &&
             Floor.mentions(last.content, listOf(agentId, displayNameOf(agentId)))
         val turn = TurnManager.room(groupId)
         return Floor.verdict(
-            mode = mode,
+            mode = effectiveMode,
             mentioned = mentioned,
             waitingForHuman = turn.waitingForHuman,
             stopped = TurnManager.isStopped(),
-            turnHolder = if (mode == AgentGroups.MODE_ACTIVE) activeTurnHolder(groupId, last) else "",
+            turnHolder = if (effectiveMode == AgentGroups.MODE_ACTIVE) activeTurnHolder(groupId, last) else "",
             agentId = agentId
         )
     }
+
+    /** Role of an agent (`AgentRoles`); an unknown agent counts as a plain executor. */
+    private suspend fun roleKindOf(agentId: String): String = runCatching {
+        AgentRoles.fromId(db.agentKeyDao().getByAgentId(agentId)?.roleKind)
+    }.getOrDefault(AgentRoles.MEMBER)
+
+    /** Display role of an agent: the operator's label, or the role's default name. */
+    private suspend fun roleTitleOf(agentId: String): String = runCatching {
+        val stored = db.agentKeyDao().getByAgentId(agentId)?.roleTitle.orEmpty()
+        stored.takeIf { it.isNotBlank() } ?: AgentRoles.defaultTitle(roleKindOf(agentId))
+    }.getOrDefault(AgentRoles.defaultTitle(AgentRoles.MEMBER))
+
+    /** The human always may hand out the floor; among agents only a coordinator may. */
+    private suspend fun mayAssignFrom(sender: String): Boolean =
+        sender == HUB_SENDER || AgentRoles.canAssign(roleKindOf(sender))
+
+    /** True when the agent may write in rooms at all: the mode allows it and the role is not OBSERVER. */
+    private suspend fun mayWriteInRooms(agentId: String, mode: String): Boolean =
+        AgentGroups.canWrite(mode) && AgentRoles.canSpeak(roleKindOf(agentId))
 
     /**
      * Turns a refusal into the answer the agent gets.
@@ -773,7 +821,9 @@ class OrchestratorBridge(private val db: AppDatabase) {
         val displayName: String,
         val mode: String,
         val speak: Boolean,
-        val why: String
+        val why: String,
+        /** Display role of the member (`AgentRoles`), shown in the panel and given to the agent. */
+        val roleTitle: String = ""
     )
 
     /**
@@ -813,7 +863,8 @@ class OrchestratorBridge(private val db: AppDatabase) {
                     displayName = displayNameOf(member.agentId),
                     mode = member.speakMode,
                     speak = verdict.speak,
-                    why = verdict.why
+                    why = verdict.why,
+                    roleTitle = roleTitleOf(member.agentId)
                 )
             }
         )
@@ -1089,7 +1140,7 @@ class OrchestratorBridge(private val db: AppDatabase) {
             }
             val mode = db.agentGroupDao().member(target, agentKey)?.speakMode
                 ?: AgentGroups.DEFAULT_MODE
-            if (!AgentGroups.canWrite(mode)) {
+            if (!mayWriteInRooms(agentKey, mode)) {
                 return HubResult.forbidden(
                     HubJson.error(
                         "read_only_member",
@@ -1419,6 +1470,9 @@ class OrchestratorBridge(private val db: AppDatabase) {
 
         /** How many journal entries the agent card shows / loads. */
         const val KEY_JOURNAL_LIMIT = 5
+
+        /** Longest free-text role label an agent may carry (see [setRole]). */
+        const val ROLE_TITLE_MAX = 40
 
         /** Hub key journal event names (see `data.KeyEvent`). */
         const val EVENT_CREATED = "CREATED"

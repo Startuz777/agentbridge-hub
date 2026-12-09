@@ -159,7 +159,12 @@ object AutoResponder {
                             history = history,
                             speakerId = speaker.agentId,
                             speakerName = speaker.displayName.ifBlank { speaker.agentId },
-                            roomName = roomName
+                            speakerRole = speaker.roleTitle,
+                            roomName = roomName,
+                            members = floor.members.map { member ->
+                                member.displayName.ifBlank { member.agentId } +
+                                    " (" + member.roleTitle + ")"
+                            }
                         )
                     }
                     val stored = bridge.postToRoom(
@@ -368,14 +373,23 @@ object AutoResponder {
         history: List<Message>,
         speakerId: String,
         speakerName: String,
-        roomName: String
+        speakerRole: String,
+        roomName: String,
+        members: List<String>
     ): List<ChatMessage> = buildList {
         add(
             ChatMessage(
                 "system",
-                config.systemPrompt + "\n\nТы — агент «$speakerName» (id $speakerId) в общей комнате " +
-                    "«$roomName». В комнате есть человек и другие агенты. Отвечай одним коротким " +
-                    "сообщением от своего имени."
+                config.systemPrompt + "\n\nТы — агент «$speakerName» (id $speakerId), роль: " +
+                    speakerRole.ifBlank { "исполнитель" } + ", в общей комнате «$roomName». " +
+                    "В комнате есть человек и другие агенты. Отвечай одним коротким " +
+                    "сообщением от своего имени." +
+                    if (members.isEmpty()) {
+                        ""
+                    } else {
+                        "\nУчастники комнаты: " + members.joinToString(", ") +
+                            ". Координатор может давать задания обращением «@имя»."
+                    }
             )
         )
         history.forEach { message ->
