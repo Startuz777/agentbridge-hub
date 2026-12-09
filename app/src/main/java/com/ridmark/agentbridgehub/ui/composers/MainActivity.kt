@@ -14,6 +14,8 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.windowInsetsPadding
@@ -34,6 +36,7 @@ import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
@@ -159,6 +162,12 @@ private fun HubRoot() {
         }
     }
 
+    // Android 15+ enforces edge-to-edge for apps targeting SDK 35+, so `adjustResize` no longer
+    // moves the content: the IME inset must be consumed by the app itself. Without this the chat
+    // composer stayed behind the keyboard and the user could not see what they were typing.
+    val density = LocalDensity.current
+    val imeVisible = WindowInsets.ime.getBottom(density) > 0
+
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
         topBar = {
@@ -185,26 +194,30 @@ private fun HubRoot() {
             }
         },
         bottomBar = {
-            NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
-                HubTab.entries.forEach { entry ->
-                    NavigationBarItem(
-                        selected = entry == tab,
-                        onClick = { route = entry.route },
-                        icon = { Icon(imageVector = entry.icon, contentDescription = entry.label) },
-                        label = { Text(entry.label) },
-                        colors = NavigationBarItemDefaults.colors(
-                            selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
-                            selectedTextColor = MaterialTheme.colorScheme.primary,
-                            indicatorColor = MaterialTheme.colorScheme.primaryContainer,
-                            unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                            unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+            // While the keyboard is up the navigation bar would sit between the composer and the
+            // keyboard, so it steps aside: the composer then rests directly on the keyboard.
+            if (!imeVisible) {
+                NavigationBar(containerColor = MaterialTheme.colorScheme.surface) {
+                    HubTab.entries.forEach { entry ->
+                        NavigationBarItem(
+                            selected = entry == tab,
+                            onClick = { route = entry.route },
+                            icon = { Icon(imageVector = entry.icon, contentDescription = entry.label) },
+                            label = { Text(entry.label) },
+                            colors = NavigationBarItemDefaults.colors(
+                                selectedIconColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                                selectedTextColor = MaterialTheme.colorScheme.primary,
+                                indicatorColor = MaterialTheme.colorScheme.primaryContainer,
+                                unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
+                                unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
                         )
-                    )
+                    }
                 }
             }
         }
     ) { innerPadding ->
-        Box(modifier = Modifier.fillMaxSize().padding(innerPadding)) {
+        Box(modifier = Modifier.fillMaxSize().padding(innerPadding).imePadding()) {
             when (tab) {
                 HubTab.OVERVIEW -> HubOverviewScreen(
                     status = status,

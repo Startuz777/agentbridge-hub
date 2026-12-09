@@ -46,16 +46,30 @@ object Floor {
     /**
      * One `@name` mention: a run of letters, digits, `_`, `-` and `.` after the `@`.
      *
-     * Kept to a single token on purpose — a display name with spaces cannot be addressed, the
-     * agent id always can, which also makes the address unambiguous.
+     * A single token is the unambiguous form, and it is the only form the agent id needs. A name
+     * containing spaces is handled separately in [mentions] — as a phrase, not as a token.
      */
     private val MENTION = Regex("@([\\p{L}\\p{N}_.\\-]{1,64})")
 
-    /** True when [content] addresses one of [names] with `@`. Case-insensitive. */
+    /**
+     * True when [content] addresses one of [names] with `@`. Case-insensitive.
+     *
+     * A name without spaces is addressed as one token. A name **with** spaces — an operator may
+     * well call an agent «minis 13» — can never be a token, so it is matched as a phrase right
+     * after the `@`; otherwise «@minis 13» was read as the token «minis» and addressed nobody.
+     */
     fun mentions(content: String, names: List<String>): Boolean {
-        val wanted = names.map { it.trim().lowercase() }.filter { it.isNotEmpty() }.toSet()
+        val wanted = names.map { it.trim().lowercase() }.filter { it.isNotEmpty() }
         if (wanted.isEmpty()) return false
-        return MENTION.findAll(content).any { it.groupValues[1].lowercase() in wanted }
+        val lowered = content.lowercase()
+        val tokens = MENTION.findAll(lowered).map { it.groupValues[1] }.toList()
+        return wanted.any { name ->
+            if (name.any { it.isWhitespace() }) {
+                lowered.contains("@$name")
+            } else {
+                name in tokens
+            }
+        }
     }
 
     /**
