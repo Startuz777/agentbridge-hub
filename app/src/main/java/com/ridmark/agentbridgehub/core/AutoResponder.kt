@@ -165,11 +165,30 @@ object AutoResponder {
     suspend fun testConnection(): String {
         val config = LlmStore.config()
             ?: throw IllegalStateException("не настроено: ${LlmStore.missingReason()}")
+        return testConnection(config.baseUrl, config.model, config.apiKey)
+    }
+
+    /**
+     * Same probe, for a provider the user is still editing: the provider screen can validate an
+     * address/model/key before they are saved and made active, which is the only way the "test"
+     * button can be useful while filling the form in.
+     */
+    suspend fun testConnection(baseUrl: String, model: String, apiKey: String): String {
+        if (baseUrl.isBlank()) throw IllegalStateException("не задан адрес провайдера")
+        if (model.isBlank()) throw IllegalStateException("не задана модель")
         val client = HttpClientFactory.create()
         return try {
-            val response = OpenAiCompatibleClient(config.asProviderConfig(), client).chat(
+            val response = OpenAiCompatibleClient(
+                ProviderConfig(
+                    providerId = "openai-compatible",
+                    baseUrl = baseUrl,
+                    apiKey = apiKey,
+                    authType = "bearer"
+                ),
+                client
+            ).chat(
                 ChatRequest(
-                    model = config.model,
+                    model = model,
                     messages = listOf(ChatMessage("user", "Ответь одним словом: работает")),
                     // Same budget as a real reply: a stingier probe would fail models the reply
                     // path handles (reasoning models spend it all on `reasoning` first).
@@ -194,9 +213,23 @@ object AutoResponder {
     suspend fun listModels(): List<String> {
         val config = LlmStore.config()
             ?: throw IllegalStateException("не настроено: ${LlmStore.missingReason()}")
+        return listModels(config.baseUrl, config.apiKey)
+    }
+
+    /** Same list, for a provider the user is still editing (not saved or active yet). */
+    suspend fun listModels(baseUrl: String, apiKey: String): List<String> {
+        if (baseUrl.isBlank()) throw IllegalStateException("не задан адрес провайдера")
         val client = HttpClientFactory.create()
         return try {
-            OpenAiCompatibleClient(config.asProviderConfig(), client)
+            OpenAiCompatibleClient(
+                ProviderConfig(
+                    providerId = "openai-compatible",
+                    baseUrl = baseUrl,
+                    apiKey = apiKey,
+                    authType = "bearer"
+                ),
+                client
+            )
                 .listModels()
                 .map { it.id }
                 .filter { it.isNotBlank() }

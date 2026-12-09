@@ -5,6 +5,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
@@ -44,7 +45,12 @@ import com.ridmark.agentbridgehub.ui.navigation.HubTab
 import com.ridmark.agentbridgehub.ui.screens.AgentsScreen
 import com.ridmark.agentbridgehub.ui.screens.ChatScreen
 import com.ridmark.agentbridgehub.ui.screens.HubOverviewScreen
-import com.ridmark.agentbridgehub.ui.screens.SettingsScreen
+import com.ridmark.agentbridgehub.ui.screens.AboutScreen
+import com.ridmark.agentbridgehub.ui.screens.AgentConnectionScreen
+import com.ridmark.agentbridgehub.ui.screens.AutoReplyScreen
+import com.ridmark.agentbridgehub.ui.screens.ProviderScreen
+import com.ridmark.agentbridgehub.ui.screens.ProvidersScreen
+import com.ridmark.agentbridgehub.ui.screens.SettingsMenuScreen
 import com.ridmark.agentbridgehub.ui.theme.AgentBridgeHubTheme
 
 /**
@@ -113,6 +119,16 @@ private fun HubRoot() {
 
     var route by rememberSaveable { mutableStateOf(HubTab.OVERVIEW.route) }
     val tab = HubTab.fromRoute(route)
+
+    // Sub-navigation of «Настройки»: null section = the menu, a provider id = its detail screen.
+    // Kept as two plain strings instead of a back stack so the whole thing survives rotation.
+    var settingsSection by rememberSaveable { mutableStateOf<String?>(null) }
+    var openProviderId by rememberSaveable { mutableStateOf<String?>(null) }
+
+    // System back inside settings steps one level up before it leaves the app.
+    BackHandler(enabled = tab == HubTab.SETTINGS && (settingsSection != null || openProviderId != null)) {
+        if (openProviderId != null) openProviderId = null else settingsSection = null
+    }
 
     // Selection of the chat screen, hoisted so "Агенты → Открыть чат" can target an agent.
     var chatAgent by rememberSaveable { mutableStateOf<String?>(null) }
@@ -221,7 +237,50 @@ private fun HubRoot() {
                     }
                 )
 
-                HubTab.SETTINGS -> SettingsScreen(status = status, context = context)
+                HubTab.SETTINGS -> {
+                    val section = settingsSection
+                    val providerId = openProviderId
+                    when {
+                        providerId != null -> ProviderScreen(
+                            providerId = providerId,
+                            onBack = { openProviderId = null }
+                        )
+
+                        section == null -> SettingsMenuScreen(
+                            status = status,
+                            onOpenProviders = { settingsSection = "providers" },
+                            onOpenLocalModel = { settingsSection = "local" },
+                            onOpenAutoReply = { settingsSection = "autoreply" },
+                            onOpenConnection = { settingsSection = "connection" },
+                            onOpenAbout = { settingsSection = "about" }
+                        )
+
+                        section == "providers" -> ProvidersScreen(
+                            localOnly = false,
+                            onBack = { settingsSection = null },
+                            onOpenProvider = { openProviderId = it }
+                        )
+
+                        section == "local" -> ProvidersScreen(
+                            localOnly = true,
+                            onBack = { settingsSection = null },
+                            onOpenProvider = { openProviderId = it }
+                        )
+
+                        section == "autoreply" -> AutoReplyScreen(
+                            onBack = { settingsSection = null },
+                            onOpenProviders = { settingsSection = "providers" }
+                        )
+
+                        section == "connection" -> AgentConnectionScreen(
+                            status = status,
+                            context = context,
+                            onBack = { settingsSection = null }
+                        )
+
+                        else -> AboutScreen(onBack = { settingsSection = null })
+                    }
+                }
             }
         }
     }

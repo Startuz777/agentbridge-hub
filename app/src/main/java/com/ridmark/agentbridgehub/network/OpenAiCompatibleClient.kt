@@ -28,7 +28,12 @@ class OpenAiCompatibleClient(
         encodeDefaults = false
     }
 
-    override val enabled: Boolean = config.apiKey.isNotBlank()
+    /**
+     * A configured endpoint is usable even without a key: a model served by another app on this
+     * phone (Ollama, LM Studio) normally has no auth at all, and a cloud provider without a key
+     * will simply answer 401 with a readable message.
+     */
+    override val enabled: Boolean = config.baseUrl.isNotBlank()
 
     data class ModelsResponse(val data: List<ModelInfo>)
 
@@ -40,9 +45,9 @@ class OpenAiCompatibleClient(
      * "провайдер вернул пустой список" in the picker instead of the real 403/429 reason.
      */
     override suspend fun listModels(): List<ModelInfo> {
-        check(enabled) { "не задан API-ключ провайдера" }
+        check(enabled) { "не задан адрес провайдера" }
         val response = httpClient.get(base() + "/models") {
-            header("Authorization", "Bearer ${config.apiKey}")
+            if (config.apiKey.isNotBlank()) header("Authorization", "Bearer ${config.apiKey}")
             contentType(ContentType.Application.Json)
         }
         val body = response.bodyAsText()
@@ -58,9 +63,9 @@ class OpenAiCompatibleClient(
     }
 
     override suspend fun chat(request: ChatRequest): ChatResponse {
-        check(enabled) { "не задан API-ключ провайдера" }
+        check(enabled) { "не задан адрес провайдера" }
         val response = httpClient.post(base() + "/chat/completions") {
-            header("Authorization", "Bearer ${config.apiKey}")
+            if (config.apiKey.isNotBlank()) header("Authorization", "Bearer ${config.apiKey}")
             contentType(ContentType.Application.Json)
             // TextContent is an OutgoingContent, so ContentNegotiation passes it through
             // untouched — the body is exactly the JSON this class produced.
