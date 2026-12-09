@@ -126,6 +126,8 @@ object LlmStore {
     private const val K_PROVIDERS = "llm_providers_json"
     private const val K_ACTIVE = "llm_active_provider"
     private const val K_RESPONDER = "llm_responder_mode"
+    /** Set once the pre-Commit-34 single configuration has been imported into the list. */
+    private const val K_MIGRATED = "llm_providers_migrated"
 
     // The single-provider layout used before Commit 34; read once and migrated, never written.
     private const val K_LEGACY_PRESET = "llm_preset"
@@ -243,10 +245,29 @@ object LlmStore {
     fun providers(): List<Provider> {
         val stored = readRaw()
         if (stored.isNotEmpty()) return stored
+        // The pre-Commit-34 single configuration is imported exactly once. Without this guard an
+        // empty list — which is the normal state right after the user deletes the last provider —
+        // would re-import the old keys and the deleted entry would come back from the dead.
+        if (bool(K_MIGRATED, false)) return emptyList()
+        setBool(K_MIGRATED, true)
         val legacy = legacyProvider() ?: return emptyList()
         writeRaw(listOf(legacy))
         setActive(legacy.id)
+        clearLegacy()
         return listOf(legacy)
+    }
+
+    /**
+     * Drops the pre-Commit-34 keys after they have been imported.
+     *
+     * They are only ever read for that one-time migration, so keeping them around serves no
+     * purpose and is precisely what let a deleted provider reappear.
+     */
+    private fun clearLegacy() {
+        SecretsManager.remove(K_LEGACY_PRESET)
+        SecretsManager.remove(K_LEGACY_BASE_URL)
+        SecretsManager.remove(K_LEGACY_MODEL)
+        SecretsManager.remove(K_LEGACY_API_KEY)
     }
 
     private fun legacyProvider(): Provider? {
