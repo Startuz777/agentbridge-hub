@@ -383,7 +383,14 @@ class OrchestratorBridge(private val db: AppDatabase) {
                 append("\"sender\":").append(HubJson.esc(message.sender)).append(',')
                 append("\"content\":").append(HubJson.esc(message.content)).append(',')
                 append("\"timestamp\":").append(message.timestamp.toEpochMilli()).append(',')
-                append("\"room\":").append(HubJson.esc(message.groupId))
+                append("\"room\":").append(HubJson.esc(message.groupId)).append(',')
+                // Additive field: 0 for anything not produced by the in-app responder, which is
+                // the only writer that can know the provider's usage.
+                append("\"tokens\":{")
+                append("\"prompt\":").append(message.promptTokens).append(',')
+                append("\"completion\":").append(message.completionTokens).append(',')
+                append("\"total\":").append(message.totalTokens)
+                append('}')
                 append('}')
             }
             append("]}")
@@ -521,7 +528,10 @@ class OrchestratorBridge(private val db: AppDatabase) {
         groupId: String,
         content: String,
         sender: String = HUB_SENDER,
-        human: Boolean = false
+        human: Boolean = false,
+        promptTokens: Int = 0,
+        completionTokens: Int = 0,
+        totalTokens: Int = 0
     ): HubResult {
         val text = content.trim()
         if (text.isEmpty()) {
@@ -556,7 +566,10 @@ class OrchestratorBridge(private val db: AppDatabase) {
                     content = text,
                     sender = sender,
                     timestamp = now,
-                    groupId = groupId
+                    groupId = groupId,
+                    promptTokens = promptTokens,
+                    completionTokens = completionTokens,
+                    totalTokens = totalTokens
                 )
             )
         } catch (e: CancellationException) {
@@ -1257,7 +1270,13 @@ class OrchestratorBridge(private val db: AppDatabase) {
      * delivery event: the agent's queue is its inbox, and echoing an agent's own answer back
      * would make any simple polling client answer itself forever.
      */
-    suspend fun postAgentReply(agentKey: String, content: String): HubResult {
+    suspend fun postAgentReply(
+        agentKey: String,
+        content: String,
+        promptTokens: Int = 0,
+        completionTokens: Int = 0,
+        totalTokens: Int = 0
+    ): HubResult {
         val text = content.trim()
         if (text.isEmpty()) {
             return HubResult.badRequest(HubJson.error("empty_message", "message content must not be blank"))
@@ -1281,7 +1300,10 @@ class OrchestratorBridge(private val db: AppDatabase) {
                     taskId = taskId,
                     content = text,
                     sender = agentKey,
-                    timestamp = now
+                    timestamp = now,
+                    promptTokens = promptTokens,
+                    completionTokens = completionTokens,
+                    totalTokens = totalTokens
                 )
             )
         } catch (e: Exception) {

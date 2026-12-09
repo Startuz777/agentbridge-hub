@@ -257,12 +257,14 @@ fun ChatScreen(
         }
 
         if (messages.isNotEmpty()) {
+            val spentTokens = messages.sumOf { it.totalTokens }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
-                    text = "Сообщений: ${messages.size}",
+                    text = "Сообщений: ${messages.size} · токенов: " +
+                        (if (spentTokens > 0) spentTokens.toString() else "не измерено"),
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -278,6 +280,16 @@ fun ChatScreen(
                     )
                 }
             }
+            // «Сколько памяти занято» is answered honestly: the stored history is not what the
+            // model sees, so a long chat is not a problem. Only the last HISTORY_LIMIT messages
+            // are ever sent, which is why the line says so instead of leaving the number bare.
+            Text(
+                text = "Модели отправляются только последние ${AutoResponder.HISTORY_LIMIT} " +
+                    "сообщений — от размера истории цена ответа не растёт.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp)
+            )
         }
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {

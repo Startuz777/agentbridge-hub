@@ -33,6 +33,10 @@ import java.time.Instant
  * Version 8: the `messages` table gained the `groupId` column (empty = a personal 1-on-1 thread,
  *            otherwise a message of a room) plus its `(groupId, timestamp)` index. Added in place by
  *            [MIGRATION_7_8] — no data is dropped and every existing message stays personal.
+ * Version 9: the `messages` table gained the provider token usage (`promptTokens`,
+ *            `completionTokens`, `totalTokens`) so the chat and the storage screen can show what
+ *            the in-app responder actually spent. Added in place by [MIGRATION_8_9] — no data is
+ *            dropped and every existing row reads as 0 tokens (nothing was measured before).
  */
 @Database(
     entities = [
@@ -53,7 +57,7 @@ import java.time.Instant
         BridgeConfig::class,
         AppSettings::class
     ],
-    version = 8,
+    version = 9,
     exportSchema = false
 )
 @TypeConverters(InstantConverter::class)
@@ -81,7 +85,7 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "agentbridge_hub.db"
                 )
-                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
+                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
                 .fallbackToDestructiveMigration()
                 .build().also { INSTANCE = it }
             }
@@ -206,6 +210,22 @@ abstract class AppDatabase : RoomDatabase() {
                     "CREATE INDEX IF NOT EXISTS `index_messages_groupId_timestamp` " +
                         "ON `messages` (`groupId`, `timestamp`)"
                 )
+            }
+        }
+
+        /**
+         * Schema 8 -> 9: the `messages` table gained the provider token usage.
+         *
+         * Purely additive: three INTEGER columns default to 0, which is exactly right for every
+         * row written before the app started measuring — nothing was reported for them. The
+         * column names, affinity and defaults match the [Message] entity exactly, so Room's
+         * schema validation accepts the result.
+         */
+        val MIGRATION_8_9: Migration = object : Migration(8, 9) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE messages ADD COLUMN promptTokens INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE messages ADD COLUMN completionTokens INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE messages ADD COLUMN totalTokens INTEGER NOT NULL DEFAULT 0")
             }
         }
     }
@@ -370,6 +390,13 @@ interface MessageDao {
 
     @Query("SELECT COUNT(*) FROM messages")
     fun countFlow(): Flow<Int>
+
+    /**
+     * Total tokens the in-app responder reported across every message, or 0 when nothing was
+     * measured (messages written by the human or by an external agent carry no usage).
+     */
+    @Query("SELECT COALESCE(SUM(totalTokens), 0) FROM messages")
+    suspend fun tokensTotal(): Int
 }
 
 /**

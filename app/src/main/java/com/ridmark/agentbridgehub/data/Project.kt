@@ -54,7 +54,18 @@ data class Message(
     val timestamp: Instant = Instant.now(),
     val sender: String = "user",
     /** Group (room) the message belongs to; empty for a 1-on-1 conversation. */
-    val groupId: String = ""
+    val groupId: String = "",
+    /**
+     * Token usage the provider reported for this message, or 0.
+     *
+     * Only the in-app responder ([com.ridmark.agentbridgehub.core.AutoResponder]) can know this:
+     * it is the one that made the request. A message written by the human or by an external agent
+     * therefore carries zeros. Storing it per message is what lets the chat and the storage screen
+     * show what was actually spent instead of estimating.
+     */
+    val promptTokens: Int = 0,
+    val completionTokens: Int = 0,
+    val totalTokens: Int = 0
 )
 
 /**

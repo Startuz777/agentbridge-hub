@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.ridmark.agentbridgehub.core.AutoResponder
 import com.ridmark.agentbridgehub.core.HubStorage
 import com.ridmark.agentbridgehub.data.AppDatabase
 import com.ridmark.agentbridgehub.ui.components.BackRow
@@ -85,6 +86,7 @@ fun StorageScreen(
     var events by remember { mutableStateOf(0) }
     var agents by remember { mutableStateOf(0) }
     var groups by remember { mutableStateOf(0) }
+    var tokens by remember { mutableStateOf(0) }
     var sizeBytes by remember { mutableStateOf(0L) }
     var notice by remember { mutableStateOf<String?>(null) }
     var noticeIsError by remember { mutableStateOf(false) }
@@ -97,6 +99,7 @@ fun StorageScreen(
         events = runCatching { database.keyEventDao().count() }.getOrDefault(0)
         agents = runCatching { database.agentKeyDao().count() }.getOrDefault(0)
         groups = runCatching { database.agentGroupDao().all().size }.getOrDefault(0)
+        tokens = runCatching { database.messageDao().tokensTotal() }.getOrDefault(0)
         sizeBytes = databaseSizeBytes(context)
     }
 
@@ -133,10 +136,31 @@ fun StorageScreen(
                 VSpace(6.dp)
                 KeyValueRow("Агентов", agents.toString())
                 KeyValueRow("Сообщений", messages.toString())
+                KeyValueRow("Токенов в ответах", if (tokens > 0) tokens.toString() else "не измерено")
                 KeyValueRow("Записей журнала ключей", events.toString())
                 KeyValueRow("Групп", groups.toString())
                 KeyValueRow("Внутренних задач", tasks.toString())
                 KeyValueRow("Размер базы", formatBytes(sizeBytes))
+            }
+        }
+
+        item {
+            InfoCard {
+                Text(
+                    text = "Память чата",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                VSpace(4.dp)
+                Text(
+                    text = "Вся переписка хранится на телефоне ($messages сообщений, " +
+                        "${formatBytes(sizeBytes)}), но модели отправляются только последние " +
+                        "${AutoResponder.HISTORY_LIMIT} сообщений. Поэтому длинная история не " +
+                        "делает ответ дороже и не «переполняет» память — она просто занимает " +
+                        "место. Размер базы — единственный реальный предел.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
             }
         }
 

@@ -44,8 +44,27 @@ object AutoResponder {
         data class RoomFailed(val roomId: String, val reason: String) : State
     }
 
-    /** How much of the conversation is sent to the provider. */
-    private const val HISTORY_LIMIT = 20
+    /**
+     * How much of the conversation is sent to the provider.
+     *
+     * Public so the chat screen can say it out loud: a long stored history costs nothing extra,
+     * because only this many messages ever reach the model.
+     */
+    const val HISTORY_LIMIT = 20
+
+    /**
+     * One provider answer with the token usage it reported.
+     *
+     * The usage is carried together with the text so the caller can store both in one message:
+     * `total_tokens` may be absent (some OpenAI-compatible servers omit `usage`), in which case
+     * every field stays 0 and the UI shows "не измерено" instead of inventing a number.
+     */
+    data class Answer(
+        val text: String,
+        val promptTokens: Int = 0,
+        val completionTokens: Int = 0,
+        val totalTokens: Int = 0
+    )
 
     /**
      * Output budget used when a caller does not pass one (the provider screen always passes the
@@ -87,7 +106,13 @@ object AutoResponder {
                     throw IllegalStateException("в истории нет сообщений — отвечать не на что")
                 }
                 val answer = completeWithFallback { config -> oneOnOneMessages(config, history) }
-                val stored = bridge.postAgentReply(agentId, answer)
+                val stored = bridge.postAgentReply(
+                    agentKey = agentId,
+                    content = answer.text,
+                    promptTokens = answer.promptTokens,
+                    completionTokens = answer.completionTokens,
+                    totalTokens = answer.totalTokens
+                )
                 if (!stored.isSuccess) {
                     throw IllegalStateException("ответ получен, но не сохранён (HTTP ${stored.code})")
                 }
@@ -137,7 +162,15 @@ object AutoResponder {
                             roomName = roomName
                         )
                     }
-                    val stored = bridge.postToRoom(groupId, answer, speaker.agentId, human = false)
+                    val stored = bridge.postToRoom(
+                        groupId = groupId,
+                        content = answer.text,
+                        sender = speaker.agentId,
+                        human = false,
+                        promptTokens = answer.promptTokens,
+                        completionTokens = answer.completionTokens,
+                        totalTokens = answer.totalTokens
+                    )
                     if (!stored.isSuccess) {
                         throw IllegalStateException(
                             "ответ получен, но не сохранён (HTTP ${stored.code})"
@@ -265,7 +298,7 @@ object AutoResponder {
      */
     private suspend fun completeWithFallback(
         messages: (LlmStore.Config) -> List<ChatMessage>
-    ): String {
+    ): Answer {
         val configs = LlmStore.responderConfigs()
         if (configs.isEmpty()) {
             throw IllegalStateException("авто-ответ не настроен: ${LlmStore.missingReason()}")
@@ -286,7 +319,7 @@ object AutoResponder {
     /**
      * One completion for an already-built message list; shared by the 1-on-1 and the room path.
      */
-    private suspend fun complete(config: LlmStore.Config, messages: List<ChatMessage>): String {
+    private suspend fun complete(config: LlmStore.Config, messages: List<ChatMessage>): Answer {
         val client = HttpClientFactory.create()
         return try {
             val response = OpenAiCompatibleClient(config.asProviderConfig(), client).chat(
@@ -299,8 +332,17 @@ object AutoResponder {
                 )
             )
             val choice = response.choices?.firstOrNull()
-            choice?.message?.content?.trim()?.takeIf { it.isNotEmpty() }
+            val text = choice?.message?.content?.trim()?.takeIf { it.isNotEmpty() }
                 ?: throw IllegalStateException("провайдер вернул пустой ответ" + emptyAnswerReason(choice?.message))
+            // Some OpenAI-compatible servers omit `usage`; then the answer simply carries no
+            // measurement and the UI reports it as such instead of showing a zero that looks real.
+            val usage = response.usage
+            Answer(
+                text = text,
+                promptTokens = usage?.promptTokens ?: 0,
+                completionTokens = usage?.completionTokens ?: 0,
+                totalTokens = usage?.totalTokens ?: 0
+            )
         } finally {
             client.close()
         }
