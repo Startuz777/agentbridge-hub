@@ -48,6 +48,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ridmark.agentbridgehub.core.AgentEngines
 import com.ridmark.agentbridgehub.core.AgentGroups
 import com.ridmark.agentbridgehub.core.AutoResponder
 import com.ridmark.agentbridgehub.core.Floor
@@ -186,7 +187,7 @@ fun ChatScreen(
                                 }
                                 LlmStore.responderMode() == LlmStore.ResponderMode.BUILTIN ->
                                     "Отправлено в комнату — доставлено участникам: $delivered. " +
-                                        "Авто-ответ выключен («Авто-ответ агента»)."
+                                        "Авто-ответ не сработает: " + autoReplyHint() + "."
                                 else ->
                                     "Отправлено в комнату — доставлено участникам: $delivered. " +
                                         "Отвечает внешний агент."
@@ -199,7 +200,7 @@ fun ChatScreen(
                         }
                         LlmStore.responderMode() == LlmStore.ResponderMode.BUILTIN -> {
                             statusLine = "Отправлено агенту «$agent» — сохранено в Room и поставлено " +
-                                "в очередь доставки. Авто-ответ выключен («Авто-ответ агента»)."
+                                "в очередь доставки. Авто-ответ не сработает: " + autoReplyHint() + "."
                         }
                         else -> {
                             statusLine = "Отправлено агенту «$agent» — отвечает внешний агент."
@@ -489,8 +490,24 @@ private fun AgentFilterRow(
  */
 private fun agentChipSuffix(agent: AgentKey): String = when {
     agent.status == OrchestratorBridge.STATUS_BLOCKED -> " · блок"
+    // A built-in agent never polls the hub — the app answers for it — so «оффлайн» would be a lie.
+    AgentEngines.isBuiltin(agent.engine) -> " · модель"
     agent.isOnline -> " · онлайн"
     else -> " · оффлайн"
+}
+
+/**
+ * Why the in-app responder did not run, in the user's words.
+ *
+ * The chat used to say only «Авто-ответ выключен», which is misleading: the toggle may well be on
+ * while nothing can answer (no key, no model, or the responder set to «внешний агент»). The actual
+ * reason is what the user needs in order to fix it.
+ */
+private fun autoReplyHint(): String = when {
+    !LlmStore.enabled() -> "включите «Авто-ответ агента» в настройках"
+    LlmStore.responderMode() != LlmStore.ResponderMode.BUILTIN ->
+        "выбран режим «внешний агент» — отвечает подключённый агент, а не приложение"
+    else -> LlmStore.missingReason().ifBlank { "нет готовой модели" }
 }
 
 /**
