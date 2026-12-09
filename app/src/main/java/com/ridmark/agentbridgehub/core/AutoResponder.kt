@@ -105,7 +105,7 @@ object AutoResponder {
                 if (history.isEmpty()) {
                     throw IllegalStateException("в истории нет сообщений — отвечать не на что")
                 }
-                val answer = completeWithFallback(agentId) { config -> oneOnOneMessages(config, history) }
+                val answer = completeWithFallback(bridge, agentId) { config -> oneOnOneMessages(config, history) }
                 val stored = bridge.postAgentReply(
                     agentKey = agentId,
                     content = answer.text,
@@ -153,7 +153,7 @@ object AutoResponder {
                     _state.value = State.RoomThinking(groupId, speaker.agentId)
                     val history = bridge.roomConversation(groupId, HISTORY_LIMIT)
                     if (history.isEmpty()) break
-                    val answer = completeWithFallback(speaker.agentId) { config ->
+                    val answer = completeWithFallback(bridge, speaker.agentId) { config ->
                         roomMessages(
                             config = config,
                             history = history,
@@ -302,10 +302,11 @@ object AutoResponder {
      * account because it carries that account's system prompt.
      */
     private suspend fun completeWithFallback(
+        bridge: OrchestratorBridge,
         agentId: String,
         messages: (LlmStore.Config) -> List<ChatMessage>
     ): Answer {
-        val configs = configsFor(agentId)
+        val configs = configsFor(bridge, agentId)
         if (configs.isEmpty()) {
             throw IllegalStateException("авто-ответ не настроен: ${LlmStore.missingReason()}")
         }
@@ -333,7 +334,10 @@ object AutoResponder {
      * incomplete (no key, no model) it falls back to the active model/group, so an agent never goes
      * silent because of a half-set binding. An `EXTERNAL` agent keeps the old behaviour.
      */
-    private suspend fun configsFor(agentId: String): List<LlmStore.Config> {
+    private suspend fun configsFor(
+        bridge: OrchestratorBridge,
+        agentId: String
+    ): List<LlmStore.Config> {
         if (AgentEngines.isBuiltin(bridge.agentEngine(agentId))) {
             val bound = LlmStore.configOfId(bridge.agentProviderId(agentId))
             if (bound != null) return listOf(bound)
