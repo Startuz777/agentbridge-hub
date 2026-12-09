@@ -36,7 +36,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
-import com.ridmark.agentbridgehub.BuildConfig
 import com.ridmark.agentbridgehub.bridges.HubForegroundService
 import com.ridmark.agentbridgehub.core.HubServerRuntime
 import com.ridmark.agentbridgehub.core.OrchestratorBridge
@@ -47,6 +46,8 @@ import com.ridmark.agentbridgehub.ui.screens.ChatScreen
 import com.ridmark.agentbridgehub.ui.screens.HubOverviewScreen
 import com.ridmark.agentbridgehub.ui.screens.AboutScreen
 import com.ridmark.agentbridgehub.ui.screens.AutoReplyScreen
+import com.ridmark.agentbridgehub.ui.screens.GroupScreen
+import com.ridmark.agentbridgehub.ui.screens.GroupsScreen
 import com.ridmark.agentbridgehub.ui.screens.ProviderScreen
 import com.ridmark.agentbridgehub.ui.screens.ProvidersScreen
 import com.ridmark.agentbridgehub.ui.screens.SettingsMenuScreen
@@ -123,10 +124,18 @@ private fun HubRoot() {
     // Kept as two plain strings instead of a back stack so the whole thing survives rotation.
     var settingsSection by rememberSaveable { mutableStateOf<String?>(null) }
     var openProviderId by rememberSaveable { mutableStateOf<String?>(null) }
+    var openGroupId by rememberSaveable { mutableStateOf<String?>(null) }
 
     // System back inside settings steps one level up before it leaves the app.
-    BackHandler(enabled = tab == HubTab.SETTINGS && (settingsSection != null || openProviderId != null)) {
-        if (openProviderId != null) openProviderId = null else settingsSection = null
+    BackHandler(
+        enabled = tab == HubTab.SETTINGS &&
+            (settingsSection != null || openProviderId != null || openGroupId != null)
+    ) {
+        when {
+            openProviderId != null -> openProviderId = null
+            openGroupId != null -> openGroupId = null
+            else -> settingsSection = null
+        }
     }
 
     // Selection of the chat screen, hoisted so "Агенты → Открыть чат" can target an agent.
@@ -254,10 +263,21 @@ private fun HubRoot() {
                             status = status,
                             onBack = { settingsSection = null },
                             onOpenProviders = { settingsSection = "providers" },
+                            onOpenGroups = { settingsSection = "groups" },
                             onOpenAgents = {
                                 settingsSection = null
                                 route = HubTab.AGENTS.route
                             }
+                        )
+
+                        section == "groups" -> GroupsScreen(
+                            onBack = { settingsSection = null },
+                            onOpenGroup = { openGroupId = it }
+                        )
+
+                        groupId != null -> GroupScreen(
+                            groupId = groupId,
+                            onBack = { openGroupId = null }
                         )
 
                         section == "about" -> AboutScreen(onBack = { settingsSection = null })
@@ -265,6 +285,7 @@ private fun HubRoot() {
                         else -> SettingsMenuScreen(
                             status = status,
                             onOpenProviders = { settingsSection = "providers" },
+                            onOpenGroups = { settingsSection = "groups" },
                             onOpenAutoReply = { settingsSection = "autoreply" },
                             onOpenAbout = { settingsSection = "about" }
                         )

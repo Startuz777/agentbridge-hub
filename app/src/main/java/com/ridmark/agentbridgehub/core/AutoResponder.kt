@@ -82,13 +82,11 @@ object AutoResponder {
         scope.launch {
             _state.value = State.Thinking(agentId)
             try {
-                val config = LlmStore.config()
-                    ?: throw IllegalStateException("авто-ответ не настроен: ${LlmStore.missingReason()}")
                 val history = bridge.conversation(agentId, HISTORY_LIMIT)
                 if (history.isEmpty()) {
                     throw IllegalStateException("в истории нет сообщений — отвечать не на что")
                 }
-                val answer = complete(config, oneOnOneMessages(config, history))
+                val answer = completeWithFallback { config -> oneOnOneMessages(config, history) }
                 val stored = bridge.postAgentReply(agentId, answer)
                 if (!stored.isSuccess) {
                     throw IllegalStateException("ответ получен, но не сохранён (HTTP ${stored.code})")
@@ -121,8 +119,6 @@ object AutoResponder {
         if (!roomsInFlight.add(groupId)) return
         scope.launch {
             try {
-                val config = LlmStore.config()
-                    ?: throw IllegalStateException("авто-ответ не настроен: ${LlmStore.missingReason()}")
                 val roomName = bridge.groupName(groupId)
                 var replies = 0
                 while (replies < Floor.MAX_AGENT_REPLIES) {
@@ -132,8 +128,7 @@ object AutoResponder {
                     _state.value = State.RoomThinking(groupId, speaker.agentId)
                     val history = bridge.roomConversation(groupId, HISTORY_LIMIT)
                     if (history.isEmpty()) break
-                    val answer = complete(
-                        config,
+                    val answer = completeWithFallback { config ->
                         roomMessages(
                             config = config,
                             history = history,
@@ -141,7 +136,7 @@ object AutoResponder {
                             speakerName = speaker.displayName.ifBlank { speaker.agentId },
                             roomName = roomName
                         )
-                    )
+                    }
                     val stored = bridge.postToRoom(groupId, answer, speaker.agentId, human = false)
                     if (!stored.isSuccess) {
                         throw IllegalStateException(
@@ -166,7 +161,7 @@ object AutoResponder {
      * key without sending a chat message. Throws with the provider message on failure.
      */
     suspend fun testConnection(): String {
-        val config = LlmStore.config()
+        val config = LlmStore.responderConfigs().firstOrNull()
             ?: throw IllegalStateException("не настроено: ${LlmStore.missingReason()}")
         return testConnection(
             baseUrl = config.baseUrl,
@@ -258,6 +253,34 @@ object AutoResponder {
         } finally {
             client.close()
         }
+    }
+
+    /**
+     * One completion over every account the responder is allowed to use, in order.
+     *
+     * A group may hold several keys of the same provider (or accounts of different providers), and
+     * a dead key must not take the responder down with it: the next account is tried, and only
+     * when every one of them failed is the last error reported. The message list is rebuilt per
+     * account because it carries that account's system prompt.
+     */
+    private suspend fun completeWithFallback(
+        messages: (LlmStore.Config) -> List<ChatMessage>
+    ): String {
+        val configs = LlmStore.responderConfigs()
+        if (configs.isEmpty()) {
+            throw IllegalStateException("авто-ответ не настроен: ${LlmStore.missingReason()}")
+        }
+        var last: Throwable? = null
+        configs.forEach { config ->
+            try {
+                return complete(config, messages(config))
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                last = t
+            }
+        }
+        throw last ?: IllegalStateException("ни один аккаунт не ответил")
     }
 
     /**

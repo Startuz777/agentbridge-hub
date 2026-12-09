@@ -49,6 +49,7 @@ fun AutoReplyScreen(
     status: HubServerStatus,
     onBack: () -> Unit,
     onOpenProviders: () -> Unit,
+    onOpenGroups: () -> Unit,
     onOpenAgents: () -> Unit
 ) {
     var mode by remember { mutableStateOf(LlmStore.responderMode()) }
@@ -167,22 +168,36 @@ fun AutoReplyScreen(
 
             item {
                 InfoCard {
+                    val group = LlmStore.activeGroup()
                     Text(
-                        text = "Провайдер",
+                        text = "Кто отвечает",
                         style = MaterialTheme.typography.labelLarge,
                         color = MaterialTheme.colorScheme.onSurface
                     )
-                    Text(
-                        text = active?.let { it.title.ifBlank { it.preset.title } } ?: "не выбран",
-                        style = MaterialTheme.typography.bodyLarge,
-                        color = MaterialTheme.colorScheme.onSurface
-                    )
-                    Text(
-                        text = active?.let { LlmStore.effectiveModel(it) + " · " + it.preset.title }
-                            ?: "Добавьте провайдера, чтобы было чем отвечать.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                    )
+                    if (group != null) {
+                        Text(
+                            text = "Группа «" + group.name.ifBlank { group.id } + "»",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = group.summary(),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    } else {
+                        Text(
+                            text = active?.let { it.title.ifBlank { it.preset.title } } ?: "не выбран",
+                            style = MaterialTheme.typography.bodyLarge,
+                            color = MaterialTheme.colorScheme.onSurface
+                        )
+                        Text(
+                            text = active?.let { LlmStore.effectiveModel(it) + " · " + it.preset.title }
+                                ?: "Добавьте провайдера, чтобы было чем отвечать.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
                     if (!ready) {
                         Text(
                             text = "Не хватает: " + LlmStore.missingReason(),
@@ -193,6 +208,10 @@ fun AutoReplyScreen(
                     VSpace(6.dp)
                     OutlinedButton(onClick = onOpenProviders, modifier = Modifier.fillMaxWidth()) {
                         Text("Открыть провайдеры")
+                    }
+                    VSpace(6.dp)
+                    OutlinedButton(onClick = onOpenGroups, modifier = Modifier.fillMaxWidth()) {
+                        Text(if (group == null) "Выбрать группу моделей" else "Другая группа моделей")
                     }
                 }
             }

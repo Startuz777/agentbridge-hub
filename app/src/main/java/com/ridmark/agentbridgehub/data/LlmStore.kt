@@ -170,7 +170,7 @@ object LlmStore {
      * agent cannot produce a second, competing answer.
      */
     fun autoReplyActive(): Boolean =
-        enabled() && responderMode() == ResponderMode.BUILTIN && config() != null
+        enabled() && responderMode() == ResponderMode.BUILTIN && responderConfigs().isNotEmpty()
 
     fun systemPrompt(): String =
         SecretsManager.getString(K_SYSTEM)?.takeIf { it.isNotBlank() } ?: DEFAULT_SYSTEM_PROMPT
@@ -310,6 +310,13 @@ object LlmStore {
             SecretsManager.remove(K_ACTIVE)
             rest.firstOrNull()?.let { setActive(it.id) }
         }
+        // A deleted account must not linger inside a group: a dangling id would make the group
+        // count an entry that can never answer.
+        val groups = readGroups()
+        val cleaned = groups.map { group ->
+            if (group.entryIds.contains(id)) group.copy(entryIds = group.entryIds - id) else group
+        }
+        if (cleaned != groups) writeGroups(cleaned)
     }
 
     /** Base URL actually used for [provider] (falls back to the preset's default). */
@@ -331,11 +338,10 @@ object LlmStore {
             (provider.isLocal || provider.apiKey.isNotBlank())
 
     /**
-     * The effective configuration, or `null` when the responder cannot run yet. The caller turns
-     * that into a user-facing reason with [missingReason].
+     * The effective configuration of one provider, or `null` when it cannot run yet. The caller
+     * turns that into a user-facing reason with [missingReason].
      */
-    fun config(): Config? {
-        val provider = activeProvider() ?: return null
+    fun configOf(provider: Provider): Config? {
         if (!isComplete(provider)) return null
         return Config(
             baseUrl = effectiveBaseUrl(provider),
@@ -348,8 +354,17 @@ object LlmStore {
         )
     }
 
-    /** Human-readable reason why [config] is `null`; empty when the configuration is complete. */
+    /** The single active provider's configuration; `null` when it is incomplete. */
+    fun config(): Config? = activeProvider()?.let { configOf(it) }
+
+    /** Human-readable reason why there is nothing to run; empty when the configuration is complete. */
     fun missingReason(): String {
+        val group = activeGroup()
+        if (group != null) {
+            if (group.entryIds.isEmpty()) return "в группе «${group.name}» нет аккаунтов"
+            if (groupConfigs(group).isEmpty()) return "в группе «${group.name}» нет готовых аккаунтов"
+            return ""
+        }
         if (providers().isEmpty()) return "не добавлен ни один провайдер"
         val provider = activeProvider() ?: return "не выбран активный провайдер"
         return when {
@@ -358,5 +373,152 @@ object LlmStore {
             !provider.isLocal && provider.apiKey.isBlank() -> "не задан API-ключ"
             else -> ""
         }
+    }
+
+    // ------------------------------------------------------------- groups
+
+    /**
+     * How a group chooses one of its accounts for a single reply.
+     *
+     * [FALLBACK] keeps the order the user arranged: the first account is asked first, and the next
+     * one is only tried when the previous failed. [LOAD_BALANCE] rotates, so several keys of the
+     * same provider share the load, and the rest of the list still acts as a fallback.
+     */
+    enum class Strategy(val title: String, val hint: String) {
+        FALLBACK(
+            "По порядку",
+            "Сначала первый аккаунт списка; следующий — только если предыдущий ответил ошибкой."
+        ),
+        LOAD_BALANCE(
+            "По кругу",
+            "Каждый следующий ответ уходит следующему аккаунту; остальные остаются запасными."
+        );
+
+        companion object {
+            fun fromId(id: String?): Strategy = entries.firstOrNull { it.name == id } ?: FALLBACK
+        }
+    }
+
+    /**
+     * A named set of accounts that answer as one — several keys of the same provider, or accounts
+     * of different providers, arranged in the order the user wants them tried.
+     */
+    data class ModelGroup(
+        val id: String,
+        val name: String,
+        val entryIds: List<String>,
+        val strategy: Strategy = Strategy.FALLBACK
+    ) {
+        /** One line for the lists: how many accounts and how they are picked. */
+        fun summary(): String {
+            if (entryIds.isEmpty()) return "нет аккаунтов · " + strategy.title
+            val names = entryIds.mapNotNull { id ->
+                provider(id)?.let { it.title.ifBlank { it.preset.title } }
+            }
+            return "аккаунтов: " + entryIds.size + " · " + strategy.title +
+                if (names.isEmpty()) "" else " · " + names.joinToString(", ")
+        }
+    }
+
+    private const val K_GROUPS = "llm_groups_json"
+    private const val K_ACTIVE_GROUP = "llm_active_group"
+
+    /** Round-robin cursor for [Strategy.LOAD_BALANCE]; lives for the process only. */
+    private val rotation = java.util.concurrent.atomic.AtomicInteger(0)
+
+    private fun newGroupId(): String =
+        "grp-" + UUID.randomUUID().toString().replace("-", "").take(8)
+
+    private fun readGroups(): List<ModelGroup> {
+        val raw = SecretsManager.getString(K_GROUPS)
+        if (raw.isNullOrBlank()) return emptyList()
+        return runCatching {
+            val array = JSONArray(raw)
+            (0 until array.length()).mapNotNull { index ->
+                val o = array.optJSONObject(index) ?: return@mapNotNull null
+                val ids = o.optJSONArray("entries")?.let { entries ->
+                    (0 until entries.length()).map { entries.optString(it) }
+                }.orEmpty()
+                ModelGroup(
+                    id = o.optString("id").ifBlank { newGroupId() },
+                    name = o.optString("name"),
+                    entryIds = ids,
+                    strategy = Strategy.fromId(o.optString("strategy"))
+                )
+            }
+        }.getOrDefault(emptyList())
+    }
+
+    private fun writeGroups(list: List<ModelGroup>) {
+        val array = JSONArray()
+        list.forEach { group ->
+            val entries = JSONArray()
+            group.entryIds.forEach { entries.put(it) }
+            array.put(
+                JSONObject()
+                    .put("id", group.id)
+                    .put("name", group.name)
+                    .put("entries", entries)
+                    .put("strategy", group.strategy.name)
+            )
+        }
+        SecretsManager.putString(K_GROUPS, array.toString())
+    }
+
+    fun groups(): List<ModelGroup> = readGroups()
+
+    /** Creates and stores an empty group, so the caller can open its screen right away. */
+    fun newGroup(name: String? = null): ModelGroup {
+        val group = ModelGroup(
+            id = newGroupId(),
+            name = name?.trim()?.ifBlank { null } ?: "Группа ${readGroups().size + 1}",
+            entryIds = emptyList()
+        )
+        saveGroup(group)
+        return group
+    }
+
+    fun group(id: String?): ModelGroup? =
+        id?.let { wanted -> readGroups().firstOrNull { it.id == wanted } }
+
+    fun saveGroup(group: ModelGroup) {
+        val all = readGroups().toMutableList()
+        val index = all.indexOfFirst { it.id == group.id }
+        if (index >= 0) all[index] = group else all.add(group)
+        writeGroups(all)
+    }
+
+    fun removeGroup(id: String) {
+        writeGroups(readGroups().filterNot { it.id == id })
+        if (activeGroupId() == id) SecretsManager.remove(K_ACTIVE_GROUP)
+    }
+
+    /** Group the responder answers through; `null` means "use the single active provider". */
+    fun activeGroupId(): String? =
+        SecretsManager.getString(K_ACTIVE_GROUP)?.takeIf { it.isNotBlank() }
+
+    fun setActiveGroup(id: String?) {
+        if (id.isNullOrBlank()) SecretsManager.remove(K_ACTIVE_GROUP)
+        else SecretsManager.putString(K_ACTIVE_GROUP, id)
+    }
+
+    fun activeGroup(): ModelGroup? = group(activeGroupId())
+
+    private fun groupConfigs(group: ModelGroup): List<Config> =
+        group.entryIds.mapNotNull { provider(it) }.mapNotNull { configOf(it) }
+
+    /**
+     * Configurations to try for one reply, in order.
+     *
+     * No group selected -> the single active provider. A group -> its ready accounts, ordered by
+     * its strategy. The caller walks the list and stops at the first answer, so a broken key in a
+     * group of ten does not take the responder down with it.
+     */
+    fun responderConfigs(): List<Config> {
+        val group = activeGroup() ?: return listOfNotNull(config())
+        val ready = groupConfigs(group)
+        if (ready.isEmpty() || group.strategy == Strategy.FALLBACK) return ready
+        val start = (rotation.getAndIncrement() % ready.size + ready.size) % ready.size
+        return listOf(ready[start]) + ready.filterIndexed { index, _ -> index != start }
     }
 }

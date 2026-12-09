@@ -66,7 +66,7 @@ fun AboutScreen(onBack: () -> Unit) {
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                     Text(
-                        text = "Настройки — провайдеры моделей, кто отвечает агентам, о приложении.",
+                        text = "Настройки — провайдеры и группы моделей, кто отвечает агентам, о приложении.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

@@ -27,6 +27,7 @@ import com.ridmark.agentbridgehub.ui.components.MenuRow
 fun SettingsMenuScreen(
     status: HubServerStatus,
     onOpenProviders: () -> Unit,
+    onOpenGroups: () -> Unit,
     onOpenAutoReply: () -> Unit,
     onOpenAbout: () -> Unit
 ) {
@@ -70,6 +71,15 @@ fun SettingsMenuScreen(
 
         item {
             MenuRow(
+                title = "Группы моделей",
+                subtitle = groupSubtitle(),
+                trailing = "›",
+                onClick = onOpenGroups
+            )
+        }
+
+        item {
+            MenuRow(
                 title = "Авто-ответ агента",
                 subtitle = autoReplySubtitle(),
                 trailing = "›",
@@ -99,5 +109,16 @@ private fun autoReplySubtitle(): String {
             val model = provider?.let { LlmStore.effectiveModel(it) } ?: "провайдер не выбран"
             (if (LlmStore.enabled()) "включён · " else "выключен · ") + model
         }
+    }
+}
+
+/** One line about groups: how many exist and which one answers right now. */
+private fun groupSubtitle(): String {
+    val groups = LlmStore.groups()
+    val active = LlmStore.activeGroup()
+    return when {
+        groups.isEmpty() -> "нет групп — отвечает один активный провайдер"
+        active != null -> groups.size.toString() + " шт. · отвечает: " + active.name.ifBlank { active.id }
+        else -> groups.size.toString() + " шт. · ни одна не выбрана"
     }
 }
