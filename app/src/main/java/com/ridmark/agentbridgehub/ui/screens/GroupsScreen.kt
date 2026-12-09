@@ -46,9 +46,12 @@ fun GroupsScreen(
     onBack: () -> Unit,
     onOpenGroup: (String) -> Unit
 ) {
-    val groups = LlmStore.groups()
-    val activeId = LlmStore.activeGroupId()
-    val activeProvider = LlmStore.activeProvider()
+    // LlmStore хранит состояние вне Compose, поэтому само по себе нажатие не вызывает
+    // перерисовку. Счётчик revision заставляет перечитать данные сразу после действия.
+    var revision by remember { mutableStateOf(0) }
+    val groups = remember(revision) { LlmStore.groups() }
+    val activeId = remember(revision) { LlmStore.activeGroupId() }
+    val activeProvider = remember(revision) { LlmStore.activeProvider() }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -78,7 +81,10 @@ fun GroupsScreen(
                 subtitle = "отвечает один активный провайдер: " +
                     (activeProvider?.let { it.title.ifBlank { it.preset.title } } ?: "не выбран"),
                 trailing = if (activeId == null) "выбрано" else "›",
-                onClick = { LlmStore.setActiveGroup(null) }
+                onClick = {
+                    LlmStore.setActiveGroup(null)
+                    revision++
+                }
             )
         }
         if (groups.isEmpty()) {
@@ -110,7 +116,8 @@ fun GroupsScreen(
  */
 @Composable
 fun GroupScreen(groupId: String, onBack: () -> Unit) {
-    val stored = remember(groupId) { LlmStore.group(groupId) }
+    var revision by remember(groupId) { mutableStateOf(0) }
+    val stored = remember(groupId, revision) { LlmStore.group(groupId) }
 
     if (stored == null) {
         Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
@@ -125,11 +132,12 @@ fun GroupScreen(groupId: String, onBack: () -> Unit) {
     var addOpen by remember(groupId) { mutableStateOf(false) }
     var confirmDelete by remember(groupId) { mutableStateOf(false) }
     var notice by remember(groupId) { mutableStateOf<String?>(null) }
-    val isActive = LlmStore.activeGroupId() == draft.id
+    val isActive = remember(draft, revision) { LlmStore.activeGroupId() == draft.id }
 
     fun persist(updated: LlmStore.ModelGroup) {
         draft = updated
         LlmStore.saveGroup(updated)
+        revision++
     }
 
     LazyColumn(
@@ -247,6 +255,7 @@ fun GroupScreen(groupId: String, onBack: () -> Unit) {
                         LlmStore.saveGroup(draft)
                         LlmStore.setActiveGroup(draft.id)
                         notice = "Теперь отвечает группа «${draft.name.ifBlank { draft.id }}»."
+                        revision++
                     },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Сделать основной") }
