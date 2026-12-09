@@ -63,7 +63,7 @@ import com.ridmark.agentbridgehub.ui.theme.AgentBridgeHubTheme
  * Commit 20 turns this from a single dashboard screen into a four-section app:
  *   - «Хаб»      overview: server status + start/stop, counters, latest activity;
  *   - «Чат»      message feed and composer for one agent (or all agents, read-only);
- *   - «Агенты»   agent registry and tasks with detail, block toggle and chat shortcut;
+ *   - «Агенты»   agent registry with detail, block toggle and chat shortcut;
  *   - «Настройки» addresses, port, endpoint list, version/package/prefix.
  *
  * The foreground service ([HubForegroundService]) still owns the Ktor server; the UI only
@@ -146,7 +146,6 @@ private fun HubRoot() {
     val tasks by database.taskDao().getRecentTasksFlow().collectAsState(initial = emptyList())
     val messages by database.messageDao().getRecentMessagesFlow().collectAsState(initial = emptyList())
     val agentCount by database.agentKeyDao().countFlow().collectAsState(initial = 0)
-    val taskCount by database.taskDao().countFlow().collectAsState(initial = 0)
     val messageCount by database.messageDao().countFlow().collectAsState(initial = 0)
 
     // The server is owned by the foreground service: start it once the UI is on screen.
@@ -210,10 +209,8 @@ private fun HubRoot() {
                 HubTab.OVERVIEW -> HubOverviewScreen(
                     status = status,
                     agents = agents,
-                    tasks = tasks,
                     messages = messages,
                     agentCount = agentCount,
-                    taskCount = taskCount,
                     messageCount = messageCount,
                     autoOfflineCount = autoOfflineCount,
                     onStart = {
@@ -222,9 +219,7 @@ private fun HubRoot() {
                                 HubServerRuntime.markFailed(it.message ?: "foreground_service_start_failed")
                             }
                     },
-                    onStop = { runCatching { HubForegroundService.stop(context) } },
-                    onOpenAgents = { route = HubTab.AGENTS.route },
-                    onOpenChat = { route = HubTab.CHAT.route }
+                    onStop = { runCatching { HubForegroundService.stop(context) } }
                 )
 
                 HubTab.CHAT -> ChatScreen(

@@ -13,7 +13,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -24,7 +23,6 @@ import com.ridmark.agentbridgehub.core.HubServerStatus
 import com.ridmark.agentbridgehub.core.OrchestratorBridge
 import com.ridmark.agentbridgehub.data.AgentKey
 import com.ridmark.agentbridgehub.data.Message
-import com.ridmark.agentbridgehub.data.Task
 import com.ridmark.agentbridgehub.ui.components.CounterTile
 import com.ridmark.agentbridgehub.ui.components.EmptyRow
 import com.ridmark.agentbridgehub.ui.components.InfoCard
@@ -39,25 +37,26 @@ import com.ridmark.agentbridgehub.ui.theme.HubColors
 /**
  * 「Хаб / Обзор」 — the dashboard.
  *
- * Live server status with start/stop control, the three hub counters, then compact previews
- * of the most recently active agents and the newest messages. Everything comes from Room
- * flows, so an agent talking to `/agent/{key}/messages` updates this screen immediately.
+ * Live server status with start/stop control, two hub counters, then compact previews of the
+ * most recently active agents and the newest messages. Everything comes from Room flows, so an
+ * agent talking to `/agent/{key}/messages` updates this screen immediately.
+ *
+ * Tasks are deliberately absent: they are an internal per-agent bookkeeping row, not something a
+ * user acts on, and a counter that only ever grows says nothing useful. They stay in the database
+ * for the agent's own brief and are cleaned up together with the agent (or from the storage
+ * screen in the settings).
  */
 @Composable
 fun HubOverviewScreen(
     status: HubServerStatus,
     agents: List<AgentKey>,
-    tasks: List<Task>,
     messages: List<Message>,
     agentCount: Int,
-    taskCount: Int,
     messageCount: Int,
     /** Running total of agents the heartbeat decay has flipped offline (liveness indicator). */
     autoOfflineCount: Int = 0,
     onStart: () -> Unit,
-    onStop: () -> Unit,
-    onOpenAgents: () -> Unit,
-    onOpenChat: () -> Unit
+    onStop: () -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -83,23 +82,10 @@ fun HubOverviewScreen(
                 )
                 CounterTile(
                     modifier = Modifier.weight(1f),
-                    value = taskCount,
-                    caption = "задач",
-                    accent = HubColors.Warning
-                )
-                CounterTile(
-                    modifier = Modifier.weight(1f),
                     value = messageCount,
                     caption = "сообщений",
                     accent = MaterialTheme.colorScheme.primary
                 )
-            }
-        }
-
-        item {
-            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(onClick = onOpenAgents) { Text("Агенты и задачи") }
-                TextButton(onClick = onOpenChat) { Text("Открыть чат") }
             }
         }
 
@@ -115,13 +101,6 @@ fun HubOverviewScreen(
             item { EmptyRow("Сообщений в базе нет. Отправьте первое из чата.") }
         } else {
             items(messages.take(5), key = { "msg-${it.id}" }) { message -> MessagePreviewRow(message) }
-        }
-
-        item { SectionTitle("Последние задачи", tasks.size) }
-        if (tasks.isEmpty()) {
-            item { EmptyRow("Задач в базе нет — они появятся при первом сообщении агента.") }
-        } else {
-            items(tasks.take(5), key = { "task-${it.id}" }) { task -> TaskPreviewRow(task) }
         }
     }
 }
@@ -261,29 +240,6 @@ private fun MessagePreviewRow(message: Message) {
             color = MaterialTheme.colorScheme.onSurface,
             maxLines = 4,
             overflow = TextOverflow.Ellipsis
-        )
-    }
-}
-
-@Composable
-private fun TaskPreviewRow(task: Task) {
-    InfoCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = task.taskId,
-                style = MaterialTheme.typography.bodyMedium,
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            StatusChip(task.status, MaterialTheme.colorScheme.primary)
-        }
-        Text(
-            text = "seq ${task.seqNum} · обновлено ${formatTimestamp(task.updatedAt)}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }

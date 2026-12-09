@@ -322,19 +322,33 @@ fun ChatScreen(
             )
         }
 
-        ComposerRow(
-            enabled = room != null || !selectedAgent.isNullOrBlank(),
-            sending = sending,
-            value = input,
-            onValueChange = { input = it },
-            onSend = { send() },
-            hint = when {
-                room != null ->
+        if (room != null || !selectedAgent.isNullOrBlank()) {
+            ComposerRow(
+                enabled = true,
+                sending = sending,
+                value = input,
+                onValueChange = { input = it },
+                onSend = { send() },
+                hint = if (room != null) {
                     "Сообщение в комнату «${groups.firstOrNull { it.groupId == room }?.name ?: room}»…"
-                selectedAgent.isNullOrBlank() -> "Выберите агента или комнату, чтобы отправить сообщение"
-                else -> null
-            }
-        )
+                } else {
+                    null
+                }
+            )
+        } else {
+            // No recipient is selected («Все агенты» is the read-only overview), so a message box
+            // would be a dead field: a hub message always has exactly one target. One line says
+            // what to do instead of showing an input the user cannot use.
+            Text(
+                text = "Выберите агента или комнату выше — тогда здесь появится поле ввода.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .background(MaterialTheme.colorScheme.surface)
+                    .padding(horizontal = 14.dp, vertical = 14.dp)
+            )
+        }
     }
 
     val clearTarget = room ?: selectedAgent?.takeIf { it.isNotBlank() }

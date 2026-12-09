@@ -74,14 +74,16 @@ import kotlinx.coroutines.withContext
 private const val NOTEBOOK_PREVIEW = 5
 
 /**
- * «Агенты и задачи» — the registry screen.
+ * «Агенты» — the registry screen.
  *
  * Each agent card shows the live Room record (status / online flag / masked key / activity)
  * and expands into the full detail: identity, registration and heartbeat times, the last IP,
  * the exact endpoint URLs for that agent, plus block/unblock and a shortcut into the chat.
  *
  * The agent list flows straight from Room, so an agent registering via `/agent/{key}/card`
- * appears here without a refresh.
+ * appears here without a refresh. The internal per-agent task row is never shown as a section:
+ * it is bookkeeping the user cannot act on — it is used only for the agent's own brief and is
+ * deleted together with the agent (or from «Настройки → Хранилище и очистка»).
  */
 @Composable
 fun AgentsScreen(
@@ -190,18 +192,6 @@ fun AgentsScreen(
                     onMessage = { actionError = it }
                 )
             }
-        }
-
-        item { SectionTitle("Задачи", tasks.size) }
-        if (tasks.isEmpty()) {
-            item {
-                EmptyRow(
-                    "Задач в базе нет. Строка задачи создаётся автоматически при первом " +
-                        "сообщении агента."
-                )
-            }
-        } else {
-            items(tasks, key = { "task-${it.id}" }) { task -> TaskCard(task) }
         }
     }
 
@@ -773,28 +763,14 @@ private fun keyEventLabel(event: String): String = when (event) {
     else -> event
 }
 
-@Composable
-private fun TaskCard(task: Task) {
-    InfoCard {
-        Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                text = task.taskId,
-                style = MaterialTheme.typography.bodyMedium,
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                modifier = Modifier.weight(1f)
-            )
-            StatusChip(task.status, MaterialTheme.colorScheme.primary)
-        }
-        VSpace(4.dp)
-        Text(
-            text = "seq ${task.seqNum} · проект ${task.projectId} · обновлено ${formatTimestamp(task.updatedAt)}",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
-    }
+/** Short label of a key-journal event. */
+private fun eventLabel(event: String): String = when (event) {
+    OrchestratorBridge.EVENT_CREATED -> "создан"
+    OrchestratorBridge.EVENT_ROTATED -> "ключ сменён"
+    OrchestratorBridge.EVENT_DELETED -> "удалён"
+    OrchestratorBridge.EVENT_BLOCKED -> "заблокирован"
+    OrchestratorBridge.EVENT_UNBLOCKED -> "разблокирован"
+    else -> event
 }
 
 /**
