@@ -153,7 +153,11 @@ private fun AddProviderDialog(
     onPick: (LlmStore.Preset) -> Unit
 ) {
     val presets = if (localOnly) {
-        LlmStore.Preset.entries.filter { it.isLocal || it == LlmStore.Preset.CUSTOM }
+        // A local list still offers «Свой адрес»: that is where a self-hosted server on another
+        // port or a LAN address is typed in by hand.
+        LlmStore.Preset.entries.filter {
+            it.kind == LlmStore.Kind.LOCAL || it == LlmStore.Preset.CUSTOM
+        }
     } else {
         LlmStore.Preset.entries.filter { it.kind == LlmStore.Kind.CLOUD }
     }
