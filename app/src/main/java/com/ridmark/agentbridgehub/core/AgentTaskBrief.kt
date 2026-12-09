@@ -25,6 +25,8 @@ object AgentTaskBrief {
      *                    none (no Wi-Fi) — the text then uses the only address that exists.
      * @param port        hub server port (default 8080).
      * @param hubKey      plaintext hub key, or `null`/blank when none is known on this device.
+     * @param builtin     `true` when the app itself answers for this agent (a cloud model), in which
+     *                    case the text must NOT ask for any connection or key.
      */
     fun build(
         agentId: String,
@@ -32,7 +34,8 @@ object AgentTaskBrief {
         roleTitle: String?,
         lanIp: String?,
         port: Int,
-        hubKey: String?
+        hubKey: String?,
+        builtin: Boolean = false
     ): String {
         val detectedLan = lanIp?.takeIf { it.isNotBlank() }
         val localBase = "http://127.0.0.1:$port"
@@ -40,6 +43,23 @@ object AgentTaskBrief {
         val agentBase = "$base/agent/$agentId"
         val name = displayName?.trim()?.takeIf { it.isNotBlank() } ?: agentId
         val role = roleTitle?.trim()?.takeIf { it.isNotBlank() }
+        // A built-in agent is answered by this very app, so there is nothing to connect and no key
+        // to paste. Telling it to poll would be wrong: it would try to talk to itself.
+        if (builtin) return buildString {
+            appendLine("AgentBridge Hub — агент «$name»")
+            appendLine("===================================")
+            appendLine()
+            appendLine("Ты — агент «$name»${if (role != null) ", роль: $role" else ""}.")
+            appendLine("Ты уже работаешь в чате AgentBridge Hub. Тебя зовут «$name», обращение — «$name» или «@$name».")
+            appendLine()
+            appendLine("Подключать ничего не нужно: за тебя отвечает само приложение AgentBridge Hub.")
+            appendLine("Ключи и запросы от тебя не требуются.")
+            appendLine()
+            appendLine("Как работать:")
+            appendLine("  • Пиши коротко и по делу, от своего имени.")
+            appendLine("  • В комнате отвечай, когда у тебя есть слово.")
+            appendLine("  • «@имя» адресует тебя; так же ты можешь адресовать другого агента.")
+        }
         val key = hubKey?.takeIf { it.isNotBlank() }
         val keyParam = key ?: KEY_PLACEHOLDER
         return buildString {

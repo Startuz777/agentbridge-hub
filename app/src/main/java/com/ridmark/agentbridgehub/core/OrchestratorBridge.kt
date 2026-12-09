@@ -134,7 +134,11 @@ class OrchestratorBridge(private val db: AppDatabase) {
      * agent starts offline and flips to online on its first `/card` or `/register` call that
      * carries this key (the digest is already bound, so the agent must present this exact key).
      */
-    suspend fun createAgent(displayName: String): CreatedAgent {
+    suspend fun createAgent(
+        displayName: String,
+        engine: String = AgentEngines.EXTERNAL,
+        providerId: String = ""
+    ): CreatedAgent {
         val key = HubKeys.generate()
         val now = Instant.now()
         val agentId = uniqueAgentId()
@@ -151,7 +155,9 @@ class OrchestratorBridge(private val db: AppDatabase) {
             lastIp = "",
             registeredAt = now,
             lastSeenAt = now,
-            isOnline = false
+            isOnline = false,
+            engine = AgentEngines.fromId(engine),
+            providerId = if (AgentEngines.isBuiltin(engine)) providerId.trim() else ""
         )
         db.agentKeyDao().upsert(record)
         // Keep the plaintext key in the Keystore-backed store so the connection package can be
@@ -208,6 +214,36 @@ class OrchestratorBridge(private val db: AppDatabase) {
         )
         return true
     }
+
+    /**
+     * Sets how an agent is answered: `EXTERNAL` (it polls the hub itself) or `BUILTIN` (the app
+     * answers for it through a provider of this app).
+     *
+     * A `BUILTIN` agent with no provider id follows whatever model is active, so switching the
+     * engine is never a dead end. The provider id is dropped when the engine goes back to
+     * `EXTERNAL` — a stale binding would otherwise reappear if it were switched again.
+     */
+    suspend fun setAgentEngine(agentId: String, engine: String, providerId: String): Boolean {
+        val existing = db.agentKeyDao().getByAgentId(agentId) ?: return false
+        val builtin = AgentEngines.isBuiltin(engine)
+        db.agentKeyDao().upsert(
+            existing.copy(
+                engine = AgentEngines.fromId(engine),
+                providerId = if (builtin) providerId.trim() else ""
+            )
+        )
+        return true
+    }
+
+    /** Engine of an agent (`AgentEngines`); an unknown agent counts as an external one. */
+    suspend fun agentEngine(agentId: String): String = runCatching {
+        AgentEngines.fromId(db.agentKeyDao().getByAgentId(agentId)?.engine)
+    }.getOrDefault(AgentEngines.EXTERNAL)
+
+    /** Provider a built-in agent answers with, or empty when it follows the active model. */
+    suspend fun agentProviderId(agentId: String): String = runCatching {
+        db.agentKeyDao().getByAgentId(agentId)?.providerId.orEmpty()
+    }.getOrDefault("")
 
     /**
      * Removes an agent from the registry and cleans up **everything** it left behind.

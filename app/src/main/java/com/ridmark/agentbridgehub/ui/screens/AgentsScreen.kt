@@ -24,6 +24,7 @@ import androidx.compose.material3.FilterChip
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.RadioButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -41,6 +42,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ridmark.agentbridgehub.core.AgentEngines
 import com.ridmark.agentbridgehub.core.AgentGroups
 import com.ridmark.agentbridgehub.core.AgentRoles
 import com.ridmark.agentbridgehub.core.AgentTaskBrief
@@ -56,6 +58,7 @@ import com.ridmark.agentbridgehub.data.GroupMemberView
 import com.ridmark.agentbridgehub.data.GroupOverview
 import com.ridmark.agentbridgehub.data.HubKeyStore
 import com.ridmark.agentbridgehub.data.KeyEvent
+import com.ridmark.agentbridgehub.data.LlmStore
 import com.ridmark.agentbridgehub.data.MemoryNote
 import com.ridmark.agentbridgehub.external.LanIpDetector
 import com.ridmark.agentbridgehub.ui.components.EmptyRow
@@ -106,6 +109,7 @@ fun AgentsScreen(
     var rotateTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var deleteTarget by rememberSaveable { mutableStateOf<String?>(null) }
     var roleTarget by rememberSaveable { mutableStateOf<String?>(null) }
+    var engineTarget by rememberSaveable { mutableStateOf<String?>(null) }
 
     // Groups own the shared notebooks, so they live on the same screen as the agents that fill
     // them. The list comes straight from Room: a new group appears without a manual refresh.
@@ -153,6 +157,7 @@ fun AgentsScreen(
                     },
                     onOpenChat = { onOpenChat(agent.agentId) },
                     onEditRole = { roleTarget = agent.agentId },
+                    onEditEngine = { engineTarget = agent.agentId },
                     onRotate = { rotateTarget = agent.agentId },
                     onDelete = { deleteTarget = agent.agentId }
                 )
@@ -201,10 +206,12 @@ fun AgentsScreen(
     if (showCreateDialog) {
         CreateAgentDialog(
             onDismiss = { showCreateDialog = false },
-            onCreate = { name ->
+            onCreate = { name, engine, providerId ->
                 showCreateDialog = false
                 scope.launch {
-                    val created = runCatching { bridge.createAgent(name) }.getOrNull()
+                    val created = runCatching {
+                        bridge.createAgent(name, engine, providerId)
+                    }.getOrNull()
                     if (created == null) {
                         actionError = "Не удалось создать агента"
                     } else {
@@ -294,6 +301,8 @@ fun AgentsScreen(
                 ?.let { roleLabel(it) }.orEmpty(),
             hubKey = revealKey,
             status = status,
+            builtin = agents.firstOrNull { it.agentId == createdAgentId }
+                ?.let { AgentEngines.isBuiltin(it.engine) } ?: false,
             onDismiss = {
                 createdKey = null
                 createdAgentId = null
@@ -316,6 +325,24 @@ fun AgentsScreen(
                 }
             },
             onDismiss = { roleTarget = null }
+        )
+    }
+
+    val engineAgent = agents.firstOrNull { it.agentId == engineTarget }
+    if (engineAgent != null) {
+        EngineDialog(
+            agent = engineAgent,
+            onSave = { engine, providerId ->
+                val target = engineAgent.agentId
+                engineTarget = null
+                scope.launch {
+                    val ok = runCatching {
+                        bridge.setAgentEngine(target, engine, providerId)
+                    }.getOrDefault(false)
+                    actionError = if (ok) null else "Не удалось сохранить движок агента $target"
+                }
+            },
+            onDismiss = { engineTarget = null }
         )
     }
 }
@@ -349,6 +376,36 @@ private fun ConfirmDialog(
 }
 
 /** Name prompt opened by «＋ Добавить агента». */
+@Composable
+private fun EngineDialog(
+    agent: AgentKey,
+    onSave: (String, String) -> Unit,
+    onDismiss: () -> Unit
+) {
+    var engine by remember(agent.agentId) { mutableStateOf(AgentEngines.fromId(agent.engine)) }
+    var providerId by remember(agent.agentId) { mutableStateOf(agent.providerId) }
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text("Кто отвечает") },
+        text = {
+            Column {
+                EnginePicker(
+                    engine = engine,
+                    providerId = providerId,
+                    onEngine = { engine = it },
+                    onProvider = { providerId = it }
+                )
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { onSave(engine, providerId) }) { Text("Сохранить") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Отмена") }
+        }
+    )
+}
+
 /**
  * Role editor for one agent.
  *
@@ -424,17 +481,18 @@ private fun RoleDialog(
 @Composable
 private fun CreateAgentDialog(
     onDismiss: () -> Unit,
-    onCreate: (String) -> Unit
+    onCreate: (String, String, String) -> Unit
 ) {
     var name by rememberSaveable { mutableStateOf("") }
+    var engine by rememberSaveable { mutableStateOf(AgentEngines.EXTERNAL) }
+    var providerId by rememberSaveable { mutableStateOf("") }
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Новый агент") },
         text = {
             Column {
                 Text(
-                    text = "Укажите имя. Ключ доступа AGENTBRIDGE_… будет сгенерирован " +
-                        "автоматически и показан один раз.",
+                    text = "Имя — им же вы адресуете агента в комнате: «@имя».",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -446,17 +504,109 @@ private fun CreateAgentDialog(
                     label = { Text("Имя агента") },
                     modifier = Modifier.fillMaxWidth()
                 )
+                VSpace(12.dp)
+                EnginePicker(
+                    engine = engine,
+                    providerId = providerId,
+                    onEngine = { engine = it },
+                    onProvider = { providerId = it }
+                )
             }
         },
         confirmButton = {
-            TextButton(onClick = { onCreate(name) }, enabled = name.isNotBlank()) {
-                Text("Создать")
-            }
+            TextButton(
+                onClick = { onCreate(name, engine, providerId) },
+                enabled = name.isNotBlank()
+            ) { Text("Создать") }
         },
         dismissButton = {
             TextButton(onClick = onDismiss) { Text("Отмена") }
         }
     )
+}
+
+/**
+ * Picks who answers for an agent: an external agent that polls the hub itself, or a cloud model of
+ * this app that the app answers for. A built-in agent additionally picks its provider.
+ *
+ * This is the answer to «зачем нам провайдеры, если я не могу добавить их в чат»: a provider is no
+ * longer only a setting of the in-app responder — it can back a normal agent that shows up in the
+ * chat and can be put in a room.
+ */
+@Composable
+private fun EnginePicker(
+    engine: String,
+    providerId: String,
+    onEngine: (String) -> Unit,
+    onProvider: (String) -> Unit
+) {
+    val providers = remember { LlmStore.providers() }
+    Text(
+        text = "Кто отвечает",
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    VSpace(6.dp)
+    Row(
+        modifier = Modifier.horizontalScroll(rememberScrollState()),
+        horizontalArrangement = Arrangement.spacedBy(8.dp)
+    ) {
+        AgentEngines.ORDER.forEach { id ->
+            FilterChip(
+                selected = engine == id,
+                onClick = { onEngine(id) },
+                label = { Text(AgentEngines.label(id), maxLines = 1) }
+            )
+        }
+    }
+    VSpace(6.dp)
+    Text(
+        text = AgentEngines.hint(engine),
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant
+    )
+    if (AgentEngines.isBuiltin(engine)) {
+        VSpace(8.dp)
+        Text(
+            text = "Модель агента",
+            style = MaterialTheme.typography.labelMedium,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        if (providers.isEmpty()) {
+            Text(
+                text = "Провайдеров нет. Добавьте модель в «Настройки → Провайдеры моделей»; " +
+                    "пока агент будет отвечать активной моделью.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        } else {
+            providers.forEach { provider ->
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clickable { onProvider(provider.id) },
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    RadioButton(
+                        selected = providerId == provider.id,
+                        onClick = { onProvider(provider.id) }
+                    )
+                    Text(
+                        text = provider.title + " · " + provider.model,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+            Text(
+                text = "Если не выбирать — агент отвечает активной моделью.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+        }
+    }
 }
 
 /**
@@ -474,6 +624,7 @@ private fun CreatedAgentDialog(
     roleTitle: String,
     hubKey: String,
     status: HubServerStatus,
+    builtin: Boolean = false,
     onDismiss: () -> Unit
 ) {
     val context = LocalContext.current
@@ -485,9 +636,15 @@ private fun CreatedAgentDialog(
         text = {
             Column {
                 Text(
-                    text = "Ключ показывается один раз, но хранится зашифрованно на устройстве " +
-                        "(Android Keystore), поэтому скопировать его или пакет подключения можно " +
-                        "и позже — из карточки агента.",
+                    text = if (builtin) {
+                        "Это облачная модель: за агента отвечает само приложение, подключать " +
+                            "ничего не нужно. Ключ ниже служебный — он нужен только на случай, " +
+                            "если вы позже переведёте агента на внешний движок."
+                    } else {
+                        "Ключ показывается один раз, но хранится зашифрованно на устройстве " +
+                            "(Android Keystore), поэтому скопировать его или пакет подключения можно " +
+                            "и позже — из карточки агента."
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -527,7 +684,14 @@ private fun CreatedAgentDialog(
                         copyToClipboard(
                             context,
                             "AgentBridge connection package",
-                            buildConnectionPackage(agentId, displayName, roleTitle, hubKey, status)
+                            buildConnectionPackage(
+                                agentId,
+                                displayName,
+                                roleTitle,
+                                hubKey,
+                                status,
+                                builtin = builtin
+                            )
                         )
                         copiedPackage = true
                     }
@@ -549,15 +713,31 @@ private fun buildConnectionPackage(
     displayName: String,
     roleTitle: String,
     hubKey: String,
-    status: HubServerStatus
+    status: HubServerStatus,
+    builtin: Boolean = false
 ): String {
     val lanIp = LanIpDetector.getLanIp() ?: status.lanIp
-    return ConnectionPackage.build(agentId, displayName, roleTitle, hubKey, lanIp, status.port)
+    return ConnectionPackage.build(
+        agentId,
+        displayName,
+        roleTitle,
+        hubKey,
+        lanIp,
+        status.port,
+        builtin
+    )
 }
 
 /** Role label of an agent for the UI: the operator's text, or the role's default name. */
 private fun roleLabel(agent: AgentKey): String =
     agent.roleTitle.ifBlank { AgentRoles.defaultTitle(agent.roleKind) }
+
+/** One line saying who answers for an agent: an external app, or one of this app's models. */
+private fun engineSummary(agent: AgentKey): String {
+    if (!AgentEngines.isBuiltin(agent.engine)) return AgentEngines.label(agent.engine)
+    val title = LlmStore.providers().firstOrNull { it.id == agent.providerId }?.title
+    return AgentEngines.label(agent.engine) + " · " + (title ?: "активная модель")
+}
 
 /** Copies [text] to the system clipboard under [label]. */
 private fun copyToClipboard(context: Context, label: String, text: String) {
@@ -576,6 +756,7 @@ private fun AgentCard(
     onToggleBlock: () -> Unit,
     onOpenChat: () -> Unit,
     onEditRole: () -> Unit,
+    onEditEngine: () -> Unit,
     onRotate: () -> Unit,
     onDelete: () -> Unit
 ) {
@@ -653,6 +834,10 @@ private fun AgentCard(
             OutlinedButton(onClick = onEditRole, modifier = Modifier.fillMaxWidth()) {
                 Text("Изменить роль")
             }
+            KeyValueRow("Отвечает", engineSummary(agent))
+            OutlinedButton(onClick = onEditEngine, modifier = Modifier.fillMaxWidth()) {
+                Text("Изменить движок")
+            }
             KeyValueRow("Зарегистр.", formatTimestamp(agent.registeredAt))
             KeyValueRow("Последний IP", agent.lastIp.ifBlank { "—" })
             VSpace(6.dp)
@@ -704,7 +889,8 @@ private fun AgentCard(
                                             agent.displayName,
                                             roleLabel(agent),
                                             key,
-                                            status
+                                            status,
+                                            builtin = AgentEngines.isBuiltin(agent.engine)
                                         )
                                     )
                                     "Пакет подключения скопирован в буфер обмена."
@@ -811,7 +997,8 @@ private fun AgentCard(
                                 roleTitle = roleLabel(agent),
                                 lanIp = LanIpDetector.getLanIp() ?: status.lanIp,
                                 port = status.port,
-                                hubKey = key
+                                hubKey = key,
+                                builtin = AgentEngines.isBuiltin(agent.engine)
                             )
                         )
                         copyNotice = if (key.isNullOrBlank()) {

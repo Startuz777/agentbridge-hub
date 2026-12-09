@@ -105,7 +105,20 @@ data class AgentKey(
      */
     val roleKind: String = "MEMBER",
     /** Free-text role label shown to the human and given to the agent, e.g. «Исполнитель 1». */
-    val roleTitle: String = ""
+    val roleTitle: String = "",
+    /**
+     * Who answers for this agent: `EXTERNAL` (it polls the hub itself, like an agent in another
+     * app) or `BUILTIN` (the app answers for it through a provider — a cloud model of this app).
+     *
+     * Stored as a plain string so the entity does not depend on the `core` package; anything
+     * unknown is treated as `EXTERNAL` by `AgentEngines.fromId`, never as a built-in model.
+     */
+    val engine: String = "EXTERNAL",
+    /**
+     * Provider a `BUILTIN` agent answers with (an id from `LlmStore`). Empty means «use whatever
+     * model is active», which is how every agent behaved before the engine field existed.
+     */
+    val providerId: String = ""
 )
 
 /**

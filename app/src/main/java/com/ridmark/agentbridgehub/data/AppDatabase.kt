@@ -40,6 +40,9 @@ import java.time.Instant
  * Version 10: the `agents` table gained the team role (`roleKind`, `roleTitle`), which carries
  *            rights: a coordinator may hand out the floor, an observer never writes. Added in
  *            place by [MIGRATION_9_10] — every existing agent becomes a plain executor.
+ * Version 11: the `agents` table gained the engine (`engine`, `providerId`), so an agent can be
+ *            answered by a cloud model of this app instead of polling the hub itself. Added in
+ *            place by [MIGRATION_10_11] — every existing agent stays `EXTERNAL`.
  */
 @Database(
     entities = [
@@ -60,7 +63,7 @@ import java.time.Instant
         BridgeConfig::class,
         AppSettings::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 @TypeConverters(InstantConverter::class)
@@ -95,7 +98,8 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_6_7,
                     MIGRATION_7_8,
                     MIGRATION_8_9,
-                    MIGRATION_9_10
+                    MIGRATION_9_10,
+                    MIGRATION_10_11
                 )
                 // NOTE: no fallbackToDestructiveMigration on purpose. It silently wiped the whole
                 // database once, when a migration existed but was not registered above: Room found
@@ -254,6 +258,20 @@ abstract class AppDatabase : RoomDatabase() {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE agents ADD COLUMN roleKind TEXT NOT NULL DEFAULT 'MEMBER'")
                 db.execSQL("ALTER TABLE agents ADD COLUMN roleTitle TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        /**
+         * Schema 10 -> 11: the `agents` table gained the engine.
+         *
+         * Purely additive, and `EXTERNAL` is the safe default: an existing agent keeps behaving
+         * exactly as before (it polls the hub itself) instead of suddenly being answered by a cloud
+         * model. The operator switches an agent to `BUILTIN` explicitly.
+         */
+        val MIGRATION_10_11: Migration = object : Migration(10, 11) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE agents ADD COLUMN engine TEXT NOT NULL DEFAULT 'EXTERNAL'")
+                db.execSQL("ALTER TABLE agents ADD COLUMN providerId TEXT NOT NULL DEFAULT ''")
             }
         }
     }

@@ -105,7 +105,7 @@ object AutoResponder {
                 if (history.isEmpty()) {
                     throw IllegalStateException("в истории нет сообщений — отвечать не на что")
                 }
-                val answer = completeWithFallback { config -> oneOnOneMessages(config, history) }
+                val answer = completeWithFallback(agentId) { config -> oneOnOneMessages(config, history) }
                 val stored = bridge.postAgentReply(
                     agentKey = agentId,
                     content = answer.text,
@@ -153,7 +153,7 @@ object AutoResponder {
                     _state.value = State.RoomThinking(groupId, speaker.agentId)
                     val history = bridge.roomConversation(groupId, HISTORY_LIMIT)
                     if (history.isEmpty()) break
-                    val answer = completeWithFallback { config ->
+                    val answer = completeWithFallback(speaker.agentId) { config ->
                         roomMessages(
                             config = config,
                             history = history,
@@ -302,9 +302,10 @@ object AutoResponder {
      * account because it carries that account's system prompt.
      */
     private suspend fun completeWithFallback(
+        agentId: String,
         messages: (LlmStore.Config) -> List<ChatMessage>
     ): Answer {
-        val configs = LlmStore.responderConfigs()
+        val configs = configsFor(agentId)
         if (configs.isEmpty()) {
             throw IllegalStateException("авто-ответ не настроен: ${LlmStore.missingReason()}")
         }
@@ -324,6 +325,22 @@ object AutoResponder {
     /**
      * One completion for an already-built message list; shared by the 1-on-1 and the room path.
      */
+    /**
+     * Configurations an agent may answer with.
+     *
+     * A `BUILTIN` agent answers through the provider it is bound to — that is exactly what lets a
+     * cloud model of this app be an ordinary chat participant. When the binding is missing or
+     * incomplete (no key, no model) it falls back to the active model/group, so an agent never goes
+     * silent because of a half-set binding. An `EXTERNAL` agent keeps the old behaviour.
+     */
+    private suspend fun configsFor(agentId: String): List<LlmStore.Config> {
+        if (AgentEngines.isBuiltin(bridge.agentEngine(agentId))) {
+            val bound = LlmStore.configOfId(bridge.agentProviderId(agentId))
+            if (bound != null) return listOf(bound)
+        }
+        return LlmStore.responderConfigs()
+    }
+
     private suspend fun complete(config: LlmStore.Config, messages: List<ChatMessage>): Answer {
         val client = HttpClientFactory.create()
         return try {

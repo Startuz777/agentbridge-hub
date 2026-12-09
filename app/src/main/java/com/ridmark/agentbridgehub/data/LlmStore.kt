@@ -384,6 +384,17 @@ object LlmStore {
         )
     }
 
+    /**
+     * Configuration of one provider by id — used by a `BUILTIN` agent bound to that provider.
+     *
+     * Returns `null` when the id is unknown or the provider is not complete (no key/model), which
+     * makes the caller fall back to the active model instead of answering with nothing.
+     */
+    fun configOfId(providerId: String): Config? {
+        if (providerId.isBlank()) return null
+        return providers().firstOrNull { it.id == providerId }?.let { configOf(it) }
+    }
+
     /** The single active provider's configuration; `null` when it is incomplete. */
     fun config(): Config? = activeProvider()?.let { configOf(it) }
 
