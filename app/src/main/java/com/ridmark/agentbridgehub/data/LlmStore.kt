@@ -244,7 +244,16 @@ object LlmStore {
      */
     fun providers(): List<Provider> {
         val stored = readRaw()
-        if (stored.isNotEmpty()) return stored
+        if (stored.isNotEmpty()) {
+            // The list is already the source of truth, so the one-time legacy import can never
+            // apply. Record that and drop the old keys — otherwise, once the user deletes every
+            // provider, the empty list would fall through and re-import them.
+            if (!bool(K_MIGRATED, false)) {
+                setBool(K_MIGRATED, true)
+                clearLegacy()
+            }
+            return stored
+        }
         // The pre-Commit-34 single configuration is imported exactly once. Without this guard an
         // empty list — which is the normal state right after the user deletes the last provider —
         // would re-import the old keys and the deleted entry would come back from the dead.
