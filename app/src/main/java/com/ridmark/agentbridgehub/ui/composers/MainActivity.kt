@@ -4,6 +4,7 @@ import android.Manifest
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
+import com.ridmark.agentbridgehub.BuildConfig
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.setContent
@@ -248,10 +249,17 @@ private fun HubRoot() {
                 HubTab.SETTINGS -> {
                     val section = settingsSection
                     val providerId = openProviderId
+                    val groupId = openGroupId
                     when {
+                        // A detail screen wins over its list: it is only reachable from that list.
                         providerId != null -> ProviderScreen(
                             providerId = providerId,
                             onBack = { openProviderId = null }
+                        )
+
+                        groupId != null -> GroupScreen(
+                            groupId = groupId,
+                            onBack = { openGroupId = null }
                         )
 
                         section == "providers" -> ProvidersScreen(
@@ -273,11 +281,6 @@ private fun HubRoot() {
                         section == "groups" -> GroupsScreen(
                             onBack = { settingsSection = null },
                             onOpenGroup = { openGroupId = it }
-                        )
-
-                        groupId != null -> GroupScreen(
-                            groupId = groupId,
-                            onBack = { openGroupId = null }
                         )
 
                         section == "about" -> AboutScreen(onBack = { settingsSection = null })
