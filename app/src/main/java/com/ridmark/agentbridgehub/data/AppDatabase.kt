@@ -88,8 +88,19 @@ abstract class AppDatabase : RoomDatabase() {
                     AppDatabase::class.java,
                     "agentbridge_hub.db"
                 )
-                .addMigrations(MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8, MIGRATION_8_9)
-                .fallbackToDestructiveMigration()
+                .addMigrations(
+                    MIGRATION_3_4,
+                    MIGRATION_4_5,
+                    MIGRATION_5_6,
+                    MIGRATION_6_7,
+                    MIGRATION_7_8,
+                    MIGRATION_8_9,
+                    MIGRATION_9_10
+                )
+                // NOTE: no fallbackToDestructiveMigration on purpose. It silently wiped the whole
+                // database once, when a migration existed but was not registered above: Room found
+                // no path and recreated the file. A missing migration must now fail loudly on open
+                // (and be fixed), never quietly destroy the user's data.
                 .build().also { INSTANCE = it }
             }
         }
