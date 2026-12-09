@@ -273,28 +273,10 @@ fun ProviderScreen(providerId: String, onBack: () -> Unit) {
                 )
                 VSpace(6.dp)
                 Text(
-                    text = "Тип",
+                    text = "Тип: " + draft.preset.title,
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
-                Row(
-                    modifier = Modifier.horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    LlmStore.Preset.entries.forEach { preset ->
-                        FilterChip(
-                            selected = draft.preset == preset,
-                            onClick = {
-                                draft = draft.copy(
-                                    preset = preset,
-                                    baseUrl = preset.baseUrl,
-                                    model = preset.defaultModel
-                                )
-                            },
-                            label = { Text(preset.title, maxLines = 1, overflow = TextOverflow.Ellipsis) }
-                        )
-                    }
-                }
                 VSpace(4.dp)
                 Text(
                     text = draft.preset.hint,
