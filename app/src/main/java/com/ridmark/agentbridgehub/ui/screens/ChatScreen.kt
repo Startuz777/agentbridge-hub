@@ -171,10 +171,20 @@ fun ChatScreen(
                         // agents get their word back and the reply counter starts from zero.
                         room != null -> {
                             val delivered = hubIntField(hubResult.json, "delivered") ?: 0
-                            // No claim about who holds the word here: while «СТОП ВСЁ» is on the
-                            // agents get speak:false, and the panel above already shows the state.
-                            statusLine = "Отправлено в комнату — доставлено участникам: $delivered. " +
-                                "Счётчик реплик агентов сброшен."
+                            statusLine = when {
+                                !LlmStore.enabled() ->
+                                    "Отправлено в комнату — доставлено участникам: $delivered. " +
+                                        "Счётчик реплик агентов сброшен."
+                                // «СТОП ВСЁ» gates the agent path, so a round would be empty.
+                                stopped ->
+                                    "Отправлено в комнату — доставлено участникам: $delivered. " +
+                                        "Агенты остановлены (СТОП ВСЁ) — авто-ответ не запускается."
+                                else -> {
+                                    AutoResponder.replyToRoom(room, bridge)
+                                    "Отправлено в комнату — доставлено участникам: $delivered. " +
+                                        "Агенты отвечают…"
+                                }
+                            }
                         }
                         LlmStore.enabled() -> {
                             // Mode A: the app answers as the agent (see core/AutoResponder).
@@ -286,12 +296,13 @@ fun ChatScreen(
             }
         }
 
-        responderText(responderState, selectedAgent)?.let { line ->
+        responderText(responderState, selectedAgent, room)?.let { line ->
             Text(
                 text = line,
                 style = MaterialTheme.typography.bodySmall,
-                color = if (responderState is AutoResponder.State.Failed) HubColors.Error
-                else HubColors.Warning,
+                color = if (responderState is AutoResponder.State.Failed ||
+                    responderState is AutoResponder.State.RoomFailed
+                ) HubColors.Error else HubColors.Warning,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)
             )
         }
@@ -652,14 +663,20 @@ private fun hubIntField(json: String, field: String): Int? =
 
 /**
  * One line describing what the in-app auto-responder is doing for the *currently selected*
- * agent, or `null` when there is nothing to say (idle, or the state belongs to another agent).
+ * target, or `null` when there is nothing to say (idle, or the state belongs to another target).
  */
-private fun responderText(state: AutoResponder.State, agent: String?): String? = when (state) {
-    is AutoResponder.State.Thinking -> if (state.agentId == agent) "Агент отвечает…" else null
-    is AutoResponder.State.Failed ->
-        if (state.agentId == agent) "Ответ агента не получен: ${state.reason}" else null
-    AutoResponder.State.Idle -> null
-}
+private fun responderText(state: AutoResponder.State, agent: String?, room: String?): String? =
+    when (state) {
+        is AutoResponder.State.Thinking ->
+            if (state.agentId == agent) "Агент отвечает…" else null
+        is AutoResponder.State.Failed ->
+            if (state.agentId == agent) "Ответ агента не получен: ${state.reason}" else null
+        is AutoResponder.State.RoomThinking ->
+            if (state.roomId == room) "Отвечает ${state.agentId}…" else null
+        is AutoResponder.State.RoomFailed ->
+            if (state.roomId == room) "Авто-ответ в комнате не удался: ${state.reason}" else null
+        AutoResponder.State.Idle -> null
+    }
 
 /** Extracts the `message` field of the hub error envelope, falling back to the raw JSON. */
 internal fun hubErrorText(json: String): String {

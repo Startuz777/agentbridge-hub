@@ -924,6 +924,11 @@ class OrchestratorBridge(private val db: AppDatabase) {
     /** Groups with their member counts — the management list on the «Агенты» screen. */
     fun groupsFlow(): Flow<List<GroupOverview>> = db.agentGroupDao().overviewFlow()
 
+    /** Display name of a group, falling back to its id when the row is gone. */
+    suspend fun groupName(groupId: String): String =
+        runCatching { db.agentGroupDao().getById(groupId)?.name?.takeIf { it.isNotBlank() } }
+            .getOrNull() ?: groupId
+
     /** Members of one group, with the display name of each agent. */
     fun groupMembersFlow(groupId: String): Flow<List<GroupMemberView>> =
         db.agentGroupDao().memberViewsFlow(groupId)
@@ -1234,6 +1239,16 @@ class OrchestratorBridge(private val db: AppDatabase) {
      */
     suspend fun conversation(agentKey: String, limit: Int = 20): List<Message> =
         db.messageDao().getByTaskId(taskIdFor(agentKey), limit).reversed()
+
+    /**
+     * Live conversation of a room, oldest first — the context the in-app responder sends to the
+     * provider when it answers as one of the members.
+     *
+     * Read from the same rows the room feed renders, so what the agent "sees" in the prompt is
+     * exactly what the human sees on screen.
+     */
+    suspend fun roomConversation(groupId: String, limit: Int = 20): List<Message> =
+        db.messageDao().getByGroupId(groupId, limit).reversed()
 
     /**
      * Stores a message authored by the agent itself (the in-app auto-responder) and refreshes

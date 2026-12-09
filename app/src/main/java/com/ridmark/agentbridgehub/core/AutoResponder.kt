@@ -36,6 +36,12 @@ object AutoResponder {
         data object Idle : State
         data class Thinking(val agentId: String) : State
         data class Failed(val agentId: String, val reason: String) : State
+
+        /** The responder is answering as one member of a room (Commit 33). */
+        data class RoomThinking(val roomId: String, val agentId: String) : State
+
+        /** A room round stopped with an error; the room panel shows [reason] verbatim. */
+        data class RoomFailed(val roomId: String, val reason: String) : State
     }
 
     /** How much of the conversation is sent to the provider. */
@@ -48,6 +54,9 @@ object AutoResponder {
 
     /** Agents with a reply in flight, so a double tap cannot start two parallel completions. */
     private val inFlight: MutableSet<String> = ConcurrentHashMap.newKeySet()
+
+    /** Rooms with a round in flight — a second human message must not start a parallel round. */
+    private val roomsInFlight: MutableSet<String> = ConcurrentHashMap.newKeySet()
 
     private val _state = MutableStateFlow<State>(State.Idle)
 
@@ -76,7 +85,7 @@ object AutoResponder {
                 if (history.isEmpty()) {
                     throw IllegalStateException("в истории нет сообщений — отвечать не на что")
                 }
-                val answer = complete(config, history)
+                val answer = complete(config, oneOnOneMessages(config, history))
                 val stored = bridge.postAgentReply(agentId, answer)
                 if (!stored.isSuccess) {
                     throw IllegalStateException("ответ получен, но не сохранён (HTTP ${stored.code})")
@@ -88,6 +97,63 @@ object AutoResponder {
                 _state.value = State.Failed(agentId, t.message ?: t.javaClass.simpleName)
             } finally {
                 inFlight.remove(agentId)
+            }
+        }
+    }
+
+    /**
+     * Answers in a room, as each member that currently holds the word (Commit 33).
+     *
+     * The room's own rule decides who may answer and when to stop: the floor is re-read before
+     * every reply, and once [Floor.MAX_AGENT_REPLIES] agent messages have gone through in a row the
+     * floor flips to «waiting for the human» and no member has `speak == true` any more. The loop
+     * is therefore bounded by that same constant — the app cannot start an endless agent-to-agent
+     * conversation, and one human message costs at most that many provider requests. A hub-wide
+     * «СТОП ВСЁ» stops the round immediately (the snapshot reports `stopped`).
+     *
+     * Returns immediately; the replies appear in Room, which the room feed already observes.
+     */
+    fun replyToRoom(groupId: String, bridge: OrchestratorBridge) {
+        if (groupId.isBlank()) return
+        if (!roomsInFlight.add(groupId)) return
+        scope.launch {
+            try {
+                val config = LlmStore.config()
+                    ?: throw IllegalStateException("авто-ответ не настроен: ${LlmStore.missingReason()}")
+                val roomName = bridge.groupName(groupId)
+                var replies = 0
+                while (replies < Floor.MAX_AGENT_REPLIES) {
+                    val floor = bridge.roomFloorSnapshot(groupId)
+                    if (floor.stopped) break
+                    val speaker = floor.members.firstOrNull { it.speak } ?: break
+                    _state.value = State.RoomThinking(groupId, speaker.agentId)
+                    val history = bridge.roomConversation(groupId, HISTORY_LIMIT)
+                    if (history.isEmpty()) break
+                    val answer = complete(
+                        config,
+                        roomMessages(
+                            config = config,
+                            history = history,
+                            speakerId = speaker.agentId,
+                            speakerName = speaker.displayName.ifBlank { speaker.agentId },
+                            roomName = roomName
+                        )
+                    )
+                    val stored = bridge.postToRoom(groupId, answer, speaker.agentId, human = false)
+                    if (!stored.isSuccess) {
+                        throw IllegalStateException(
+                            "ответ получен, но не сохранён (HTTP ${stored.code})"
+                        )
+                    }
+                    replies++
+                }
+                _state.value = State.Idle
+            } catch (e: CancellationException) {
+                throw e
+            } catch (t: Throwable) {
+                _state.value = State.RoomFailed(groupId, t.message ?: t.javaClass.simpleName)
+            } finally {
+                roomsInFlight.remove(groupId)
             }
         }
     }
@@ -141,18 +207,12 @@ object AutoResponder {
         }
     }
 
-    /** Builds the OpenAI-compatible request from the conversation and returns the answer text. */
-    private suspend fun complete(config: LlmStore.Config, history: List<Message>): String {
+    /**
+     * One completion for an already-built message list; shared by the 1-on-1 and the room path.
+     */
+    private suspend fun complete(config: LlmStore.Config, messages: List<ChatMessage>): String {
         val client = HttpClientFactory.create()
         return try {
-            val messages = buildList {
-                add(ChatMessage("system", config.systemPrompt))
-                history.forEach { message ->
-                    // Everything written in the app belongs to the user; everything else is the agent.
-                    val role = if (message.sender == OrchestratorBridge.HUB_SENDER) "user" else "assistant"
-                    add(ChatMessage(role, message.content))
-                }
-            }
             val response = OpenAiCompatibleClient(config.asProviderConfig(), client).chat(
                 ChatRequest(model = config.model, messages = messages, maxTokens = MAX_TOKENS)
             )
@@ -161,6 +221,48 @@ object AutoResponder {
                 ?: throw IllegalStateException("провайдер вернул пустой ответ" + emptyAnswerReason(choice?.message))
         } finally {
             client.close()
+        }
+    }
+
+    /** 1-on-1: everything written in the app is the user, everything else is the agent. */
+    private fun oneOnOneMessages(config: LlmStore.Config, history: List<Message>): List<ChatMessage> =
+        buildList {
+            add(ChatMessage("system", config.systemPrompt))
+            history.forEach { message ->
+                val role = if (message.sender == OrchestratorBridge.HUB_SENDER) "user" else "assistant"
+                add(ChatMessage(role, message.content))
+            }
+        }
+
+    /**
+     * Room: the speaker's own messages are `assistant`, every other voice — the human and the other
+     * agents — is `user` and carries the name of whoever said it, so the model can tell the
+     * participants apart instead of answering one anonymous thread.
+     */
+    private fun roomMessages(
+        config: LlmStore.Config,
+        history: List<Message>,
+        speakerId: String,
+        speakerName: String,
+        roomName: String
+    ): List<ChatMessage> = buildList {
+        add(
+            ChatMessage(
+                "system",
+                config.systemPrompt + "\n\nТы — агент «$speakerName» (id $speakerId) в общей комнате " +
+                    "«$roomName». В комнате есть человек и другие агенты. Отвечай одним коротким " +
+                    "сообщением от своего имени."
+            )
+        )
+        history.forEach { message ->
+            val mine = message.sender == speakerId
+            val who = if (message.sender == OrchestratorBridge.HUB_SENDER) "человек" else message.sender
+            add(
+                ChatMessage(
+                    role = if (mine) "assistant" else "user",
+                    content = if (mine) message.content else "$who: ${message.content}"
+                )
+            )
         }
     }
 
