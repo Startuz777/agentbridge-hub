@@ -58,6 +58,7 @@ import com.ridmark.agentbridgehub.core.AgentEngines
 import com.ridmark.agentbridgehub.core.AgentGroups
 import com.ridmark.agentbridgehub.core.AutoResponder
 import com.ridmark.agentbridgehub.core.Floor
+import com.ridmark.agentbridgehub.core.HubDelivery
 import com.ridmark.agentbridgehub.core.OrchestratorBridge
 import com.ridmark.agentbridgehub.core.TurnManager
 import com.ridmark.agentbridgehub.data.AgentKey
@@ -240,7 +241,7 @@ fun ChatScreen(
                         agentIsExternal -> {
                             // External agents answer through their own client, so the app's responder
                             // mode and its API key are irrelevant here — say what actually happens.
-                            sentSeq = hubIntField(hubResult.json, "seq") ?: 0L
+                            sentSeq = (hubIntField(hubResult.json, "seq") ?: 0).toLong()
                             sentAgent = agent.orEmpty()
                             statusLine = "Отправлено агенту «$agent» — сообщение в очереди доставки."
                         }
