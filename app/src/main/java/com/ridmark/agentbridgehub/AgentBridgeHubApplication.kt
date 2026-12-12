@@ -30,6 +30,8 @@ class AgentBridgeHubApplication : Application() {
         // Open the Keystore-backed secret store before anything can read a hub key from it.
         // HubKeyStore silently degrades to "no key" if this fails, so it cannot crash startup.
         SecretsManager.init(this)
+        // Non-secret UI preferences (theme mode) live in plain SharedPreferences.
+        com.ridmark.agentbridgehub.data.ThemePrefs.init(this)
         // Journal first of all: everything after this line can be read on the Logs screen.
         HubLog.install(filesDir)
         HubLog.info("app", "запуск приложения")

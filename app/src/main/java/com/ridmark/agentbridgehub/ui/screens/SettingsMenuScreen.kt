@@ -3,16 +3,27 @@ package com.ridmark.agentbridgehub.ui.screens
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.TextButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.ridmark.agentbridgehub.BuildConfig
 import com.ridmark.agentbridgehub.core.HubServerStatus
 import com.ridmark.agentbridgehub.data.LlmStore
+import com.ridmark.agentbridgehub.data.ThemePrefs
 import com.ridmark.agentbridgehub.ui.components.MenuRow
 
 /**
@@ -35,6 +46,30 @@ fun SettingsMenuScreen(
 ) {
     val providers = LlmStore.providers()
     val active = LlmStore.activeProvider()
+    val themeMode by ThemePrefs.mode.collectAsState()
+    var themeDialog by remember { mutableStateOf(false) }
+    if (themeDialog) {
+        AlertDialog(
+            onDismissRequest = { themeDialog = false },
+            title = { Text("Тема оформления") },
+            text = {
+                Column {
+                    ThemePrefs.Mode.values().forEach { mode ->
+                        Text(
+                            text = (if (mode == themeMode) "● " else "○ ") + themeModeTitle(mode),
+                            style = MaterialTheme.typography.bodyLarge,
+                            modifier = Modifier.fillMaxWidth()
+                                .clickable { ThemePrefs.set(mode); themeDialog = false }
+                                .padding(vertical = 12.dp)
+                        )
+                    }
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { themeDialog = false }) { Text("Закрыть") }
+            }
+        )
+    }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
@@ -100,6 +135,15 @@ fun SettingsMenuScreen(
 
         item {
             MenuRow(
+                title = "Тема оформления",
+                subtitle = themeModeTitle(themeMode) + " — можно привязать к системе",
+                trailing = "›",
+                onClick = { themeDialog = true }
+            )
+        }
+
+        item {
+            MenuRow(
                 title = "Хранилище и очистка",
                 subtitle = "переписка, задачи, журнал и полный сброс",
                 trailing = "›",
@@ -142,3 +186,6 @@ private fun groupSubtitle(): String {
         else -> groups.size.toString() + " шт. · ни одна не выбрана"
     }
 }
+
+/** Human name of a theme mode, used both by the row subtitle and the picker dialog. */
+private fun themeModeTitle(mode: ThemePrefs.Mode): String = ThemePrefs.title(mode)

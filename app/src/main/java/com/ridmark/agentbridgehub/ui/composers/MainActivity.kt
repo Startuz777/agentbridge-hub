@@ -26,6 +26,7 @@ import androidx.compose.material3.NavigationBarItem
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
+import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
@@ -57,6 +58,7 @@ import com.ridmark.agentbridgehub.ui.screens.ProvidersScreen
 import com.ridmark.agentbridgehub.ui.screens.SettingsMenuScreen
 import com.ridmark.agentbridgehub.ui.screens.LogsScreen
 import com.ridmark.agentbridgehub.ui.screens.StorageScreen
+import com.ridmark.agentbridgehub.data.ThemePrefs
 import com.ridmark.agentbridgehub.ui.theme.AgentBridgeHubTheme
 
 /**
@@ -80,7 +82,15 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         requestNotificationPermissionIfNeeded()
         setContent {
-            AgentBridgeHubTheme {
+            // The theme used to be dark-only; it now follows the system unless the user pinned
+            // light or dark in Settings -> Тема оформления.
+            val themeMode by ThemePrefs.mode.collectAsState()
+            val dark = when (themeMode) {
+                ThemePrefs.Mode.LIGHT -> false
+                ThemePrefs.Mode.DARK -> true
+                ThemePrefs.Mode.SYSTEM -> isSystemInDarkTheme()
+            }
+            AgentBridgeHubTheme(darkTheme = dark) {
                 HubRoot()
             }
         }
