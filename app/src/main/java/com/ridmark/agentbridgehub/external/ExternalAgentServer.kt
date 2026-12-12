@@ -181,7 +181,7 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
         val component = request.queryParameters["component"]?.takeIf { it.isNotBlank() }
         val query = request.queryParameters["q"]?.takeIf { it.isNotBlank() }
         val limit = request.queryParameters["limit"]?.toIntOrNull()?.coerceIn(1, 2000) ?: 200
-        val lines = HubLog.lines(limit, level, component, query).map { HubJson.esc(it) }
+        val lines = HubLog.lines(limit, level, component, query)
         val json = buildString {
             append('{')
             append("\"count\":").append(lines.size).append(',')
@@ -189,7 +189,7 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
             append("\"component\":").append(if (component == null) "null" else HubJson.esc(component)).append(',')
             append("\"query\":").append(if (query == null) "null" else HubJson.esc(query)).append(',')
             append("\"lines\":[")
-            lines.forEachIndexed { i, l -> if (i > 0) append(','); append('"').append(l).append('"') }
+            lines.forEachIndexed { i, l -> if (i > 0) append(','); append(HubJson.esc(l)) }
             append("]}")
         }
         respondText(json, ContentType.Application.Json, HttpStatusCode.OK)
