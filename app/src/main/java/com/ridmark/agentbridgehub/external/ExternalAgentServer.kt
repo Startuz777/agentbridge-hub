@@ -4,6 +4,7 @@ import com.ridmark.agentbridgehub.core.HUB_DEFAULT_PORT
 import com.ridmark.agentbridgehub.core.HubEventHub
 import com.ridmark.agentbridgehub.core.HubJson
 import com.ridmark.agentbridgehub.core.HubKeys
+import com.ridmark.agentbridgehub.core.HubDelivery
 import com.ridmark.agentbridgehub.core.HubResult
 import com.ridmark.agentbridgehub.core.HubServerRuntime
 import com.ridmark.agentbridgehub.core.OrchestratorBridge
@@ -307,6 +308,7 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
         }
         if (event != null) {
             HubLog.debug("agent", "событие выдано ${ok.agentKey} (${event.length} симв.)")
+            HubDelivery.noteTaken(ok.agentKey, seqOf(event))
             respondText(
                 "{\"agent\":${HubJson.esc(ok.agentKey)},\"timeout\":false,\"events\":[$event]}",
                 ContentType.Application.Json,
@@ -315,6 +317,7 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
             return
         }
         // Long-poll window elapsed without an event: answer with the current snapshot.
+        HubDelivery.noteEmptyPoll(ok.agentKey)
         val snapshot = bridge.pending(ok.agentKey)
         respondText(
             "{\"agent\":${HubJson.esc(ok.agentKey)},\"timeout\":true,\"events\":[],\"snapshot\":$snapshot}",
@@ -342,8 +345,10 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
                     // The hub stopped: end the stream cleanly instead of hanging.
                     if (channel.isClosedForReceive) break
                     if (event != null) {
+                        HubDelivery.noteTaken(ok.agentKey, seqOf(event))
                         write("data: $event\n\n")
                     } else {
+                        HubDelivery.noteEmptyPoll(ok.agentKey)
                         write(": keep-alive\n\n")
                     }
                     flush()
@@ -504,3 +509,7 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
         }
     }
 }
+
+/** Pulls the `seq` of a serialised event so the chat can tell «забрал это сообщение» from «забрал что-то». */
+private fun seqOf(event: String): Long =
+    Regex("\\"seq\\"\\s*:\\s*(\\d+)").find(event)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L

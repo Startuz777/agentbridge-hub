@@ -119,6 +119,16 @@ fun ChatScreen(
     // button under the IME. They step aside: the panel collapses to its header line and the stats
     // block is hidden while the user is typing.
     val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
+    // Delivery is not the same as publication: keep the sequence of the last message handed to an
+    // external agent and let HubDelivery's live state tell whether it was actually picked up.
+    var sentSeq by remember { mutableStateOf(0L) }
+    var sentAgent by remember { mutableStateOf("") }
+    val deliveryStates by HubDelivery.states.collectAsState()
+    val deliveryLine = remember(deliveryStates, sentAgent, sentSeq) {
+        if (sentAgent.isNotBlank() && sentAgent == selectedAgent) {
+            HubDelivery.describe(sentAgent, sentSeq)
+        } else null
+    }
 
     val groups: List<GroupOverview> by remember { bridge.groupsFlow() }
         .collectAsState(initial = emptyList())
@@ -229,8 +239,9 @@ fun ChatScreen(
                         agentIsExternal -> {
                             // External agents answer through their own client, so the app's responder
                             // mode and its API key are irrelevant here — say what actually happens.
-                            statusLine = "Отправлено агенту «$agent» — ждёт ответа внешнего агента " +
-                                "(сообщение в очереди доставки)."
+                            sentSeq = hubIntField(hubResult.json, "seq") ?: 0L
+                            sentAgent = agent.orEmpty()
+                            statusLine = "Отправлено агенту «$agent» — сообщение в очереди доставки."
                         }
                         LlmStore.autoReplyActive() -> {
                             // Mode A: the app answers as the agent (see core/AutoResponder).
@@ -400,6 +411,15 @@ fun ChatScreen(
                 style = MaterialTheme.typography.bodySmall,
                 color = if (statusIsError) HubColors.Error else HubColors.Success,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)
+            )
+        }
+
+        deliveryLine?.let { line ->
+            Text(
+                text = line,
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp)
             )
         }
 
