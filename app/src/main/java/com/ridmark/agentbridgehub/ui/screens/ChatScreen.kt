@@ -6,6 +6,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -19,6 +20,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Send
@@ -116,6 +118,19 @@ fun ChatScreen(
     // A failure belongs to the target it happened for: drop it when the user switches.
     LaunchedEffect(selectedAgent, selectedRoom) { AutoResponder.reset() }
 
+    // A message typed for an agent that no longer exists used to live on after its deletion and
+    // produced a raw 404 with an English hint about /agent/…/card. Drop the stale selection
+    // instead, so the chat falls back to the whole-thread view.
+    LaunchedEffect(selectedAgent, agents.size) {
+        if (!selectedAgent.isNullOrBlank() && agents.none { it.agentId == selectedAgent }) {
+            onSelectAgent(null)
+        }
+    }
+    LaunchedEffect(selectedRoom, groups.size) {
+        val id = selectedRoom
+        if (id != null && groups.none { it.groupId == id }) selectedRoom = null
+    }
+
     val room = selectedRoom?.takeIf { it.isNotBlank() }
     val messages by remember(room, selectedAgent) {
         when {
@@ -153,6 +168,13 @@ fun ChatScreen(
         if (text.isEmpty() || sending) return
         val agent = selectedAgent?.takeIf { it.isNotBlank() }
         if (room == null && agent == null) return
+        // An external agent answers through its own client, so neither the app's responder mode nor
+        // a missing app API key has anything to do with it: say so instead of blaming the key.
+        val agentIsExternal = agent != null &&
+            agents.firstOrNull { it.agentId == agent }?.engine != AgentEngines.BUILTIN
+        val roomHasBuiltin = members.any { m ->
+            agents.firstOrNull { it.agentId == m.agentId }?.engine == AgentEngines.BUILTIN
+        }
         sending = true
         scope.launch {
             val result = runCatching {
@@ -185,6 +207,9 @@ fun ChatScreen(
                                     "Отправлено в комнату — доставлено участникам: $delivered. " +
                                         "Агенты отвечают…"
                                 }
+                                !roomHasBuiltin ->
+                                    "Отправлено в комнату — доставлено участникам: $delivered. " +
+                                        "Агенты здесь внешние: ответ появится, когда они заберут сообщение."
                                 LlmStore.responderMode() == LlmStore.ResponderMode.BUILTIN ->
                                     "Отправлено в комнату — доставлено участникам: $delivered. " +
                                         "Авто-ответ не сработает: " + autoReplyHint() + "."
@@ -192,6 +217,12 @@ fun ChatScreen(
                                     "Отправлено в комнату — доставлено участникам: $delivered. " +
                                         "Отвечает внешний агент."
                             }
+                        }
+                        agentIsExternal -> {
+                            // External agents answer through their own client, so the app's responder
+                            // mode and its API key are irrelevant here — say what actually happens.
+                            statusLine = "Отправлено агенту «$agent» — ждёт ответа внешнего агента " +
+                                "(сообщение в очереди доставки)."
                         }
                         LlmStore.autoReplyActive() -> {
                             // Mode A: the app answers as the agent (see core/AutoResponder).
@@ -671,21 +702,48 @@ private fun RoomPanel(
     onStopAll: () -> Unit,
     onResume: () -> Unit
 ) {
+    // The panel used to claim every pixel the composer left free, which squeezed the message list
+    // to zero height: the room showed "Сообщений: 3" and not a single bubble. It now opens as one
+    // header line and, when expanded, scrolls inside its own cap so the feed always survives.
+    var open by rememberSaveable(roomId) { mutableStateOf(false) }
+    val panelScroll = rememberScrollState()
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
         InfoCard {
-            Text(
-                text = "Комната «$groupName»",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.onSurface
-            )
-            Text(
-                text = "$roomId · участников: ${members.size} · модератор — человек",
-                style = MaterialTheme.typography.bodySmall,
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            VSpace(6.dp)
-            if (members.isEmpty()) {
+            Row(
+                modifier = Modifier.fillMaxWidth().clickable { open = !open },
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Комната «$groupName»",
+                        style = MaterialTheme.typography.bodyLarge,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "$roomId · участников: ${members.size} · модератор — человек",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = FontFamily.Monospace,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Text(
+                    text = if (open) "▾" else "▸",
+                    style = MaterialTheme.typography.bodyLarge,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.padding(start = 8.dp)
+                )
+            }
+            if (!open) {
+                Text(
+                    text = wordLine(floor, stopped),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (stopped) HubColors.Warning else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            }
+            Column(modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(panelScroll)) {
+            if (!open) {
+                // nothing: the collapsed state keeps one line only
+            } else if (members.isEmpty()) {
                 EmptyRow("В комнате нет агентов — добавьте участников на экране «Агенты».")
             } else {
                 members.forEach { member ->
@@ -751,6 +809,7 @@ private fun RoomPanel(
                 OutlinedButton(onClick = onStopAll, modifier = Modifier.fillMaxWidth()) {
                     Text("СТОП ВСЁ — остановить агентов во всех комнатах")
                 }
+            }
             }
         }
     }
