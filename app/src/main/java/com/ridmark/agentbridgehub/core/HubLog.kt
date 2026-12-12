@@ -67,13 +67,6 @@ object HubLog {
         }
     }
 
-    /** Clears the in-memory ring and truncates the file; the screen offers this as «Очистить». */
-    @Synchronized
-    fun clear() {
-        ring.clear()
-        runCatching { file?.writeText("") }
-    }
-
     /** Newest last. [limit] caps what the screen shows; the ring keeps more for the next look. */
     @Synchronized
     fun lines(limit: Int = 300, minLevel: String = "DEBUG"): List<String> {
