@@ -102,6 +102,7 @@ class OrchestratorBridge(private val db: AppDatabase) {
 
     /** Registers (or re-activates) an agent and returns the stored record. */
     suspend fun registerAgent(agentKey: String, hubKey: String, ip: String): AgentKey {
+        HubLog.info("agent", "Регистрация $agentKey с $ip")
         val now = Instant.now()
         val existing = db.agentKeyDao().getByAgentId(agentKey)
         val masked = HubKeys.masked(hubKey)
@@ -595,6 +596,7 @@ class OrchestratorBridge(private val db: AppDatabase) {
                 HubJson.error("empty_message", "message content must not be blank")
             )
         }
+        HubLog.info("room", "Запись в комнату $groupId от $sender (${text.length} симв.)")
         db.agentGroupDao().getById(groupId)
             ?: return HubResult.notFound(
                 HubJson.error("group_not_found", "group \"$groupId\" does not exist")

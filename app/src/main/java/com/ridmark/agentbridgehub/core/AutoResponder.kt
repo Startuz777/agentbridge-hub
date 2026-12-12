@@ -120,6 +120,7 @@ object AutoResponder {
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
+                HubLog.error("llm", "Авто-ответ $agentId не удался: ${t.message ?: t.javaClass.simpleName}")
                 _state.value = State.Failed(agentId, t.message ?: t.javaClass.simpleName)
             } finally {
                 inFlight.remove(agentId)
@@ -187,6 +188,7 @@ object AutoResponder {
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
+                HubLog.error("llm", "Авто-ответ в комнате $groupId не удался: ${t.message ?: t.javaClass.simpleName}")
                 _state.value = State.RoomFailed(groupId, t.message ?: t.javaClass.simpleName)
             } finally {
                 roomsInFlight.remove(groupId)

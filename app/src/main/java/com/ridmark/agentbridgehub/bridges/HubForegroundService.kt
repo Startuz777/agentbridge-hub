@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.ridmark.agentbridgehub.AgentBridgeHubApplication
 import com.ridmark.agentbridgehub.R
+import com.ridmark.agentbridgehub.core.HubLog
 import com.ridmark.agentbridgehub.core.HUB_DEFAULT_PORT
 import com.ridmark.agentbridgehub.core.HubServerRuntime
 import com.ridmark.agentbridgehub.core.OrchestratorBridge
@@ -101,6 +102,7 @@ class HubForegroundService : Service() {
         serviceScope.cancel()
         // Stop off the main thread: Netty needs a few hundred ms to release port 8080, and
         // every connected agent has to be flagged offline before the process can go away.
+        HubLog.info("hub", "Сервер останавливается")
         Thread({
             if (orchestrator != null) {
                 runCatching { runBlocking { orchestrator.markAllOffline() } }
@@ -130,6 +132,9 @@ class HubForegroundService : Service() {
             return
         }
 
+        HubLog.install(filesDir)
+        HubLog.info("hub", "Сервер запускается на порту $port")
+
         val srv = ExternalAgentServer.getInstance()
         val orchestrator = bridge ?: OrchestratorBridge(app.database())
         bridge = orchestrator
@@ -141,6 +146,8 @@ class HubForegroundService : Service() {
 
         serviceScope.launch {
             val started = srv.startAsync(port)
+            if (started) HubLog.info("hub", "Сервер слушает порт $port")
+            else HubLog.error("hub", "Сервер не стартовал: ${HubServerRuntime.status.value.lastError ?: "unknown"}")
             notifyStatus(
                 if (started) "Hub на порту $port — запущен"
                 else "Hub: ошибка запуска (${HubServerRuntime.status.value.lastError ?: "unknown"})"

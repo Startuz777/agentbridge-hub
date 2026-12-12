@@ -10,6 +10,7 @@ import com.ridmark.agentbridgehub.core.OrchestratorBridge
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import com.ridmark.agentbridgehub.core.HubLog
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.engine.embeddedServer
@@ -267,6 +268,7 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
             return
         }
         if (event != null) {
+            HubLog.debug("agent", "событие выдано ${ok.agentKey} (${event.length} симв.)")
             respondText(
                 "{\"agent\":${HubJson.esc(ok.agentKey)},\"timeout\":false,\"events\":[$event]}",
                 ContentType.Application.Json,
@@ -337,7 +339,9 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
         } catch (e: Exception) {
             null
         }
-        respondHub(bridge.handleMessage(ok.agentKey, body))
+        val result = bridge.handleMessage(ok.agentKey, body)
+        HubLog.info("agent", "сообщение от ${ok.agentKey}: HTTP ${result.code}")
+        respondHub(result)
     }
 
     /**

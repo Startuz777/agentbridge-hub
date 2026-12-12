@@ -30,6 +30,7 @@ fun SettingsMenuScreen(
     onOpenGroups: () -> Unit,
     onOpenAutoReply: () -> Unit,
     onOpenStorage: () -> Unit,
+    onOpenLogs: () -> Unit,
     onOpenAbout: () -> Unit
 ) {
     val providers = LlmStore.providers()
@@ -85,6 +86,15 @@ fun SettingsMenuScreen(
                 subtitle = autoReplySubtitle(),
                 trailing = "›",
                 onClick = onOpenAutoReply
+            )
+        }
+
+        item {
+            MenuRow(
+                title = "Логи хаба",
+                subtitle = "что происходило с сервером, агентами и ответами",
+                trailing = "›",
+                onClick = onOpenLogs
             )
         }
 

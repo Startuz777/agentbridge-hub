@@ -3,6 +3,7 @@ package com.ridmark.agentbridgehub
 import android.app.Application
 import android.util.Log
 import com.ridmark.agentbridgehub.data.AppDatabase
+import com.ridmark.agentbridgehub.core.HubLog
 import com.ridmark.agentbridgehub.data.SecretsManager
 
 /**
@@ -29,6 +30,9 @@ class AgentBridgeHubApplication : Application() {
         // Open the Keystore-backed secret store before anything can read a hub key from it.
         // HubKeyStore silently degrades to "no key" if this fails, so it cannot crash startup.
         SecretsManager.init(this)
+        // Journal first of all: everything after this line can be read on the Logs screen.
+        HubLog.install(filesDir)
+        HubLog.info("app", "запуск приложения")
         Log.d(TAG, "Application onCreate")
     }
 
