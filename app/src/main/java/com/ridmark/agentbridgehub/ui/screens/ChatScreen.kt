@@ -228,9 +228,15 @@ fun ChatScreen(
                         // agents get their word back and the reply counter starts from zero.
                         room != null -> {
                             val delivered = hubIntField(hubResult.json, "delivered") ?: 0
+                            // Only external members poll the hub; a built-in member is answered by
+                            // this app, so «не опрашивал хаб» would be a lie about it.
+                            val external = members.filter { m ->
+                                agents.none { it.agentId == m.agentId } ||
+                                    agents.first { it.agentId == m.agentId }.engine != "BUILTIN"
+                            }
                             sentRoomSeq = (hubIntField(hubResult.json, "seq") ?: 0).toLong()
-                            sentRoomIds = members.map { it.agentId }
-                            sentRoomNames = members.map {
+                            sentRoomIds = external.map { it.agentId }
+                            sentRoomNames = external.map {
                                 it.displayName?.takeIf { n -> n.isNotBlank() } ?: it.agentId
                             }
                             statusLine = when {
