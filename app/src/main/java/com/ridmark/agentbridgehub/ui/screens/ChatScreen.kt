@@ -28,6 +28,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Send
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.AssistChip
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.FilterChip
@@ -421,6 +422,24 @@ fun ChatScreen(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp)
             )
+        }
+
+        // Typing «@» in a room opens the member names as one-tap chips: external agents carry ids
+        // like `agent-6650aad6faaf`, which nobody can retype from memory, and a mistyped mention
+        // silently means «nobody was addressed».
+        val mention = remember(input, members) { activeMention(input, members) }
+        if (room != null && mention != null) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                mention.second.forEach { name ->
+                    AssistChip(
+                        onClick = { input = input.substring(0, mention.first + 1) + name + " " },
+                        label = { Text("@$name", maxLines = 1) }
+                    )
+                }
+            }
         }
 
         if (room != null || !selectedAgent.isNullOrBlank()) {
@@ -900,4 +919,24 @@ private fun responderText(state: AutoResponder.State, agent: String?, room: Stri
 internal fun hubErrorText(json: String): String {
     val match = Regex("\"message\"\\s*:\\s*\"((?:[^\"\\\\]|\\\\.)*)\"").find(json)
     return match?.groupValues?.getOrNull(1)?.replace("\\\"", "\"") ?: json
+}
+
+/**
+ * The mention token the user is typing right now: `null` when the caret is not inside an unfinished
+ * `@name`, otherwise the index of that `@` plus the member names that still match what was typed.
+ * A space (or any whitespace) after `@` closes the token — mentions never contain spaces.
+ */
+private fun activeMention(
+    text: String,
+    members: List<GroupMemberView>
+): Pair<Int, List<String>>? {
+    val at = text.lastIndexOf('@')
+    if (at < 0) return null
+    val typed = text.substring(at + 1)
+    if (typed.any { it.isWhitespace() }) return null
+    val names = members.mapNotNull { it.displayName?.takeIf { n -> n.isNotBlank() } }
+        .distinct()
+        .filter { it.startsWith(typed, ignoreCase = true) }
+        .sorted()
+    return if (names.isEmpty()) null else at to names
 }
