@@ -76,6 +76,17 @@ object HubDelivery {
      * or has it stopped polling altogether. [sentSeq] is the sequence of the human's message (0 when
      * the hub response did not include one).
      */
+    /** Same facts, worded for a per-member list inside a room («забрал в 13:42» / «на связи»). */
+    fun describeShort(agentId: String, sentSeq: Long): String {
+        val s = of(agentId)
+        return when {
+            sentSeq > 0L && s.lastSeq >= sentSeq -> "забрал в ${clock(s.takenAt)}, ждём ответ"
+            s.polledWithin(45) -> "на связи, сообщение в очереди"
+            s.polledAt > 0L -> "не опрашивает с ${clock(s.polledAt)}"
+            else -> "ещё ни разу не опрашивал хаб"
+        }
+    }
+
     fun describe(agentId: String, sentSeq: Long): String {
         val s = of(agentId)
         val lastPoll = if (s.polledAt > 0L) "последний опрос ${clock(s.polledAt)}" else "опросов ещё не было"

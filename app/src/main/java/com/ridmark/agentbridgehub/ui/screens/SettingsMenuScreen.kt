@@ -136,7 +136,7 @@ fun SettingsMenuScreen(
         item {
             MenuRow(
                 title = "Тема оформления",
-                subtitle = themeModeTitle(themeMode) + " — можно привязать к системе",
+                subtitle = themeModeTitle(themeMode) + themeModeHint(themeMode),
                 trailing = "›",
                 onClick = { themeDialog = true }
             )
@@ -189,3 +189,10 @@ private fun groupSubtitle(): String {
 
 /** Human name of a theme mode, used both by the row subtitle and the picker dialog. */
 private fun themeModeTitle(mode: ThemePrefs.Mode): String = ThemePrefs.title(mode)
+
+/** A short, true explanation under the row — no invented promises. */
+private fun themeModeHint(mode: ThemePrefs.Mode): String = when (mode) {
+    ThemePrefs.Mode.SYSTEM -> " — меняется вместе с телефоном"
+    ThemePrefs.Mode.DARK -> ""
+    ThemePrefs.Mode.LIGHT -> ""
+}

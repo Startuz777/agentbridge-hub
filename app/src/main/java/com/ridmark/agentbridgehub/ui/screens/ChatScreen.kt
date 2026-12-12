@@ -125,11 +125,22 @@ fun ChatScreen(
     // external agent and let HubDelivery's live state tell whether it was actually picked up.
     var sentSeq by remember { mutableStateOf(0L) }
     var sentAgent by remember { mutableStateOf("") }
+    // A room message goes to several agents at once, so each member gets its own honest one-liner.
+    var sentRoomSeq by remember { mutableStateOf(0L) }
+    var sentRoomIds by remember { mutableStateOf(listOf<String>()) }
+    var sentRoomNames by remember { mutableStateOf(listOf<String>()) }
     val deliveryStates by HubDelivery.states.collectAsState()
     val deliveryLine = remember(deliveryStates, sentAgent, sentSeq) {
         if (sentAgent.isNotBlank() && sentAgent == selectedAgent) {
             HubDelivery.describe(sentAgent, sentSeq)
         } else null
+    }
+    val roomDeliveryLines = remember(deliveryStates, sentRoomSeq, sentRoomIds) {
+        if (sentRoomSeq <= 0L) emptyList()
+        else sentRoomIds.mapIndexed { i, id ->
+            val name = sentRoomNames.getOrNull(i)?.takeIf { it.isNotBlank() } ?: id
+            "$name — ${HubDelivery.describeShort(id, sentRoomSeq)}"
+        }
     }
 
     val groups: List<GroupOverview> by remember { bridge.groupsFlow() }
@@ -217,6 +228,11 @@ fun ChatScreen(
                         // agents get their word back and the reply counter starts from zero.
                         room != null -> {
                             val delivered = hubIntField(hubResult.json, "delivered") ?: 0
+                            sentRoomSeq = (hubIntField(hubResult.json, "seq") ?: 0).toLong()
+                            sentRoomIds = members.map { it.agentId }
+                            sentRoomNames = members.map {
+                                it.displayName?.takeIf { n -> n.isNotBlank() } ?: it.agentId
+                            }
                             statusLine = when {
                                 // «СТОП ВСЁ» gates the agent path, so a round would be empty.
                                 stopped ->
@@ -422,6 +438,14 @@ fun ChatScreen(
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp)
+            )
+        }
+        roomDeliveryLines.forEach { line ->
+            Text(
+                text = "· $line",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 1.dp)
             )
         }
 
