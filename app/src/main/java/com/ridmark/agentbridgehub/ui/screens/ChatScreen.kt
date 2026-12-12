@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.ime
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.lazy.rememberLazyListState
@@ -111,6 +114,11 @@ fun ChatScreen(
     var roomFloor by remember { mutableStateOf<OrchestratorBridge.RoomFloorSnapshot?>(null) }
     val responderState by AutoResponder.state.collectAsState()
     val turnState by TurnManager.state.collectAsState()
+
+    // With the keyboard up the room panel and the two-line stats would push the feed and the send
+    // button under the IME. They step aside: the panel collapses to its header line and the stats
+    // block is hidden while the user is typing.
+    val imeVisible = WindowInsets.ime.getBottom(LocalDensity.current) > 0
 
     val groups: List<GroupOverview> by remember { bridge.groupsFlow() }
         .collectAsState(initial = emptyList())
@@ -275,6 +283,7 @@ fun ChatScreen(
             RoomPanel(
                 roomId = room,
                 groupName = groups.firstOrNull { it.groupId == room }?.name ?: room,
+                forceCollapsed = imeVisible,
                 members = members,
                 floor = roomFloor,
                 stopped = stopped,
@@ -304,7 +313,7 @@ fun ChatScreen(
             )
         }
 
-        if (messages.isNotEmpty()) {
+        if (messages.isNotEmpty() && !imeVisible) {
             val spentTokens = messages.sumOf { it.totalTokens }
             Row(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
@@ -695,6 +704,7 @@ private fun ComposerRow(
 private fun RoomPanel(
     roomId: String,
     groupName: String,
+    forceCollapsed: Boolean = false,
     members: List<GroupMemberView>,
     floor: OrchestratorBridge.RoomFloorSnapshot?,
     stopped: Boolean,
@@ -705,12 +715,14 @@ private fun RoomPanel(
     // The panel used to claim every pixel the composer left free, which squeezed the message list
     // to zero height: the room showed "Сообщений: 3" and not a single bubble. It now opens as one
     // header line and, when expanded, scrolls inside its own cap so the feed always survives.
-    var open by rememberSaveable(roomId) { mutableStateOf(false) }
+    var expanded by rememberSaveable(roomId) { mutableStateOf(false) }
+    // While the keyboard is up the header is all that is left: the feed needs the room.
+    val open = expanded && !forceCollapsed
     val panelScroll = rememberScrollState()
     Column(modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)) {
         InfoCard {
             Row(
-                modifier = Modifier.fillMaxWidth().clickable { open = !open },
+                modifier = Modifier.fillMaxWidth().clickable(enabled = !forceCollapsed) { expanded = !expanded },
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
@@ -740,77 +752,78 @@ private fun RoomPanel(
                     color = if (stopped) HubColors.Warning else MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
+            // Nothing but one line while collapsed: the feed owns the height.
+            if (open) {
             Column(modifier = Modifier.fillMaxWidth().heightIn(max = 240.dp).verticalScroll(panelScroll)) {
-            if (!open) {
-                // nothing: the collapsed state keeps one line only
-            } else if (members.isEmpty()) {
-                EmptyRow("В комнате нет агентов — добавьте участников на экране «Агенты».")
-            } else {
-                members.forEach { member ->
-                    val verdict = floor?.members?.firstOrNull { it.agentId == member.agentId }
-                    var menuOpen by remember(member.agentId) { mutableStateOf(false) }
-                    Box {
-                        Text(
-                            text = (member.displayName?.ifBlank { member.agentId } ?: member.agentId) +
-                                " · " + (verdict?.roleTitle?.takeIf { it.isNotBlank() } ?: "исполнитель") +
-                                " · " + modeShortLabel(member.speakMode) + " ▾",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = MaterialTheme.colorScheme.onSurface,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { menuOpen = true }
-                        )
-                        // The mode can be changed right here: the panel is where the human sees who
-                        // may speak, so it is also where they should be able to change it without
-                        // going back to the group card.
-                        DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
-                            AgentGroups.MODE_ORDER.forEach { mode ->
-                                DropdownMenuItem(
-                                    text = { Text(modeMenuLabel(mode)) },
-                                    onClick = {
-                                        menuOpen = false
-                                        if (mode != member.speakMode) onSetMode(member.agentId, mode)
-                                    }
-                                )
+                if (members.isEmpty()) {
+                    EmptyRow("В комнате нет агентов — добавьте участников на экране «Агенты».")
+                } else {
+                    members.forEach { member ->
+                        val verdict = floor?.members?.firstOrNull { it.agentId == member.agentId }
+                        var menuOpen by remember(member.agentId) { mutableStateOf(false) }
+                        Box {
+                            Text(
+                                text = (member.displayName?.ifBlank { member.agentId } ?: member.agentId) +
+                                    " · " + (verdict?.roleTitle?.takeIf { it.isNotBlank() } ?: "исполнитель") +
+                                    " · " + modeShortLabel(member.speakMode) + " ▾",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { menuOpen = true }
+                            )
+                            // The mode can be changed right here: the panel is where the human sees who
+                            // may speak, so it is also where they should be able to change it without
+                            // going back to the group card.
+                            DropdownMenu(expanded = menuOpen, onDismissRequest = { menuOpen = false }) {
+                                AgentGroups.MODE_ORDER.forEach { mode ->
+                                    DropdownMenuItem(
+                                        text = { Text(modeMenuLabel(mode)) },
+                                        onClick = {
+                                            menuOpen = false
+                                            if (mode != member.speakMode) onSetMode(member.agentId, mode)
+                                        }
+                                    )
+                                }
                             }
                         }
+                        Text(
+                            text = when {
+                                stopped -> "⏸ остановлено (СТОП ВСЁ)"
+                                verdict == null -> "—"
+                                verdict.speak -> "✓ может говорить"
+                                else -> "✗ " + Floor.describe(verdict.why)
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = when {
+                                stopped -> HubColors.Warning
+                                verdict?.speak == true -> HubColors.Success
+                                else -> MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier.padding(bottom = 2.dp)
+                        )
                     }
-                    Text(
-                        text = when {
-                            stopped -> "⏸ остановлено (СТОП ВСЁ)"
-                            verdict == null -> "—"
-                            verdict.speak -> "✓ может говорить"
-                            else -> "✗ " + Floor.describe(verdict.why)
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = when {
-                            stopped -> HubColors.Warning
-                            verdict?.speak == true -> HubColors.Success
-                            else -> MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier.padding(bottom = 2.dp)
-                    )
                 }
-            }
-            VSpace(4.dp)
-            Text(
-                text = wordLine(floor, stopped),
-                style = MaterialTheme.typography.bodySmall,
-                color = if (stopped) HubColors.Warning else MaterialTheme.colorScheme.onSurfaceVariant
-            )
-            VSpace(6.dp)
-            if (stopped) {
-                OutlinedButton(onClick = onResume, modifier = Modifier.fillMaxWidth()) {
-                    Text("Возобновить агентов")
+                VSpace(4.dp)
+                Text(
+                    text = wordLine(floor, stopped),
+                    style = MaterialTheme.typography.bodySmall,
+                    color = if (stopped) HubColors.Warning else MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                VSpace(6.dp)
+                if (stopped) {
+                    OutlinedButton(onClick = onResume, modifier = Modifier.fillMaxWidth()) {
+                        Text("Возобновить агентов")
+                    }
+                } else {
+                    OutlinedButton(onClick = onStopAll, modifier = Modifier.fillMaxWidth()) {
+                        Text("СТОП ВСЁ — остановить агентов во всех комнатах")
+                    }
                 }
-            } else {
-                OutlinedButton(onClick = onStopAll, modifier = Modifier.fillMaxWidth()) {
-                    Text("СТОП ВСЁ — остановить агентов во всех комнатах")
-                }
-            }
-            }
+
+            }            }
         }
     }
 }
