@@ -67,9 +67,18 @@ object HubLog {
         }
     }
 
-    /** Newest last. [limit] caps what the screen shows; the ring keeps more for the next look. */
+    /**
+     * Newest last. [limit] caps what the screen and the debug endpoint show; the ring keeps more.
+     * [component] narrows to one tag (`hub`, `room`, `delivery`, …) and [query] is a plain
+     * case-insensitive substring match over the whole line.
+     */
     @Synchronized
-    fun lines(limit: Int = 300, minLevel: String = "DEBUG"): List<String> {
+    fun lines(
+        limit: Int = 300,
+        minLevel: String = "DEBUG",
+        component: String? = null,
+        query: String? = null
+    ): List<String> {
         val floor = when (minLevel) {
             "ERROR" -> 3
             "WARN" -> 2
@@ -77,8 +86,37 @@ object HubLog {
             else -> 0
         }
         val order = mapOf("DEBUG" to 0, "INFO" to 1, "WARN" to 2, "ERROR" to 3)
-        return ring.filter { (order[it.split(' ').getOrNull(1) ?: "INFO"] ?: 0) >= floor }
+        val needle = query?.trim()?.lowercase()?.takeIf { it.isNotEmpty() }
+        val tag = component?.trim()?.takeIf { it.isNotEmpty() }
+        return ring.asSequence()
+            .filter { (order[it.split(' ').getOrNull(1) ?: "INFO"] ?: 0) >= floor }
+            .filter { tag == null || it.split(' ').getOrNull(2) == tag }
+            .filter { needle == null || it.lowercase().contains(needle) }
+            .toList()
             .takeLast(limit)
+    }
+
+    /** Tags that actually occurred in the ring, sorted, so the screen can offer them as chips. */
+    @Synchronized
+    fun components(): List<String> = ring.mapNotNull { it.split(' ').getOrNull(2) }
+        .filter { it.isNotBlank() }
+        .distinct()
+        .sorted()
+
+    /**
+     * Writes the newest [limit] lines into `hub-logs.txt` under the app's external files dir
+     * (`Android/data/<pkg>/files/`, readable over USB/MTP) and returns that file. Falls back to
+     * internal storage when no external volume is mounted.
+     */
+    @Synchronized
+    fun export(context: android.content.Context, limit: Int = 2000): File? {
+        val dir = context.getExternalFilesDir(null) ?: context.filesDir
+        val out = File(dir, "hub-logs.txt")
+        val body = ring.toList().takeLast(limit).joinToString("\n")
+        return runCatching {
+            out.writeText("AgentBridge Hub — журнал (${count()} записей)\n$body\n")
+            out
+        }.getOrNull()
     }
 
     /** Everything the file holds, oldest first (used when the ring has been restarted). */

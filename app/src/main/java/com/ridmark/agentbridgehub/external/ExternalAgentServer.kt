@@ -132,6 +132,7 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
     private fun Application.hubModule(port: Int) {
         routing {
             get("/health") { call.health(port) }
+            get("/debug/logs") { call.debugLogs() }
             get("/card") { call.card(port) }
             get("/poll") { call.poll() }
             get("/sse") { call.sse() }
@@ -155,6 +156,43 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
     }
 
     // --------------------------------------------------------------- handlers
+
+    /**
+     * Read-only journal for a connected agent: `GET /debug/logs?hubKey=…&level=WARN&component=delivery&q=…&limit=…`.
+     * Guarded by the same hub key the agent already carries, so an agent can explain a failed
+     * delivery to the human without anyone opening the app. Never exposes agent or provider keys:
+     * the journal stores metadata only (ids, counts, short event texts), never secrets.
+     */
+    private suspend fun ApplicationCall.debugLogs() {
+        val hubKey = request.queryParameters["hubKey"] ?: request.queryParameters["hub_key"]
+        val rejection = HubKeys.validate(hubKey)
+        if (rejection != null) {
+            respondText(
+                HubJson.error("invalid_hub_key", "hub key rejected: " + rejection.name.lowercase()),
+                ContentType.Application.Json,
+                HttpStatusCode.Unauthorized
+            )
+            return
+        }
+        val level = request.queryParameters["level"]?.uppercase()?.takeIf {
+            it in setOf("DEBUG", "INFO", "WARN", "ERROR")
+        } ?: "DEBUG"
+        val component = request.queryParameters["component"]?.takeIf { it.isNotBlank() }
+        val query = request.queryParameters["q"]?.takeIf { it.isNotBlank() }
+        val limit = request.queryParameters["limit"]?.toIntOrNull()?.coerceIn(1, 2000) ?: 200
+        val lines = HubLog.lines(limit, level, component, query).map { HubJson.esc(it) }
+        val json = buildString {
+            append('{')
+            append("\"count\":").append(lines.size).append(',')
+            append("\"level\":").append(HubJson.esc(level)).append(',')
+            append("\"component\":").append(if (component == null) "null" else HubJson.esc(component)).append(',')
+            append("\"query\":").append(if (query == null) "null" else HubJson.esc(query)).append(',')
+            append("\"lines\":[")
+            lines.forEachIndexed { i, l -> if (i > 0) append(','); append('"').append(l).append('"') }
+            append("]}")
+        }
+        respondText(json, ContentType.Application.Json, HttpStatusCode.OK)
+    }
 
     private suspend fun ApplicationCall.health(port: Int) {
         val runtime = HubServerRuntime.status.value
