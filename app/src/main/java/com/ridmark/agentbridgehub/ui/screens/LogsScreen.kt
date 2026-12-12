@@ -55,7 +55,10 @@ fun LogsScreen(onBack: () -> Unit) {
 
     Scaffold(topBar = { TopAppBar(title = { Text("Логи хаба") }) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 12.dp)) {
-            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+            ) {
                 OutlinedButton(onClick = { version++; status = null }) { Text("Обновить") }
                 OutlinedButton(onClick = {
                     clipboard.setText(AnnotatedString(shown.joinToString("\n")))

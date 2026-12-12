@@ -512,4 +512,4 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
 
 /** Pulls the `seq` of a serialised event so the chat can tell «забрал это сообщение» from «забрал что-то». */
 private fun seqOf(event: String): Long =
-    Regex("\\"seq\\"\\s*:\\s*(\\d+)").find(event)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
+    Regex("\"seq\"\\s*:\\s*(\\d+)").find(event)?.groupValues?.getOrNull(1)?.toLongOrNull() ?: 0L
