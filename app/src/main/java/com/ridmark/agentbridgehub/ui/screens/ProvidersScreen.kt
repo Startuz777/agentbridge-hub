@@ -220,7 +220,8 @@ fun ProviderScreen(providerId: String, onBack: () -> Unit) {
         return draft.copy(
             title = draft.title.trim().ifBlank { draft.preset.title },
             maxTokens = tokens,
-            temperature = temperature
+            temperature = temperature,
+            apiKey = effectiveKey.trim()
         )
     }
 
