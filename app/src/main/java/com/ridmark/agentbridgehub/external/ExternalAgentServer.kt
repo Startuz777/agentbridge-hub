@@ -412,6 +412,95 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
         respondText(payload.toString(), ContentType.Application.Json)
     }
 
+    /** `GET /api/v1/agents?hubKey=…` — агенты хаба без ключей. */
+    private suspend fun ApplicationCall.v1Agents() {
+        if (!hubKeyAllowed()) return
+        val bridge = requireBridge()
+        if (bridge == null) {
+            respondText(HubJson.error("bridge_unavailable", "hub is not ready"), ContentType.Application.Json, HttpStatusCode.ServiceUnavailable)
+            return
+        }
+        val rows = bridge.agents()
+        val payload = buildJsonObject {
+            put("count", rows.size)
+            putJsonArray("agents") {
+                rows.forEach { a ->
+                    addJsonObject {
+                        put("agentId", a.agentId)
+                        put("name", a.displayName)
+                        put("role", a.roleKind)
+                        put("engine", a.engine)
+                        put("status", a.status)
+                        put("scope", a.scope)
+                        put("online", a.isOnline)
+                    }
+                }
+            }
+        }
+        respondText(payload.toString(), ContentType.Application.Json)
+    }
+
+    /**
+     * `POST /api/v1/agents` with `{"name":"…","engine":"external"}`.
+     *
+     * Ключ возвращается ровно один раз — в БД он хранится хешем, поэтому «посмотреть позже»
+     * невозможно by design; в интерфейсе он тоже показывается только при создании.
+     */
+    private suspend fun ApplicationCall.v1CreateAgent() {
+        if (!hubKeyAllowed()) return
+        val bridge = requireBridge() ?: run {
+            respondText(HubJson.error("bridge_unavailable", "hub is not ready"), ContentType.Application.Json, HttpStatusCode.ServiceUnavailable)
+            return
+        }
+        val body = try {
+            receiveText()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ""
+        }
+        val name = jsonText(body, "name")?.trim().orEmpty()
+        if (name.isBlank()) {
+            respondText(
+                HubJson.error("invalid_name", "нужно имя агента"),
+                ContentType.Application.Json,
+                HttpStatusCode.BadRequest
+            )
+            return
+        }
+        val engine = jsonText(body, "engine")?.trim()?.lowercase().orEmpty()
+        val providerId = jsonText(body, "providerId").orEmpty()
+        val created = try {
+            bridge.createAgent(
+                displayName = name,
+                engine = if (engine.isBlank()) com.ridmark.agentbridgehub.core.AgentEngines.EXTERNAL else engine,
+                providerId = providerId
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            respondText(
+                HubJson.error("agent_not_created", e.message ?: "unknown"),
+                ContentType.Application.Json,
+                HttpStatusCode.BadRequest
+            )
+            return
+        }
+        respondText(
+            buildJsonObject {
+                put("ok", true)
+                put("agentId", created.record.agentId)
+                put("name", created.record.displayName)
+                put("engine", created.record.engine)
+                put("scope", created.record.scope)
+                put("hubKey", created.hubKey)
+                put("hubKeyMasked", created.record.hubKeyMasked)
+            }.toString(),
+            ContentType.Application.Json,
+            HttpStatusCode.Created
+        )
+    }
+
     /** `GET /api/v1/backup?hubKey=…` — zip с базой, настройками и рабочим пространством. */
     private suspend fun ApplicationCall.v1BackupDownload() {
         if (!hubKeyAllowed()) return

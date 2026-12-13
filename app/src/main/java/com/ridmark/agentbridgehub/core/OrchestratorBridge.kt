@@ -326,6 +326,10 @@ class OrchestratorBridge(private val db: AppDatabase) {
     // -------------------------------------------------------------- key journal
 
     /** Newest journal entries of one agent (max [limit]), newest first. */
+    /** Агенты одним снимком — для API и бэкапа. */
+    suspend fun agents(limit: Int = 200): List<AgentKey> =
+        runCatching { db.agentKeyDao().all(limit) }.getOrDefault(emptyList())
+
     /** Полный архив данных (Ф5): база, настройки, рабочее пространство, навыки. */
     suspend fun backupArchive(): java.io.File {
         val ctx = com.ridmark.agentbridgehub.core.Backup.context()

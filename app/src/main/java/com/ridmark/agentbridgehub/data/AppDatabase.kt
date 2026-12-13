@@ -770,6 +770,10 @@ interface AgentKeyDao {
     @Query("SELECT * FROM agents ORDER BY lastSeenAt DESC, agentId ASC")
     fun getAllAgentsFlow(): Flow<List<AgentKey>>
 
+    /** Тот же список, но одним запросом — для `GET /api/v1/agents` (Ф5). */
+    @Query("SELECT * FROM agents ORDER BY lastSeenAt DESC, agentId ASC LIMIT :limit")
+    suspend fun all(limit: Int = 200): List<AgentKey>
+
     /** Live record of one agent (0 or 1 rows) — used by the agent detail pane. */
     @Query("SELECT * FROM agents WHERE agentId = :agentId LIMIT 1")
     fun getByAgentIdFlow(agentId: String): Flow<List<AgentKey>>
