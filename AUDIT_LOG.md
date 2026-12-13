@@ -1283,3 +1283,5 @@ v1.0.44 (build 45) — 25 518 620 байт, sha256
 **Урок:** объявления вида `fun JsonObjectBuilder.xxx()` внутри класса не вызываются из вложенных ресиверов `buildJsonObject`/`addJsonObject` — писать обычную функцию с builder-параметром; `addJsonObject` существует только на `JsonArrayBuilder`.
 
 **Не проверено:** пауза комнаты/агента живьём (нет комнаты), журнал решений комнаты, области hubKey (Ф5).
+
+**Ф5 (13.12, вечер).** `92ef5c2` scopes (CI 49124774698 failure — `request.uri`/`httpMethod` у ApplicationRequest нет), `b2c96eb` fix → 49126682124 success; `fd52389` backup; `cee1bc0` API агентов; `385e036`/`503c01a` — маршруты `/agents` и каноническое имя в deny-списке (живой прогон показал 404 и `hub_config_get` у агента). 1.0.110 (build 195). Бэкап: экспорт 22.5 КБ, восстановление после перезапуска — «восстановлено файлов: 14», данные целы. Scope-проверки: config/backup 403, hub_config_get → scope_denied, task_list ok.
