@@ -74,7 +74,7 @@ fun BridgesScreen(onBack: () -> Unit) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Мосты включены",
+                            text = if (status.enabled) "Мосты включены" else "Мосты выключены",
                             style = MaterialTheme.typography.bodyLarge,
                             color = MaterialTheme.colorScheme.onSurface
                         )
