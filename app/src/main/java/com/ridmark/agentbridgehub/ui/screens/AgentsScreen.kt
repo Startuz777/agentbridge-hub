@@ -835,6 +835,14 @@ private fun AgentCard(
                 Text("Изменить роль")
             }
             KeyValueRow("Отвечает", engineSummary(agent))
+            KeyValueRow(
+                "Доступ",
+                if (agent.scope == "agent") {
+                    "агентский: переписка, свои задачи и отчёты; без файлов хаба и настроек"
+                } else {
+                    "операторский: полный доступ"
+                }
+            )
             OutlinedButton(onClick = onEditEngine, modifier = Modifier.fillMaxWidth()) {
                 Text("Изменить движок")
             }

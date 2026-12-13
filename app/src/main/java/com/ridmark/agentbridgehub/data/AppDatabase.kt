@@ -73,7 +73,7 @@ import java.time.Instant
         TaskEvent::class,
         TaskReport::class
     ],
-    version = 18,
+    version = 19,
     exportSchema = false
 )
 @TypeConverters(InstantConverter::class)
@@ -123,7 +123,8 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_14_15,
                     MIGRATION_15_16,
                     MIGRATION_16_17,
-                    MIGRATION_17_18
+                    MIGRATION_17_18,
+                    MIGRATION_18_19
                 )
                 // NOTE: no fallbackToDestructiveMigration on purpose. It silently wiped the whole
                 // database once, when a migration existed but was not registered above: Room found
@@ -333,6 +334,14 @@ abstract class AppDatabase : RoomDatabase() {
          * Schema 16 -> 17 (Ф4.1): task history. A separate table keeps the task row cheap and lets
          * the board show who moved a card and when, including transitions written by agents.
          */
+        val MIGRATION_18_19: Migration = object : Migration(18, 19) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                // Всем существующим агентам область «operator»: ключи уже выданы и ломать их
+                // нельзя. Ограничение получают только агенты, созданные после Ф5.
+                db.execSQL("ALTER TABLE `agents` ADD COLUMN `scope` TEXT NOT NULL DEFAULT 'operator'")
+            }
+        }
+
         val MIGRATION_17_18: Migration = object : Migration(17, 18) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -721,6 +730,10 @@ interface AgentKeyDao {
 
     @Query("SELECT * FROM agents WHERE keyId = :keyId")
     suspend fun getByKeyId(keyId: String): AgentKey?
+
+    /** Агент по SHA-256 предъявленного ключа — из него берётся область прав (Ф5). */
+    @Query("SELECT * FROM agents WHERE hubKeyHash = :hash LIMIT 1")
+    suspend fun getByHubKeyHash(hash: String): AgentKey?
 
     @Query("UPDATE agents SET status = :status WHERE agentId = :agentId")
     suspend fun updateStatus(agentId: String, status: String): Int

@@ -56,7 +56,10 @@ data class ConnectionCard(
      * speak mode, whether the agent may speak **now**, and the reason when it may not. Empty when
      * the agent is in no group, in which case the field is omitted and the card is unchanged.
      */
-    val rooms: String = ""
+    val rooms: String = "",
+
+    /** Область прав ключа (Ф5): `operator` — полный доступ, `agent` — внешний исполнитель. */
+    val scope: String = "operator"
 ) {
 
     /** Renders the card as a single JSON object. */
@@ -74,6 +77,7 @@ data class ConnectionCard(
         // Compatible addition only: existing fields keep their names and meanings.
         append("\"lanAvailable\":").append(lanAvailable).append(',')
         append("\"lanNote\":").append(HubJson.esc(lanNote)).append(',')
+        append("\"scope\":").append(HubJson.esc(scope)).append(',')
         // Rooms and their floor state — omitted entirely for an agent that is in no group.
         if (rooms.isNotEmpty()) {
             append("\"rooms\":").append(rooms).append(',')

@@ -841,6 +841,24 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
         val name = jsonText(body, "name") ?: request.queryParameters["name"].orEmpty()
         // args is a JSON object, so jsonText() (string-only) cannot read it — take it raw.
         val args = jsonRawField(body, "args") ?: request.queryParameters["args"] ?: "{}"
+        // Ф5: часть инструментов внешнему агенту недоступна независимо от того, как он себя
+        // назвал — иначе он откроет себе настройки через tools/run.
+        val rawKey = request.queryParameters["hubKey"]
+        val keyOwner = requireBridge()?.agentByKey(rawKey.orEmpty())
+        val agentDenied = setOf(
+            "hub.config.get", "hub.config.set", "skills.write", "skills.attach",
+            "shell.exec", "android.ui.dump", "android.ui.tap", "android.ui.type",
+            "android.ui.swipe", "android.ui.back", "android.app.launch", "android.app.stop",
+            "android.open"
+        )
+        if (keyOwner?.scope == "agent" && name in agentDenied) {
+            respondText(
+                HubJson.error("scope_denied", "инструмент $name недоступен ключу агента"),
+                ContentType.Application.Json,
+                HttpStatusCode.Forbidden
+            )
+            return
+        }
         // Кто вызывает: `agent-…` — значит права исполнителя, иначе оператор API.
         val wanted = jsonText(body, "actor") ?: request.queryParameters["actor"].orEmpty()
         val actor = if (wanted.startsWith("agent-") || wanted == "human") wanted else "api"
@@ -970,6 +988,7 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
                 "Always send the hubKey query parameter. In a room answer only when your event " +
                 "carries speak:true (why says why not); address a member as @<agentId>.",
             modeDescription = "Long-Polling / SSE via port $port",
+            scope = agent.scope,
             rooms = roomsJson
         )
         respondText(card.toJson(), ContentType.Application.Json, HttpStatusCode.OK)
@@ -1133,6 +1152,32 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
                 HttpStatusCode.Unauthorized
             )
             return false
+        }
+        // Ф5: у внешнего агента ключ с областью «agent». Переписка, свои задачи и отчёты —
+        // можно; файлы хаба, настройки, мосты и решения — нет.
+        val owner = requireBridge()?.agentByKey(hubKey.orEmpty())
+        if (owner?.scope == "agent") {
+            val path = request.uri.substringBefore('?')
+            val method = request.httpMethod.value
+            val scopedOut = path.startsWith("/api/v1/config") ||
+                path.startsWith("/config") ||
+                path.startsWith("/api/v1/files") || path.startsWith("/files") ||
+                path.startsWith("/api/v1/bridges") || path.startsWith("/bridges") ||
+                path.startsWith("/api/v1/decisions") && method != "GET" ||
+                path.startsWith("/decisions") && method != "GET" ||
+                path.startsWith("/api/v1/skills") && method != "GET" ||
+                path.startsWith("/skills") && method != "GET"
+            if (scopedOut) {
+                respondText(
+                    HubJson.error(
+                        "scope_denied",
+                        "ключ агента не даёт доступ к $path — нужна область operator"
+                    ),
+                    ContentType.Application.Json,
+                    HttpStatusCode.Forbidden
+                )
+                return false
+            }
         }
         return true
     }

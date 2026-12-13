@@ -142,7 +142,13 @@ data class AgentKey(
      * Provider a `BUILTIN` agent answers with (an id from `LlmStore`). Empty means «use whatever
      * model is active», which is how every agent behaved before the engine field existed.
      */
-    val providerId: String = ""
+    val providerId: String = "",
+    /**
+     * Область прав ключа (Ф5): `operator` — полный доступ (человек, встроенные агенты),
+     * `agent` — внешний исполнитель: переписка, свои задачи и отчёты, но не файлы хаба,
+     * не настройки и не мосты.
+     */
+    val scope: String = "operator"
 )
 
 /**

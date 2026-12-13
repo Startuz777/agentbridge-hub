@@ -123,7 +123,9 @@ class OrchestratorBridge(private val db: AppDatabase) {
             lastIp = ip,
             registeredAt = existing?.registeredAt ?: now,
             lastSeenAt = now,
-            isOnline = true
+            isOnline = true,
+            // Регистрация «снаружи» — всегда ограниченная область: агент не получает настройки.
+            scope = existing?.scope ?: "agent"
         )
         db.agentKeyDao().upsert(record)
         return record
@@ -160,6 +162,8 @@ class OrchestratorBridge(private val db: AppDatabase) {
             registeredAt = now,
             lastSeenAt = now,
             isOnline = false,
+            // Встроенному агенту нужен полный доступ (он работает внутри хаба), внешнему — нет.
+            scope = if (AgentEngines.isBuiltin(engine)) "operator" else "agent",
             engine = AgentEngines.fromId(engine),
             providerId = if (AgentEngines.isBuiltin(engine)) providerId.trim() else ""
         )
@@ -322,6 +326,12 @@ class OrchestratorBridge(private val db: AppDatabase) {
     // -------------------------------------------------------------- key journal
 
     /** Newest journal entries of one agent (max [limit]), newest first. */
+    /** Агент, которому выдан предъявленный ключ; null — ключ не привязан (Ф5). */
+    suspend fun agentByKey(rawKey: String): AgentKey? = runCatching {
+        if (rawKey.isBlank()) null
+        else db.agentKeyDao().getByHubKeyHash(HubKeys.hash(rawKey))
+    }.getOrNull()
+
     suspend fun keyEvents(agentKey: String, limit: Int = KEY_JOURNAL_LIMIT): List<KeyEvent> =
         db.keyEventDao().getByAgentId(agentKey, limit)
 
