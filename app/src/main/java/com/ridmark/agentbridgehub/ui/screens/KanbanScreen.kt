@@ -47,14 +47,41 @@ import kotlinx.coroutines.launch
  * status through the same DAO the orchestrator uses, so the board is a view and never a second
  * source of truth. A card expands to reveal the three moves.
  */
-private data class BoardColumn(val status: String, val title: String, val tint: Color)
-
-private val BOARD = listOf(
-    BoardColumn("PENDING", "Ожидают", Color(0xFF64748B)),
-    BoardColumn("ACTIVE", "В работе", Color(0xFF2563EB)),
-    BoardColumn("DONE", "Готово", Color(0xFF16A34A)),
-    BoardColumn("FAILED", "Ошибки", Color(0xFFDC2626))
+private data class BoardColumn(
+    val status: String,
+    val title: String,
+    val tint: Color,
+    val aliases: Set<String>
 )
+
+/**
+ * The orchestrator writes RUNNING and COMPLETED, older rows may carry PENDING/DONE. Columns match
+ * through aliases so no task disappears from the board just because of a status spelling; anything
+ * unmatched still shows up in the last «Прочие» column instead of being hidden.
+ */
+private val BOARD = listOf(
+    BoardColumn(
+        "PENDING", "Ожидают", Color(0xFF64748B),
+        setOf("PENDING", "QUEUED", "NEW", "TODO", "WAITING", "IDLE")
+    ),
+    BoardColumn(
+        "ACTIVE", "В работе", Color(0xFF2563EB),
+        setOf("ACTIVE", "RUNNING", "IN_PROGRESS", "WORKING", "BUSY")
+    ),
+    BoardColumn(
+        "DONE", "Готово", Color(0xFF16A34A),
+        setOf("DONE", "COMPLETED", "FINISHED", "OK", "SUCCESS")
+    ),
+    BoardColumn(
+        "FAILED", "Ошибки", Color(0xFFDC2626),
+        setOf("FAILED", "ERROR", "BLOCKED", "CANCELLED", "ABORTED")
+    )
+)
+
+private val OTHER_COLUMN = BoardColumn("OTHER", "Прочие", Color(0xFF6B7280), emptySet())
+
+private fun BoardColumn.matches(task: Task): Boolean =
+    task.status.uppercase() in aliases
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -95,13 +122,28 @@ fun KanbanScreen(onBack: () -> Unit) {
                 )
                 return@Column
             }
+            val moveCard: (Task, String) -> Unit = { task, next ->
+                scope.launch {
+                    val dao = db?.taskDao()
+                    if (dao == null) {
+                        message = "База недоступна"
+                    } else {
+                        val changed = dao.updateStatus(task.taskId, next, Instant.now())
+                        message = if (changed > 0) {
+                            "${task.taskId} → $next"
+                        } else {
+                            "Статус ${task.taskId} не изменён"
+                        }
+                    }
+                }
+            }
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(12.dp),
                 verticalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 BOARD.forEach { column ->
-                    val bucket = tasks.filter { it.status.uppercase() == column.status }
+                    val bucket = tasks.filter { column.matches(it) }
                     item(key = "head-${column.status}") {
                         Row(
                             Modifier
@@ -122,22 +164,29 @@ fun KanbanScreen(onBack: () -> Unit) {
                         }
                     }
                     items(bucket.size, key = { i -> "${column.status}-${bucket[i].id}" }) { index ->
-                        val task = bucket[index]
-                        TaskCard(task) { next ->
-                            scope.launch {
-                                val dao = db?.taskDao()
-                                if (dao == null) {
-                                    message = "База недоступна"
-                                    return@launch
-                                }
-                                val changed = dao.updateStatus(task.taskId, next, Instant.now())
-                                message = if (changed > 0) {
-                                    "${task.taskId} → $next"
-                                } else {
-                                    "Статус ${task.taskId} не изменён"
-                                }
-                            }
+                        TaskCard(bucket[index], moveCard)
+                    }
+                }
+                val others = tasks.filter { task -> BOARD.none { it.matches(task) } }
+                if (others.isNotEmpty()) {
+                    item(key = "head-${OTHER_COLUMN.status}") {
+                        Row(
+                            Modifier
+                                .fillMaxWidth()
+                                .background(OTHER_COLUMN.tint.copy(alpha = 0.14f), RoundedCornerShape(8.dp))
+                                .padding(horizontal = 10.dp, vertical = 6.dp),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                OTHER_COLUMN.title,
+                                fontWeight = FontWeight.SemiBold,
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text("  ${others.size}", style = MaterialTheme.typography.bodySmall)
                         }
+                    }
+                    items(others.size, key = { i -> "${OTHER_COLUMN.status}-${others[i].id}" }) { index ->
+                        TaskCard(others[index], moveCard)
                     }
                 }
             }
