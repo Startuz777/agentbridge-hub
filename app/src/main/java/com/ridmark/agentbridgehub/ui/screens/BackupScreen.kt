@@ -87,6 +87,7 @@ fun BackupScreen(database: AppDatabase, onBack: () -> Unit) {
                 }
                 busy = false
                 status = result.fold({ it }, { "Архив не принят: ${it.message}" })
+                pending = Backup.hasPendingImport(context)
                 version++
             }
         }
@@ -117,6 +118,7 @@ fun BackupScreen(database: AppDatabase, onBack: () -> Unit) {
                         }
                         busy = false
                         status = result.fold({ it }, { "Не удалось: ${it.message}" })
+                        pending = Backup.hasPendingImport(context)
                         version++
                     }
                 }) { Text("Восстановить") }
@@ -150,6 +152,16 @@ fun BackupScreen(database: AppDatabase, onBack: () -> Unit) {
                                 { "Копия создана: ${it.name} (${sizeText(it.length())})" },
                                 { "Копия не создана: ${it.message}" }
                             )
+                            // Живой тест показал: перезапуск LaunchedEffect(version) из корутины
+                            // не приводил к перечитыванию папки. Список обновляем явно, с
+                            // повтором на случай, если запись ещё не видна листингу.
+                            result.getOrNull()?.let { created ->
+                                val refreshed = withContext(Dispatchers.IO) {
+                                    reloadBackups(context, created.name)
+                                }
+                                backups = refreshed
+                            }
+                            pending = Backup.hasPendingImport(context)
                             version++
                         }
                     }
@@ -193,7 +205,7 @@ fun BackupScreen(database: AppDatabase, onBack: () -> Unit) {
                                 ) {
                                     TextButton(onClick = { shareFile(context, file) }) { Text("Поделиться") }
                                     TextButton(onClick = { confirmRestore = file }) { Text("Восстановить") }
-                                    TextButton(onClick = { file.delete(); version++ }) { Text("Удалить") }
+                                    TextButton(onClick = { file.delete(); backups = listBackups(context) }) { Text("Удалить") }
                                 }
                             }
                         }
@@ -209,6 +221,22 @@ private fun listBackups(context: Context): List<File> =
         ?.filter { it.isFile && it.name.endsWith(".zip") }
         ?.sortedByDescending { it.lastModified() }
         .orEmpty()
+
+/**
+ * Перечитывает папку копий, а если передан [expected] — ждёт, пока этот файл станет виден
+ * листингу (до ~1.2 с). Вызывать с IO-потока: внутри есть Thread.sleep.
+ */
+private fun reloadBackups(context: Context, expected: String? = null): List<File> {
+    var list = listBackups(context)
+    if (expected == null) return list
+    var attempt = 0
+    while (list.none { it.name == expected } && attempt < 10) {
+        Thread.sleep(120)
+        list = listBackups(context)
+        attempt++
+    }
+    return list
+}
 
 private fun formatDate(millis: Long): String =
     SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(millis))
