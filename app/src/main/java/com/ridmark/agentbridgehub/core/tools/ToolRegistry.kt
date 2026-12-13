@@ -268,20 +268,32 @@ object ToolRegistry {
         )
     )
 
+    /**
+     * Name the model must use on the wire.
+     *
+     * Every gateway the hub talks to (NVIDIA's, OpenAI's, Gemini's) restricts function names to
+     * `[A-Za-z0-9_-]`, so `hub.status` is rejected with 400 and the whole call would be dropped.
+     * The internal name keeps its dot — journals, UI and the API stay readable — and only the
+     * wire name is flattened. A live run produced exactly this 400.
+     */
+    fun wireName(name: String): String = name.replace('.', '_')
+
     /** Declarations in the shape the provider expects. */
     fun wireSpecs(): List<com.ridmark.agentbridgehub.network.ToolSpecWire> =
         specs.map { spec ->
             com.ridmark.agentbridgehub.network.ToolSpecWire(
                 type = "function",
                 function = com.ridmark.agentbridgehub.network.FunctionSpec(
-                    name = spec.name,
+                    name = wireName(spec.name),
                     description = spec.description,
                     parameters = spec.parameters
                 )
             )
         }
 
-    fun find(name: String): ToolSpec? = specs.firstOrNull { it.name == name }
+    /** Finds a spec by its internal name or by the flattened name a model answered with. */
+    fun find(name: String): ToolSpec? =
+        specs.firstOrNull { it.name == name || wireName(it.name) == name }
 
     /**
      * Executes one call and journals it.
@@ -292,7 +304,7 @@ object ToolRegistry {
     suspend fun execute(context: ToolContext, call: ToolCallRequest): ToolOutcome {
         val spec = find(call.name)
             ?: return ToolOutcome.fail("неизвестный инструмент «${call.name}»; доступны: " +
-                specs.joinToString(", ") { it.name })
+                specs.joinToString(", ") { wireName(it.name) })
         val args = runCatching { parseArgs(call.argumentsJson) }.getOrNull()
             ?: return journaled(context, spec, call, ToolOutcome.fail("аргументы не JSON-объект"))
         val startedAt = System.currentTimeMillis()
