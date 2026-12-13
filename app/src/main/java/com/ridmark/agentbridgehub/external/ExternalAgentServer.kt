@@ -841,8 +841,11 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
         val name = jsonText(body, "name") ?: request.queryParameters["name"].orEmpty()
         // args is a JSON object, so jsonText() (string-only) cannot read it — take it raw.
         val args = jsonRawField(body, "args") ?: request.queryParameters["args"] ?: "{}"
+        // Кто вызывает: `agent-…` — значит права исполнителя, иначе оператор API.
+        val wanted = jsonText(body, "actor") ?: request.queryParameters["actor"].orEmpty()
+        val actor = if (wanted.startsWith("agent-") || wanted == "human") wanted else "api"
         respondText(
-            com.ridmark.agentbridgehub.core.tools.ToolRegistry.runExternal(bridge, name, args),
+            com.ridmark.agentbridgehub.core.tools.ToolRegistry.runExternal(bridge, name, args, actor),
             ContentType.Application.Json
         )
     }

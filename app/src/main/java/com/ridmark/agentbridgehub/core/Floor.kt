@@ -44,6 +44,9 @@ object Floor {
     /** «СТОП ВСЁ»: the human stopped every agent in the hub. */
     const val WHY_STOPPED = "stopped"
 
+    /** Пауза комнаты или отдельного агента: человек выключил именно эту часть работы. */
+    const val WHY_PAUSED = "paused"
+
     /**
      * One `@name` mention: a run of letters, digits, `_`, `-` and `.` after the `@`.
      *
@@ -86,9 +89,11 @@ object Floor {
         waitingForHuman: Boolean,
         stopped: Boolean,
         turnHolder: String,
-        agentId: String
+        agentId: String,
+        paused: Boolean = false
     ): Verdict {
         if (stopped) return Verdict(false, WHY_STOPPED)
+        if (paused) return Verdict(false, WHY_PAUSED)
         if (waitingForHuman) return Verdict(false, WHY_AWAITING_HUMAN, turnHolder)
         if (mode == AgentGroups.MODE_READ_ONLY) return Verdict(false, WHY_READ_ONLY)
         if (mode == AgentGroups.MODE_MENTION_ONLY) {
@@ -112,6 +117,7 @@ object Floor {
         WHY_NOT_YOUR_TURN -> "слово у другого участника (очередь FIFO)"
         WHY_AWAITING_HUMAN -> "два ответа агентов подряд — ждёт ответа человека"
         WHY_STOPPED -> "агенты остановлены оператором (СТОП ВСЁ)"
+        WHY_PAUSED -> "пауза: человек приостановил комнату или агента"
         else -> why
     }
 }

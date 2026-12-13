@@ -109,6 +109,11 @@ object AutoResponder {
      */
     fun reply(agentId: String, bridge: OrchestratorBridge) {
         if (agentId.isBlank()) return
+        // Пауза агента (Ф4.2) — решение человека, а не сбой: ответ не запрашивается вовсе.
+        if (com.ridmark.agentbridgehub.data.RoomPrefs.isAgentPaused(agentId)) {
+            _state.value = State.Failed(agentId, "агент на паузе — снимите паузу в комнате или в чате")
+            return
+        }
         if (!inFlight.add(agentId)) return
         scope.launch {
             _state.value = State.Thinking(agentId)
@@ -162,7 +167,9 @@ object AutoResponder {
                 val turnCap = com.ridmark.agentbridgehub.data.TurnPrefs.maxAgentReplies()
                 while (replies < turnCap) {
                     val floor = bridge.roomFloorSnapshot(groupId)
-                    if (floor.stopped) break
+                    // Пауза комнаты останавливает раунд так же, как общий «СТОП ВСЁ», но
+                    // остальные комнаты продолжают работать.
+                    if (floor.stopped || floor.paused) break
                     val speaker = floor.members.firstOrNull { it.speak } ?: break
                     _state.value = State.RoomThinking(groupId, speaker.agentId)
                     val history = bridge.roomConversation(groupId, HISTORY_LIMIT)

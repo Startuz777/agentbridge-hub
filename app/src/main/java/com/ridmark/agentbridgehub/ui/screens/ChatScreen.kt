@@ -227,6 +227,12 @@ fun ChatScreen(
     }
     val stopped = turnState.status == TurnManager.TurnStatus.STOPPED
 
+    // Пауза комнаты (Ф4.2) живёт в настройках и переживает перезапуск, поэтому экран читает её
+    // при входе в комнату и обновляет сразу после нажатия кнопки.
+    var roomPaused by remember(room) {
+        mutableStateOf(room?.let { com.ridmark.agentbridgehub.data.RoomPrefs.isRoomPaused(it) } ?: false)
+    }
+
     // TTS mode from «Настройки → Голос и распознавание»: `off` removes the «🔊» button,
     // `auto` reads every new agent reply once. The first snapshot after opening the chat only
     // sets the baseline, so history is not read aloud on entry.
@@ -393,6 +399,28 @@ fun ChatScreen(
                 members = members,
                 floor = roomFloor,
                 stopped = stopped,
+                paused = roomPaused,
+                onTogglePause = {
+                    val id = room
+                    if (id != null) {
+                        roomPaused = com.ridmark.agentbridgehub.data.RoomPrefs.toggleRoom(id)
+                        statusIsError = false
+                        statusLine = if (roomPaused) {
+                            "Комната на паузе: агенты не отвечают, человек может писать."
+                        } else {
+                            "Пауза снята — комната снова принимает ответы агентов."
+                        }
+                    }
+                },
+                onToggleAgentPause = { agentId ->
+                    val pausedNow = com.ridmark.agentbridgehub.data.RoomPrefs.toggleAgent(agentId)
+                    statusIsError = false
+                    statusLine = if (pausedNow) {
+                        "Агент $agentId на паузе — отвечать не будет."
+                    } else {
+                        "Агент $agentId снова может отвечать."
+                    }
+                },
                 onSetMode = { agentId, mode ->
                     scope.launch {
                         val result = runCatching {
@@ -1001,9 +1029,12 @@ private fun RoomPanel(
     members: List<GroupMemberView>,
     floor: OrchestratorBridge.RoomFloorSnapshot?,
     stopped: Boolean,
+    paused: Boolean = false,
     onSetMode: (String, String) -> Unit,
     onStopAll: () -> Unit,
-    onResume: () -> Unit
+    onResume: () -> Unit,
+    onTogglePause: () -> Unit = {},
+    onToggleAgentPause: (String) -> Unit = {}
 ) {
     // The panel used to claim every pixel the composer left free, which squeezed the message list
     // to zero height: the room showed "Сообщений: 3" and not a single bubble. It now opens as one
@@ -1040,7 +1071,7 @@ private fun RoomPanel(
             }
             if (!open) {
                 Text(
-                    text = wordLine(floor, stopped),
+                    text = wordLine(floor, stopped, paused),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (stopped) HubColors.Warning else MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -1080,6 +1111,18 @@ private fun RoomPanel(
                                         }
                                     )
                                 }
+                                DropdownMenuItem(
+                                    text = {
+                                        Text(
+                                            if (verdict?.paused == true) "▶ снять паузу агента"
+                                            else "⏸ пауза агента"
+                                        )
+                                    },
+                                    onClick = {
+                                        menuOpen = false
+                                        onToggleAgentPause(member.agentId)
+                                    }
+                                )
                             }
                         }
                         Text(
@@ -1101,11 +1144,14 @@ private fun RoomPanel(
                 }
                 VSpace(4.dp)
                 Text(
-                    text = wordLine(floor, stopped),
+                    text = wordLine(floor, stopped, paused),
                     style = MaterialTheme.typography.bodySmall,
                     color = if (stopped) HubColors.Warning else MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 VSpace(6.dp)
+                OutlinedButton(onClick = onTogglePause, modifier = Modifier.fillMaxWidth()) {
+                    Text(if (paused) "▶ Продолжить комнату" else "⏸ Пауза комнаты")
+                }
                 if (stopped) {
                     OutlinedButton(onClick = onResume, modifier = Modifier.fillMaxWidth()) {
                         Text("Возобновить агентов")
@@ -1122,8 +1168,13 @@ private fun RoomPanel(
 }
 
 /** One line summarising whose word the room is on, from the same snapshot the members use. */
-private fun wordLine(floor: OrchestratorBridge.RoomFloorSnapshot?, stopped: Boolean): String = when {
+private fun wordLine(
+    floor: OrchestratorBridge.RoomFloorSnapshot?,
+    stopped: Boolean,
+    paused: Boolean = false
+): String = when {
     stopped -> "Слово: агенты остановлены оператором — писать может только человек"
+    paused -> "Слово: комната на паузе — отвечает только человек"
     floor == null -> "Слово: —"
     floor.waitingForHuman ->
         "Слово: ждёт ответа человека (${floor.agentReplies} реплик агентов подряд)"

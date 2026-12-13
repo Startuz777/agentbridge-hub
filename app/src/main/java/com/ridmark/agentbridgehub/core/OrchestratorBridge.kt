@@ -937,7 +937,10 @@ class OrchestratorBridge(private val db: AppDatabase) {
             waitingForHuman = turn.waitingForHuman,
             stopped = TurnManager.isStopped(),
             turnHolder = if (effectiveMode == AgentGroups.MODE_ACTIVE) activeTurnHolder(groupId, last) else "",
-            agentId = agentId
+            agentId = agentId,
+            // Пауза комнаты и пауза агента одинаково лишают слова: обе — решение человека.
+            paused = com.ridmark.agentbridgehub.data.RoomPrefs.isRoomPaused(groupId) ||
+                com.ridmark.agentbridgehub.data.RoomPrefs.isAgentPaused(agentId)
         )
     }
 
@@ -1023,7 +1026,9 @@ class OrchestratorBridge(private val db: AppDatabase) {
         val speak: Boolean,
         val why: String,
         /** Display role of the member (`AgentRoles`), shown in the panel and given to the agent. */
-        val roleTitle: String = ""
+        val roleTitle: String = "",
+        /** Человек приостановил именно этого агента или всю комнату (Ф4.2). */
+        val paused: Boolean = false
     )
 
     /**
@@ -1039,7 +1044,9 @@ class OrchestratorBridge(private val db: AppDatabase) {
         val agentReplies: Int,
         val lastAgent: String,
         val waitingForHuman: Boolean,
-        val members: List<RoomMemberFloor>
+        val members: List<RoomMemberFloor>,
+        /** Комната на паузе (Ф4.2) — отдельно от hub-wide [stopped], чтобы панель сказала почему. */
+        val paused: Boolean = false
     )
 
     /**
@@ -1053,6 +1060,7 @@ class OrchestratorBridge(private val db: AppDatabase) {
         return RoomFloorSnapshot(
             roomId = groupId,
             stopped = TurnManager.isStopped(),
+            paused = com.ridmark.agentbridgehub.data.RoomPrefs.isRoomPaused(groupId),
             agentReplies = turn.agentReplies,
             lastAgent = turn.lastAgent,
             waitingForHuman = turn.waitingForHuman,
@@ -1064,7 +1072,9 @@ class OrchestratorBridge(private val db: AppDatabase) {
                     mode = member.speakMode,
                     speak = verdict.speak,
                     why = verdict.why,
-                    roleTitle = roleTitleOf(member.agentId)
+                    roleTitle = roleTitleOf(member.agentId),
+                    paused = com.ridmark.agentbridgehub.data.RoomPrefs.isAgentPaused(member.agentId) ||
+                        com.ridmark.agentbridgehub.data.RoomPrefs.isRoomPaused(groupId)
                 )
             }
         )

@@ -54,6 +54,8 @@ object HubStorage {
         // Hub keys (hubkey_<agentId>), providers, model groups and responder settings all live in
         // the same encrypted preferences store, so one clear drops them together.
         SecretsManager.clear()
+        // Паузы комнат и агентов — тоже настройки оператора: после сброса их быть не должно.
+        com.ridmark.agentbridgehub.data.RoomPrefs.clear()
         return removed
     }
 }
