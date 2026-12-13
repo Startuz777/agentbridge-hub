@@ -49,6 +49,7 @@ fun SettingsMenuScreen(
     onOpenLogs: () -> Unit,
     onOpenTools: () -> Unit,
     onOpenWorkspace: () -> Unit,
+    onOpenKanban: () -> Unit,
     onOpenAbout: () -> Unit
 ) {
     val providers = LlmStore.providers()
@@ -228,6 +229,15 @@ fun SettingsMenuScreen(
                 subtitle = "файлы, которые агент видит через fs.* — тот же корень и та же защита путей",
                 trailing = "›",
                 onClick = onOpenWorkspace
+            )
+        }
+
+        item {
+            MenuRow(
+                title = "Доска задач",
+                subtitle = "канбан по статусам: ожидают, в работе, готово, ошибки",
+                trailing = "›",
+                onClick = onOpenKanban
             )
         }
 

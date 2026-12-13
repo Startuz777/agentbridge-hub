@@ -106,6 +106,15 @@ object AgentRuntime {
                     )
                 }
                 lastText = text
+                if (calls == 0 && wire.isNotEmpty()) {
+                    // Honest diagnostic: the model saw the tools and still answered with plain
+                    // text. Without this line the chat looks like tools are broken.
+                    HubLog.warn(
+                        "tools",
+                        "${context.actor}: модель не вызвала ни один инструмент " +
+                            "(предложено ${wire.size}); ответ текстом"
+                    )
+                }
                 return Result(
                     text = text,
                     promptTokens = promptTokens,
