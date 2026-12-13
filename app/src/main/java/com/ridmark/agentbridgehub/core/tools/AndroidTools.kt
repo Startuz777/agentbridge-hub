@@ -141,14 +141,14 @@ object AndroidTools {
         val outcome = when (what) {
             "list" -> SystemBridges.execute(
                 kind = SystemBridges.KIND_SHIZUKU,
-                command = if (user) "pm list packages -3" else "pm list packages",
+                command = if (user) "pm list packages -3 --user 0" else "pm list packages --user 0",
                 allowUnlisted = true
             )
             "uninstall" -> {
                 if (!validPackage(pkg)) return ToolOutcome.fail("некорректный пакет «$pkg»")
                 SystemBridges.execute(
                     kind = SystemBridges.KIND_SHIZUKU,
-                    command = "pm uninstall $pkg",
+                    command = "pm uninstall --user 0 $pkg",
                     allowUnlisted = true
                 )
             }
@@ -166,11 +166,26 @@ object AndroidTools {
             }
             else -> return ToolOutcome.fail("action: install | uninstall | list")
         }
-        return if (outcome.code in 200..299) {
-            val text = outcome.message.ifBlank { "готово" }
-            ToolOutcome.ok("пакеты: $what", text.take(4000))
-        } else {
-            ToolOutcome.fail("пакеты: $what — ${outcome.message}")
+        // Вывод `pm` бывает непустым даже при ненулевом коде (предупреждение о втором профиле),
+        // поэтому для списка решает наличие строк `package:`, а не только код возврата.
+        val packages = outcome.message.lineSequence()
+            .filter { it.startsWith("package:") }
+            .map { it.removePrefix("package:").trim() }
+            .filter { it.isNotBlank() }
+            .toList()
+        return when {
+            what == "list" && packages.isNotEmpty() ->
+                ToolOutcome.ok("приложений: ${packages.size}", packages.take(300).joinToString("\n"))
+            what == "list" && outcome.code in 200..299 ->
+                ToolOutcome.ok("приложений: 0", "список пуст")
+            outcome.code in 200..299 ->
+                ToolOutcome.ok("пакеты: $what", outcome.message.take(2000).ifBlank { "готово" })
+            else -> ToolOutcome.fail(
+                "пакеты: $what — " + outcome.message.lineSequence()
+                    .filter { it.isNotBlank() && !it.startsWith("package:") }
+                    .take(5).joinToString(" ")
+                    .take(500)
+            )
         }
     }
 
