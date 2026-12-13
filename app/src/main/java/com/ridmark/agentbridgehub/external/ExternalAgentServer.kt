@@ -13,6 +13,7 @@ import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
 import com.ridmark.agentbridgehub.bridges.SystemBridges
 import com.ridmark.agentbridgehub.core.FileVault
+import com.ridmark.agentbridgehub.data.NetworkPrefs
 import com.ridmark.agentbridgehub.core.HubLog
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
@@ -84,7 +85,8 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
      * server started is still picked up. `null` means there is genuinely no LAN address
      * (mobile data only) — never faked with `127.0.0.1`.
      */
-    private val lanIp: String? get() = LanIpDetector.getLanIp()
+    private val lanIp: String?
+        get() = if (NetworkPrefs.lanEnabled()) LanIpDetector.getLanIp() else null
 
     val isRunning: Boolean get() = running
 
@@ -107,7 +109,11 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
         if (running) return true
         HubServerRuntime.markStarting(port)
         return try {
-            val engine = embeddedServer(Netty, port = port) { hubModule(port) }
+            // Local-only mode binds loopback so nothing on the Wi-Fi can reach the hub; LAN mode
+            // keeps the historical 0.0.0.0 binding.
+            val engine = embeddedServer(Netty, port = port, host = NetworkPrefs.bindHost()) {
+                hubModule(port)
+            }
             engine.start(wait = false)
             stopAction = { engine.stop(gracePeriodMillis = 500, timeoutMillis = 3000) }
             running = true

@@ -69,6 +69,20 @@ class HubForegroundService : Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // The notification carries «СТОП ВСЁ»: it must work with the app in the background, so the
+        // action is handled here, on the service that already owns the orchestrator.
+        if (intent?.action == ACTION_STOP_ALL) {
+            val orchestrator = bridge ?: (application as? AgentBridgeHubApplication)
+                ?.let { OrchestratorBridge(it.database()) }
+                ?.also { bridge = it }
+            orchestrator?.stopAllAgents()
+            HubLog.warn("hub", "СТОП ВСЁ нажато в уведомлении: агенты остановлены во всех комнатах")
+            val portNow = intent.getIntExtra(EXTRA_PORT, HUB_DEFAULT_PORT)
+            notifyStatus("Агенты остановлены (СТОП ВСЁ) · порт $portNow")
+            // The server itself must stay alive: only the agents were stopped.
+            ensureServerRunning(portNow)
+            return START_STICKY
+        }
         val port = intent?.getIntExtra(EXTRA_PORT, HUB_DEFAULT_PORT) ?: HUB_DEFAULT_PORT
 
         // Must be called within a few seconds of the service start, otherwise the system
@@ -231,6 +245,16 @@ class HubForegroundService : Service() {
             intent,
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )
+        val stopIntent = Intent(this, HubForegroundService::class.java).apply {
+            action = ACTION_STOP_ALL
+            putExtra(EXTRA_PORT, HUB_DEFAULT_PORT)
+        }
+        val stopPending = PendingIntent.getService(
+            this,
+            1,
+            stopIntent,
+            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        )
         return NotificationCompat.Builder(this, CHANNEL_ID)
             .setContentTitle(getString(R.string.app_name))
             .setContentText(text)
@@ -239,6 +263,8 @@ class HubForegroundService : Service() {
             .setOngoing(true)
             .setOnlyAlertOnce(true)
             .setPriority(NotificationCompat.PRIORITY_LOW)
+            // The emergency switch of the brief (§8): stops every agent without opening the app.
+            .addAction(0, "СТОП ВСЁ", stopPending)
             .build()
     }
 
@@ -248,6 +274,9 @@ class HubForegroundService : Service() {
         const val CHANNEL_ID = "agentbridge_hub_channel"
         const val NOTIFICATION_ID = 1
         const val EXTRA_PORT = "extra_port"
+
+        /** Action of the «СТОП ВСЁ» button in the hub notification. */
+        const val ACTION_STOP_ALL = "com.ridmark.agentbridgehub.STOP_ALL_AGENTS"
 
         /** How often the running hub re-reads the LAN address (see [startLanRefreshLoop]). */
         const val LAN_REFRESH_INTERVAL_MS = 5_000L

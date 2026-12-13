@@ -39,6 +39,8 @@ class AgentBridgeHubApplication : Application() {
         com.ridmark.agentbridgehub.core.FileVault.init(this)
         // Termux/Tasker/Shizuku bridges: all three are off by default until the user enables them.
         com.ridmark.agentbridgehub.bridges.SystemBridges.init(this)
+        // Bind mode (LAN / loopback only) is read when the hub server starts.
+        com.ridmark.agentbridgehub.data.NetworkPrefs.init(this)
         HubLog.info("app", "запуск приложения")
         Log.d(TAG, "Application onCreate")
     }

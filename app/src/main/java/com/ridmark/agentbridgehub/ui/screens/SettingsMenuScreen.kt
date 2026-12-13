@@ -24,6 +24,7 @@ import com.ridmark.agentbridgehub.BuildConfig
 import com.ridmark.agentbridgehub.core.HubServerStatus
 import com.ridmark.agentbridgehub.data.LlmStore
 import com.ridmark.agentbridgehub.bridges.SystemBridges
+import com.ridmark.agentbridgehub.data.NetworkPrefs
 import com.ridmark.agentbridgehub.data.ThemePrefs
 import com.ridmark.agentbridgehub.ui.components.MenuRow
 
@@ -50,6 +51,61 @@ fun SettingsMenuScreen(
     val active = LlmStore.activeProvider()
     val themeMode by ThemePrefs.mode.collectAsState()
     var themeDialog by remember { mutableStateOf(false) }
+    var networkDialog by remember { mutableStateOf(false) }
+    if (networkDialog) {
+        var lan by remember { mutableStateOf(NetworkPrefs.lanEnabled()) }
+        AlertDialog(
+            onDismissRequest = { networkDialog = false },
+            title = { Text("Доступ к хабу по сети") },
+            text = {
+                Column {
+                    Text(
+                        text = if (lan) {
+                            "Доступен из локальной сети: агенты на ноутбуке и других телефонах " +
+                                "подключаются по Wi-Fi-адресу телефона. Порт открыт для всей сети " +
+                                "и защищён ключами агентов."
+                        } else {
+                            "Только этот телефон: сервер слушает 127.0.0.1 и недоступен по Wi-Fi. " +
+                                "Подойдёт, если все агенты запущены на самом телефоне."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "Изменение применится после перезапуска приложения (хаб " +
+                            "перезапускается вместе с ним).",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 8.dp)
+                    )
+                    Text(
+                        text = if (lan) "● Доступ из локальной сети" else "○ Доступ из локальной сети",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable {
+                                lan = true
+                                NetworkPrefs.setLanEnabled(true)
+                                networkDialog = false
+                            }
+                            .padding(vertical = 12.dp)
+                    )
+                    Text(
+                        text = if (!lan) "● Только этот телефон" else "○ Только этот телефон",
+                        style = MaterialTheme.typography.bodyLarge,
+                        modifier = Modifier.fillMaxWidth()
+                            .clickable {
+                                NetworkPrefs.setLanEnabled(false)
+                                networkDialog = false
+                            }
+                            .padding(vertical = 12.dp)
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = { networkDialog = false }) { Text("Закрыть") }
+            }
+        )
+    }
     if (themeDialog) {
         AlertDialog(
             onDismissRequest = { themeDialog = false },
@@ -128,6 +184,15 @@ fun SettingsMenuScreen(
 
         item {
             MenuRow(
+                title = "Доступ к хабу по сети",
+                subtitle = networkSubtitle(),
+                trailing = "›",
+                onClick = { networkDialog = true }
+            )
+        }
+
+        item {
+            MenuRow(
                 title = "Мосты с системой",
                 subtitle = bridgesSubtitle(),
                 trailing = "›",
@@ -186,6 +251,18 @@ private fun autoReplySubtitle(): String {
         }
     }
 }
+
+/** One line about the bind mode: who can reach the hub. */
+private fun networkSubtitle(): String =
+    if (NetworkPrefs.lanEnabled()) {
+        "доступен из локальной сети (0.0.0.0) · сейчас: " + (HubServerRuntimeLan() ?: "LAN-адрес не найден")
+    } else {
+        "только этот телефон (127.0.0.1) · применится после перезапуска"
+    }
+
+/** Current LAN address the hub advertises, if any. */
+private fun HubServerRuntimeLan(): String? =
+    com.ridmark.agentbridgehub.core.HubServerRuntime.status.value.lanIp
 
 /** One line about the system bridges: whether they are on and what is installed. */
 private fun bridgesSubtitle(): String {
