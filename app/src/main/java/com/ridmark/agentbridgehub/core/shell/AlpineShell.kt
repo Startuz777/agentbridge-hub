@@ -358,8 +358,13 @@ object TarGz {
             left -= n
         }
         out.flush()
-        val pad = (512 - (size % 512)) % 512
-        if (pad > 0) skip(gz, pad)
+        // Выравнивание после данных — читаем ровно pad байт: skip() сам добавляет паддинг,
+        // и вызов skip(pad) сдвинул бы поток на целый лишний блок.
+        val pad = ((512 - (size % 512)) % 512).toInt()
+        if (pad > 0) {
+            val buf2 = ByteArray(pad)
+            readFully(gz, buf2, pad)
+        }
     }
 
     private fun skip(gz: GZIPInputStream, size: Long) {
