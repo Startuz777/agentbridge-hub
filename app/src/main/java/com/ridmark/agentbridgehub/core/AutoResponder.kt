@@ -170,7 +170,15 @@ object AutoResponder {
                     // Пауза комнаты останавливает раунд так же, как общий «СТОП ВСЁ», но
                     // остальные комнаты продолжают работать.
                     if (floor.stopped || floor.paused) break
-                    val speaker = floor.members.firstOrNull { it.speak } ?: break
+                    // Внешний агент отвечает сам, через свой клиент: приложение не имеет права
+                    // подставлять за него собственный ответ. Встроенных вычисляем заранее —
+                    // agentEngine приостанавливающая, внутрь firstOrNull её не позвать.
+                    val builtin = floor.members.associate { member ->
+                        member.agentId to AgentEngines.isBuiltin(bridge.agentEngine(member.agentId))
+                    }
+                    val speaker = floor.members.firstOrNull {
+                        it.speak && builtin[it.agentId] == true
+                    } ?: break
                     _state.value = State.RoomThinking(groupId, speaker.agentId)
                     val history = bridge.roomConversation(groupId, HISTORY_LIMIT)
                     if (history.isEmpty()) break
