@@ -53,9 +53,7 @@ object ShizukuApi {
      * capped: the point is to let an agent see an answer, not to pipe a whole log file through.
      */
     fun exec(command: String, timeoutMs: Long = 15_000): Result {
-        val process = rikka.shizuku.Shizuku.newProcess(
-            arrayOf("sh", "-c", command), null, null
-        )
+        val process = newProcess(command)
         val stdout = process.inputStream.bufferedReader().use { reader ->
             readCapped(reader, CAP)
         }
@@ -70,6 +68,23 @@ object ShizukuApi {
         }.getOrDefault("")
         val code = runCatching { process.exitValue() }.getOrElse { -1 }
         return Result(if (finished) code else -1, stdout, stderr)
+    }
+
+    /**
+     * Shizuku's own helper (`Shizuku.newProcess`) is package-private in the published library, so it
+     * is reached reflectively: it is exactly the binder call the library makes itself, and a failure
+     * here surfaces as an exception the caller reports honestly instead of a crash.
+     */
+    private fun newProcess(command: String): Process {
+        val method = rikka.shizuku.Shizuku::class.java.getDeclaredMethod(
+            "newProcess",
+            Array<String>::class.java,
+            Array<String>::class.java,
+            String::class.java
+        )
+        method.isAccessible = true
+        val result = method.invoke(null, arrayOf("sh", "-c", command), null, null)
+        return result as Process
     }
 
     private const val CAP = 8_000
