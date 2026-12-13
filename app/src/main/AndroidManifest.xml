@@ -71,6 +71,20 @@
             android:foregroundServiceType="dataSync" />
 
         <!-- FileProvider for sharing APKs and files with Shizuku/Tasker -->
+        <!-- Termux answers a RUN_COMMAND through this receiver (PendingIntent result) -->
+        <receiver
+            android:name=".bridges.TermuxResultReceiver"
+            android:exported="false" />
+
+        <!-- Shizuku (API V23): the provider is how the app talks to the Shizuku service -->
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:enabled="true"
+            android:exported="true"
+            android:multiprocess="false"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+
         <provider
             android:name="androidx.core.content.FileProvider"
             android:authorities="${applicationId}.fileprovider"

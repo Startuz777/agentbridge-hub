@@ -1,6 +1,8 @@
 package com.ridmark.agentbridgehub.data
 
 import android.content.Context
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 
 /**
  * Voice and OCR preferences (§10).
@@ -24,8 +26,16 @@ object VoicePrefs {
     @Volatile
     private var prefs: android.content.SharedPreferences? = null
 
+    /**
+     * Observed copy of the TTS mode so an open chat reacts the moment the setting changes,
+     * instead of waiting for the screen to be recreated.
+     */
+    private val _ttsMode = MutableStateFlow(TTS_BUTTON)
+    val ttsFlow: StateFlow<String> = _ttsMode
+
     fun init(context: Context) {
         prefs = context.applicationContext.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+        _ttsMode.value = ttsMode()
     }
 
     private fun p(): android.content.SharedPreferences? = prefs
@@ -40,6 +50,7 @@ object VoicePrefs {
 
     fun setTtsMode(mode: String) {
         p()?.edit()?.putString(KEY_TTS, mode)?.apply()
+        _ttsMode.value = mode
     }
 
     fun ttsModeHint(mode: String = ttsMode()): String = when (mode) {

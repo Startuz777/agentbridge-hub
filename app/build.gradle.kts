@@ -133,6 +133,10 @@ dependencies {
     implementation("io.ktor:ktor-server-sse:3.6.2")
 
 
+    // Shizuku API V23: privileged shell as the `shell` user; permission granted by the user
+    implementation("dev.rikka.shizuku:api:13.1.5")
+    implementation("dev.rikka.shizuku:provider:13.1.5")
+
     // Timber logging
     implementation("com.jakewharton.timber:timber:5.0.1")
 

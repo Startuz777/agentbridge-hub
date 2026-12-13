@@ -33,6 +33,8 @@ import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.withTimeoutOrNull
 import android.util.Base64
 import java.io.IOException
@@ -655,11 +657,13 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
             append("},")
             append("\"tasker\":{")
             append("\"installed\":").append(status.taskerInstalled).append(',')
+            append("\"permission\":").append(status.taskerPermission).append(',')
             append("\"allowed\":").append(status.taskerAllowed)
             append("},")
             append("\"shizuku\":{")
             append("\"installed\":").append(status.shizukuInstalled).append(',')
             append("\"running\":").append(status.shizukuRunning).append(',')
+            append("\"permission\":").append(status.shizukuPermission).append(',')
             append("\"allowed\":").append(status.shizukuAllowed)
             append("},")
             append("\"allowlist\":[")
@@ -689,14 +693,17 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
         } catch (e: Exception) {
             ""
         }
-        val outcome = SystemBridges.execute(
-            kind = jsonText(body, "bridge") ?: "",
-            command = jsonText(body, "command") ?: jsonText(body, "task") ?: "",
-            args = jsonStrings(body, "args"),
-            task = jsonText(body, "task") ?: "",
-            par1 = jsonText(body, "par1") ?: "",
-            par2 = jsonText(body, "par2") ?: ""
-        )
+        // Termux and Shizuku wait for a real receipt, so the blocking work leaves the event loop.
+        val outcome = withContext(Dispatchers.IO) {
+            SystemBridges.execute(
+                kind = jsonText(body, "bridge") ?: "",
+                command = jsonText(body, "command") ?: jsonText(body, "task") ?: "",
+                args = jsonStrings(body, "args"),
+                task = jsonText(body, "task") ?: "",
+                par1 = jsonText(body, "par1") ?: "",
+                par2 = jsonText(body, "par2") ?: ""
+            )
+        }
         val ok = outcome.code in 200..299
         val json = "{\"ok\":$ok,\"code\":${outcome.code},\"message\":${HubJson.esc(outcome.message)}}"
         respondText(json, ContentType.Application.Json, HttpStatusCode.fromValue(outcome.code))

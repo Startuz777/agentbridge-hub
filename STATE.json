@@ -90,11 +90,6 @@
     "versionName": "1.0.87",
     "health": "agents:3, tasks:3, messages:15 (после установки, миграция БД цела)"
   },
-  "version_name": "1.0.88",
-  "version_code": 89,
-  "head_commit": "7e8be4a",
-  "ci_run": 49087507246,
-  "apk_sha256": "8e3c5cc01b144293f636c066fb0251a8c9838f67243bbf96b99871a0164e1a0f",
   "updated": "2026-12-13",
   "note": "1.0.88 (build 89) — авто-bump после docs-коммита 058ea34: код идентичен проверенному 1e3697b (1.0.87). APK 1.0.88 не скачивался; на устройстве v1.0.87 (versionCode 88)."
 }

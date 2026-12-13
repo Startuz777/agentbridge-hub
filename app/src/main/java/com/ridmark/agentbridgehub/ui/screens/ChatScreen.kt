@@ -216,7 +216,7 @@ fun ChatScreen(
     // TTS mode from «Настройки → Голос и распознавание»: `off` removes the «🔊» button,
     // `auto` reads every new agent reply once. The first snapshot after opening the chat only
     // sets the baseline, so history is not read aloud on entry.
-    val ttsMode = VoicePrefs.ttsMode()
+    val ttsMode by VoicePrefs.ttsFlow.collectAsState()
     var ttsBaselineId by remember(room, selectedAgent) { mutableStateOf<Long?>(null) }
     LaunchedEffect(lastMessageId, ttsMode, room, selectedAgent) {
         val baseline = ttsBaselineId
@@ -251,6 +251,8 @@ fun ChatScreen(
         // a missing app API key has anything to do with it: say so instead of blaming the key.
         val agentIsExternal = agent != null &&
             agents.firstOrNull { it.agentId == agent }?.engine != AgentEngines.BUILTIN
+        val agentIsBuiltin = agent != null &&
+            agents.firstOrNull { it.agentId == agent }?.engine == AgentEngines.BUILTIN
         val roomHasBuiltin = members.any { m ->
             agents.firstOrNull { it.agentId == m.agentId }?.engine == AgentEngines.BUILTIN
         }
@@ -292,7 +294,7 @@ fun ChatScreen(
                                 stopped ->
                                     "Отправлено в комнату — доставлено участникам: $delivered. " +
                                         "Агенты остановлены (СТОП ВСЁ) — авто-ответ не запускается."
-                                LlmStore.autoReplyActive() -> {
+                                LlmStore.autoReplyActive() || roomHasBuiltin -> {
                                     AutoResponder.replyToRoom(room, bridge)
                                     "Отправлено в комнату — доставлено участникам: $delivered. " +
                                         "Агенты отвечают…"
@@ -314,6 +316,13 @@ fun ChatScreen(
                             sentSeq = (hubIntField(hubResult.json, "seq") ?: 0).toLong()
                             sentAgent = agent.orEmpty()
                             statusLine = "Отправлено агенту «$agent» — сообщение в очереди доставки."
+                        }
+                        agentIsBuiltin -> {
+                            // A built-in agent is answered by this app, whatever the global
+                            // «кто отвечает» mode says: that mode governs *external* responders,
+                            // and before this branch a built-in agent stayed silent for days.
+                            statusLine = "Отправлено агенту «$agent» — агент отвечает…"
+                            AutoResponder.reply(agent.orEmpty(), bridge)
                         }
                         LlmStore.autoReplyActive() -> {
                             // Mode A: the app answers as the agent (see core/AutoResponder).

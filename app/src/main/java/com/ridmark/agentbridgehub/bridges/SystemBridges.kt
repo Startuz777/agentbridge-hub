@@ -13,12 +13,12 @@ import com.ridmark.agentbridgehub.core.HubLog
  * This object is deliberately honest about what it can and cannot do:
  *
  *  - **Termux** — real dispatch through `com.termux.RUN_COMMAND` with a fixed allowlist of
- *    commands. Termux empties the command, so the hub never becomes a general shell: only names
- *    from [TERMUX_ALLOWLIST] are accepted and the user must grant `RUN_COMMAND` in Termux.
+ *    commands, and a real receipt: the `PendingIntent` answer is turned into stdout / stderr /
+ *    exit code by [TermuxResultReceiver], so the hub reports what actually happened.
  *  - **Tasker** — real broadcast (`net.dinglisch.android.tasker.ACTION_TASK`) with `task_name`,
  *    `par1`, `par2`. Tasker gives no receipt, so the answer is "отправлено", never "выполнено".
- *  - **Shizuku** — detection only. Running privileged commands needs the Shizuku `rikka.shizuku`
- *    library, which is not in this build; [runShizuku] says so instead of pretending.
+ *  - **Shizuku** — a privileged shell through [ShizukuApi]: the user grants the Shizuku permission
+ *    once and `POST /bridges/execute` runs an allowlisted command as the `shell` user.
  *
  * Everything is additionally gated by the user's «Мосты» switch ([enabled]) and per-bridge
  * switches, so an agent cannot use the phone as a remote shell unless the operator allowed it.
@@ -30,8 +30,19 @@ object SystemBridges {
     const val TERMUX_RUN_ACTION = "com.termux.RUN_COMMAND"
     const val TERMUX_RUN_SERVICE = "com.termux.app.RunCommandService"
     const val TASKER_PACKAGE = "net.dinglisch.android.tasker"
+    const val TASKER_PERMISSION = "net.dinglisch.android.tasker.PERMISSION_RUN_TASKS"
     const val TASKER_ACTION = "net.dinglisch.android.tasker.ACTION_TASK"
-    const val SHIZUKU_PACKAGE = "moe.shizuku.manager"
+    const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"
+
+    /** Old Shizuku Manager builds used this package id; keep detecting both. */
+    const val SHIZUKU_LEGACY_PACKAGE = "moe.shizuku.manager"
+
+    /** Commands the Shizuku (shell-user) bridge accepts. Same spirit as the Termux allowlist. */
+    val SHIZUKU_ALLOWLIST = setOf(
+        "id", "whoami", "uname", "getprop", "settings", "pm", "am", "cmd", "dumpsys",
+        "wm", "svc", "input", "content", "appops", "ps", "ls", "cat", "df", "uptime",
+        "screencap", "ime", "monkey"
+    )
 
     /** The only commands an agent may ask Termux to run. */
     val TERMUX_ALLOWLIST = setOf(
@@ -90,9 +101,11 @@ object SystemBridges {
         val termuxPermission: Boolean,
         val termuxAllowed: Boolean,
         val taskerInstalled: Boolean,
+        val taskerPermission: Boolean,
         val taskerAllowed: Boolean,
         val shizukuInstalled: Boolean,
         val shizukuRunning: Boolean,
+        val shizukuPermission: Boolean,
         val shizukuAllowed: Boolean,
         val allowlist: List<String>
     )
@@ -136,9 +149,11 @@ object SystemBridges {
             termuxPermission = permissionGranted(TERMUX_PERMISSION),
             termuxAllowed = termuxAllowed(),
             taskerInstalled = installed(TASKER_PACKAGE),
+            taskerPermission = permissionGranted(TASKER_PERMISSION),
             taskerAllowed = taskerAllowed(),
-            shizukuInstalled = installed(SHIZUKU_PACKAGE),
-            shizukuRunning = shizukuRunning(),
+            shizukuInstalled = installed(SHIZUKU_PACKAGE) || installed(SHIZUKU_LEGACY_PACKAGE),
+            shizukuRunning = ShizukuApi.binderAlive(),
+            shizukuPermission = ShizukuApi.permissionGranted(),
             shizukuAllowed = shizukuAllowed(),
             allowlist = allowlist
         )
@@ -173,6 +188,15 @@ object SystemBridges {
                     "(Termux → настройки → allow-external-apps) и в системных разрешениях"
             )
         }
+        val pending = android.app.PendingIntent.getBroadcast(
+            ctx,
+            TERMUX_REQUEST_CODE,
+            Intent(ctx, TermuxResultReceiver::class.java).apply {
+                action = TermuxResultReceiver.ACTION
+                setPackage(ctx.packageName)
+            },
+            android.app.PendingIntent.FLAG_UPDATE_CURRENT or android.app.PendingIntent.FLAG_MUTABLE
+        )
         val intent = Intent().apply {
             setClassName(TERMUX_PACKAGE, TERMUX_RUN_SERVICE)
             action = TERMUX_RUN_ACTION
@@ -181,8 +205,11 @@ object SystemBridges {
             if (workdir != null) putExtra("com.termux.RUN_COMMAND_WORKDIR", workdir)
             putExtra("com.termux.RUN_COMMAND_BACKGROUND", background)
             putExtra("com.termux.RUN_COMMAND_SESSION_ACTION", "0")
+            putExtra("com.termux.RUN_COMMAND_PENDING_INTENT", pending)
         }
         return try {
+            val slot = java.util.concurrent.ArrayBlockingQueue<Outcome>(1)
+            termuxSlot.set(slot)
             // Termux's RunCommandService is a foreground service on every supported Android.
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
                 ctx.startForegroundService(intent)
@@ -190,13 +217,39 @@ object SystemBridges {
                 ctx.startService(intent)
             }
             HubLog.info("bridges", "Termux: отправлена команда $cmd (${args.size} арг.)")
-            // Termux gives no receipt: the hub only knows the intent was accepted.
-            Outcome(202, "команда «$cmd» отправлена в Termux (результат придёт в Termux, мост его не получает)")
+            // Termux answers through the pending intent; wait for the real receipt instead of
+            // pretending the command ran. A silent Termux (external apps off) is reported as such.
+            val receipt = runCatching {
+                slot.poll(TERMUX_RECEIPT_TIMEOUT_MS, java.util.concurrent.TimeUnit.MILLISECONDS)
+            }.getOrNull()
+            termuxSlot.compareAndSet(slot, null)
+            if (receipt == null) {
+                Outcome(
+                    202,
+                    "команда «$cmd» отправлена в Termux, но результат не пришёл за " +
+                        "${TERMUX_RECEIPT_TIMEOUT_MS / 1000} с. Проверьте в Termux: " +
+                        "allow-external-apps=true и разрешение RUN_COMMAND у приложения"
+                )
+            } else receipt
         } catch (e: Exception) {
+            termuxSlot.set(null)
             HubLog.warn("bridges", "Termux отказал: ${e.message ?: e.javaClass.simpleName}")
             Outcome(503, "Termux не принял команду: ${e.message ?: e.javaClass.simpleName}")
         }
     }
+
+    private const val TERMUX_REQUEST_CODE = 0x7E3
+    private const val TERMUX_RECEIPT_TIMEOUT_MS = 12_000L
+
+    @Volatile
+    private var termuxSlot: java.util.concurrent.atomic.AtomicReference<java.util.concurrent.ArrayBlockingQueue<Outcome>?> =
+        java.util.concurrent.atomic.AtomicReference(null)
+
+    /** Called by [TermuxResultReceiver] when Termux answers a `RUN_COMMAND`. */
+    fun deliverTermuxResult(outcome: Outcome) {
+        termuxSlot.get()?.offer(outcome)
+    }
+
 
     /** Fires one Tasker task with two parameters. Tasker sends no receipt. */
     fun runTasker(task: String, par1: String = "", par2: String = ""): Outcome {
@@ -207,6 +260,13 @@ object SystemBridges {
         val name = task.trim()
         if (name.isEmpty()) return Outcome(400, "пустое имя задачи Tasker")
         if (!installed(TASKER_PACKAGE)) return Outcome(501, "Tasker не установлен на этом устройстве")
+        if (!permissionGranted(TASKER_PERMISSION)) {
+            return Outcome(
+                403,
+                "нет разрешения net.dinglisch.android.tasker.PERMISSION_RUN_TASKS — " +
+                    "нажмите «Разрешить Tasker» на экране «Мосты с системой»"
+            )
+        }
         val intent = Intent(TASKER_ACTION).apply {
             setPackage(TASKER_PACKAGE)
             putExtra("task_name", name)
@@ -224,8 +284,9 @@ object SystemBridges {
     }
 
     /**
-     * Shizuku execution is not wired in this build: it needs the `rikka.shizuku` library (API V23)
-     * to ask the Shizuku service for a privileged shell. Detection works, execution says so.
+     * Runs one allowlisted command through Shizuku's privileged shell (uid `shell`).
+     *
+     * Returns the real stdout/stderr/exit code. Blocking: call from a worker thread.
      */
     fun runShizuku(command: String): Outcome {
         val cmd = command.trim()
@@ -233,14 +294,43 @@ object SystemBridges {
         if (!enabled() || !shizukuAllowed()) {
             return Outcome(403, "мосты выключены или Shizuku запрещён в настройках приложения")
         }
-        if (!installed(SHIZUKU_PACKAGE)) return Outcome(501, "Shizuku не установлен на этом устройстве")
-        if (!shizukuRunning()) return Outcome(503, "Shizuku установлен, но его служба не запущена")
-        return Outcome(
-            501,
-            "выполнение команд через Shizuku не подключено: в этой сборке нет библиотеки " +
-                "rikka.shizuku (API V23). Определение состояния Shizuku работает; привилегированных " +
-                "действий приложение не выполняет."
-        )
+        if (!installed(SHIZUKU_PACKAGE) && !installed(SHIZUKU_LEGACY_PACKAGE)) {
+            return Outcome(501, "Shizuku не установлен на этом устройстве")
+        }
+        if (!ShizukuApi.binderAlive()) {
+            return Outcome(503, "Shizuku установлен, но его служба не запущена — откройте Shizuku и включите службу")
+        }
+        if (!ShizukuApi.permissionGranted()) {
+            return Outcome(
+                403,
+                "нет разрешения Shizuku — нажмите «Разрешить Shizuku» на экране «Мосты с системой»"
+            )
+        }
+        val first = cmd.split(' ').firstOrNull().orEmpty()
+        if (first !in SHIZUKU_ALLOWLIST) {
+            return Outcome(
+                403,
+                "команда «$first» не входит в белый список моста: разрешены " +
+                    SHIZUKU_ALLOWLIST.sorted().joinToString(", ")
+            )
+        }
+        return runCatching {
+            val result = ShizukuApi.exec(cmd)
+            val body = buildString {
+                if (result.stdout.isNotBlank()) append(result.stdout.trim())
+                if (result.stderr.isNotBlank()) {
+                    if (isNotEmpty()) append('\n')
+                    append("stderr: ").append(result.stderr.trim())
+                }
+                if (isNotEmpty()) append('\n')
+                append("exit=").append(result.exitCode)
+            }
+            HubLog.info("bridges", "Shizuku: $cmd → exit=${result.exitCode}")
+            Outcome(if (result.exitCode == 0) 200 else 500, body)
+        }.getOrElse { e ->
+            HubLog.warn("bridges", "Shizuku отказал: ${e.message ?: e.javaClass.simpleName}")
+            Outcome(503, "Shizuku не выполнил команду: ${e.message ?: e.javaClass.simpleName}")
+        }
     }
 
     /** Dispatches by bridge name — the shape `POST /bridges/execute` uses. */
