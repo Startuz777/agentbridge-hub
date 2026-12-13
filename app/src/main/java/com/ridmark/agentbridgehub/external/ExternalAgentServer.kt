@@ -11,21 +11,28 @@ import com.ridmark.agentbridgehub.core.OrchestratorBridge
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import com.ridmark.agentbridgehub.core.FileVault
 import com.ridmark.agentbridgehub.core.HubLog
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.engine.embeddedServer
 import io.ktor.server.netty.Netty
+import io.ktor.server.request.contentLength
+import io.ktor.server.request.contentType
+import io.ktor.server.request.receiveStream
 import io.ktor.server.request.receiveText
 import io.ktor.server.response.header
+import io.ktor.server.response.respondBytes
 import io.ktor.server.response.respondText
 import io.ktor.server.response.respondTextWriter
+import io.ktor.server.routing.delete
 import io.ktor.server.routing.get
 import io.ktor.server.routing.post
 import io.ktor.server.routing.route
 import io.ktor.server.routing.routing
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.withTimeoutOrNull
+import android.util.Base64
 import java.io.IOException
 
 /**
@@ -142,6 +149,11 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
             get("/memory") { call.getMemory() }
             post("/memory") { call.postMemory() }
             post("/register") { call.register() }
+            // The file vault is hub-wide: the same hub key that opens /debug/logs opens it too.
+            get("/files") { call.listFiles() }
+            post("/files") { call.uploadFile() }
+            get("/files/{id}") { call.downloadFile(call.parameters["id"] ?: "") }
+            delete("/files/{id}") { call.removeFile(call.parameters["id"] ?: "") }
 
             route("/agent/{key}") {
                 get("/card") { call.card(port) }
@@ -152,6 +164,10 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
                 get("/memory") { call.getMemory() }
                 post("/memory") { call.postMemory() }
                 post("/register") { call.register() }
+                get("/files") { call.listFiles() }
+                post("/files") { call.uploadFile() }
+                get("/files/{id}") { call.downloadFile(call.parameters["id"] ?: "") }
+                delete("/files/{id}") { call.removeFile(call.parameters["id"] ?: "") }
             }
         }
     }
@@ -415,7 +431,142 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
         respondHub(bridge.appendMemory(ok.agentKey, body))
     }
 
+
+    // ------------------------------------------------------------------ files
+
+    /**
+     * Files are hub-wide and carry no agent identity, so the guard is the hub key itself —
+     * exactly the one `/debug/logs` already uses. Returns false when the answer was sent.
+     */
+    private suspend fun ApplicationCall.hubKeyAllowed(): Boolean {
+        val hubKey = request.queryParameters["hubKey"] ?: request.queryParameters["hub_key"]
+        val rejection = HubKeys.validate(hubKey)
+        if (rejection != null) {
+            respondText(
+                HubJson.error("invalid_hub_key", "hub key rejected: " + rejection.name.lowercase()),
+                ContentType.Application.Json,
+                HttpStatusCode.Unauthorized
+            )
+            return false
+        }
+        return true
+    }
+
+    /** `GET /files?hubKey=…&limit=N` — what the vault holds right now. */
+    private suspend fun ApplicationCall.listFiles() {
+        if (!hubKeyAllowed()) return
+        val bridge = requireBridge() ?: return
+        respondHub(bridge.listFiles(request.queryParameters["limit"]))
+    }
+
+    /**
+     * `POST /files?hubKey=…&name=report.md` with the raw body as the file.
+     *
+     * The size is checked before the body is read when the client declares it, and again after
+     * reading, so neither a lying `Content-Length` nor a chunked body can exceed the cap.
+     */
+    private suspend fun ApplicationCall.uploadFile() {
+        if (!hubKeyAllowed()) return
+        val bridge = requireBridge() ?: return
+        val declared = request.contentLength()
+        if (declared != null && declared > FileVault.MAX_BYTES) {
+            respondText(
+                HubJson.error("file_too_large", "a file must be at most ${FileVault.MAX_BYTES} bytes"),
+                ContentType.Application.Json,
+                HttpStatusCode.PayloadTooLarge
+            )
+            return
+        }
+        val bytes = try {
+            request.receiveStream().use { it.readBytes() }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            respondText(
+                HubJson.error("bad_body", "the request body could not be read"),
+                ContentType.Application.Json,
+                HttpStatusCode.BadRequest
+            )
+            return
+        }
+        val mime = runCatching { request.contentType().toString() }.getOrNull()
+            ?.takeIf { it.isNotBlank() && it != "application/octet-stream" }
+        respondHub(bridge.saveFile(request.queryParameters["name"] ?: request.headers["X-File-Name"], mime, bytes))
+    }
+
+    /**
+     * `GET /files/{id}?hubKey=…` — the bytes, or base64 JSON for images (the shape a vision model
+     * and a chat client both understand). `?download=true` forces the raw body even for an image.
+     */
+    private suspend fun ApplicationCall.downloadFile(fileId: String) {
+        if (!hubKeyAllowed()) return
+        val bridge = requireBridge() ?: return
+        val row = bridge.fileRow(fileId)
+        if (row == null) {
+            respondText(
+                HubJson.error("file_not_found", "there is no file with id \"$fileId\""),
+                ContentType.Application.Json,
+                HttpStatusCode.NotFound
+            )
+            return
+        }
+        val file = FileVault.resolve(row)
+        if (file == null || !file.exists()) {
+            respondText(
+                HubJson.error("file_missing", "the row exists but its bytes are gone"),
+                ContentType.Application.Json,
+                HttpStatusCode.NotFound
+            )
+            return
+        }
+        val wantsBase64 = request.queryParameters["base64"] == "true" ||
+            request.queryParameters["format"] == "base64"
+        if (wantsBase64 || (row.isImage && request.queryParameters["download"] != "true")) {
+            val bytes = runCatching { file.readBytes() }.getOrNull()
+            if (bytes == null) {
+                respondText(
+                    HubJson.error("file_unreadable", "the file could not be read"),
+                    ContentType.Application.Json,
+                    HttpStatusCode.ServiceUnavailable
+                )
+                return
+            }
+            val encoded = Base64.encodeToString(bytes, Base64.NO_WRAP)
+            val json = buildString {
+                append('{')
+                append("\"id\":").append(row.id).append(',')
+                append("\"name\":").append(HubJson.esc(row.filename)).append(',')
+                append("\"size\":").append(row.size).append(',')
+                append("\"mime\":").append(HubJson.esc(row.mimeType)).append(',')
+                append("\"isImage\":").append(row.isImage).append(',')
+                append("\"base64\":").append(HubJson.esc(encoded))
+                append('}')
+            }
+            respondText(json, ContentType.Application.Json, HttpStatusCode.OK)
+            return
+        }
+        val bytes = runCatching { file.readBytes() }.getOrNull()
+        if (bytes == null) {
+            respondText(
+                HubJson.error("file_unreadable", "the file could not be read"),
+                ContentType.Application.Json,
+                HttpStatusCode.ServiceUnavailable
+            )
+            return
+        }
+        val type = runCatching { ContentType.parse(row.mimeType) }.getOrDefault(ContentType.Application.OctetStream)
+        respondBytes(bytes, type, HttpStatusCode.OK)
+    }
+
+    /** `DELETE /files/{id}?hubKey=…` — drops the row and the bytes. */
+    private suspend fun ApplicationCall.removeFile(fileId: String) {
+        if (!hubKeyAllowed()) return
+        val bridge = requireBridge() ?: return
+        respondHub(bridge.deleteFile(fileId))
+    }
+
     // ----------------------------------------------------------------- helpers
+
 
     /** `200`/`202`/`4xx` + JSON body. */
     private suspend fun ApplicationCall.respondHub(result: HubResult) {

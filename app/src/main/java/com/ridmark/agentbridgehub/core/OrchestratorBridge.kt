@@ -5,6 +5,7 @@ import com.ridmark.agentbridgehub.data.AgentGroupMember
 import com.ridmark.agentbridgehub.data.AgentGroupView
 import com.ridmark.agentbridgehub.data.AgentKey
 import com.ridmark.agentbridgehub.data.AppDatabase
+import com.ridmark.agentbridgehub.data.AttachedFile
 import com.ridmark.agentbridgehub.data.GroupMemberView
 import com.ridmark.agentbridgehub.data.GroupOverview
 import com.ridmark.agentbridgehub.data.HubKeyStore
@@ -1447,6 +1448,82 @@ class OrchestratorBridge(private val db: AppDatabase) {
         )
     }
 
+    // ------------------------------------------------------------------- files
+
+    /**
+     * `GET /files?limit=N` — the hub's shared file vault.
+     *
+     * One vault for the whole hub: a file uploaded from the app or by any agent is visible to
+     * every participant, because a hub is a shared workspace, not a mailbox. Nothing here is
+     * agent-scoped, so no hub key of another agent is exposed — only the file metadata.
+     */
+    suspend fun listFiles(limitRaw: String?): HubResult {
+        val limit = limitRaw?.toIntOrNull()?.coerceIn(1, 200) ?: FILE_LIST_LIMIT
+        val rows = FileVault.list(db, limit)
+        val json = buildString {
+            append('{')
+            append("\"count\":").append(rows.size).append(',')
+            append("\"files\":[")
+            rows.forEachIndexed { i, row ->
+                if (i > 0) append(',')
+                append(fileJson(row, withPreview = false))
+            }
+            append("]}")
+        }
+        return HubResult.ok(json)
+    }
+
+    /**
+     * `POST /files?name=…` — the raw request body is the file.
+     *
+     * Raw bytes instead of multipart on purpose: an external agent is a script, and
+     * `curl --data-binary @file` is the one upload form every shell already has. The body is
+     * capped by [FileVault.MAX_BYTES] before anything touches the disk.
+     */
+    suspend fun saveFile(name: String?, mime: String?, bytes: ByteArray): HubResult {
+        if (bytes.isEmpty()) {
+            return HubResult.badRequest(HubJson.error("empty_file", "the request body must contain the file bytes"))
+        }
+        if (bytes.size.toLong() > FileVault.MAX_BYTES) {
+            return HubResult.badRequest(
+                HubJson.error("file_too_large", "a file must be at most ${FileVault.MAX_BYTES} bytes")
+            )
+        }
+        val row = FileVault.save(db, name ?: "file.bin", mime, bytes)
+            ?: return HubResult.unavailable(HubJson.error("storage_failure", "the file could not be stored"))
+        return HubResult.ok(fileJson(row, withPreview = false))
+    }
+
+    /** The stored row behind `GET /files/{id}` — the route streams the bytes itself. */
+    suspend fun fileRow(idRaw: String?): AttachedFile? =
+        FileVault.find(db, idRaw?.toLongOrNull() ?: -1L)
+
+    /** `DELETE /files/{id}` — removes the row and the bytes. */
+    suspend fun deleteFile(idRaw: String?): HubResult {
+        val id = idRaw?.toLongOrNull()
+            ?: return HubResult.badRequest(HubJson.error("bad_id", "the file id must be a number"))
+        if (!FileVault.delete(db, id)) {
+            return HubResult.notFound(HubJson.error("file_not_found", "there is no file with id $id"))
+        }
+        return HubResult.ok("{\"deleted\":true,\"id\":$id}")
+    }
+
+    /** One file as JSON: metadata plus, for text, the head of the content. */
+    private fun fileJson(row: AttachedFile, withPreview: Boolean): String = buildString {
+        append('{')
+        append("\"id\":").append(row.id).append(',')
+        append("\"name\":").append(HubJson.esc(row.filename)).append(',')
+        append("\"size\":").append(row.size).append(',')
+        append("\"mime\":").append(HubJson.esc(row.mimeType)).append(',')
+        append("\"isImage\":").append(row.isImage).append(',')
+        append("\"url\":").append(HubJson.esc("/files/${row.id}?hubKey=<hubKey>"))
+        if (withPreview) {
+            append(',')
+            append("\"text\":").append(HubJson.esc(FileVault.readText(row)))
+        }
+        append('}')
+    }
+
     /**
      * One pre-rendered delivery event.
      *
@@ -1520,6 +1597,9 @@ class OrchestratorBridge(private val db: AppDatabase) {
         const val EVENT_UNBLOCKED = "UNBLOCKED"
 
         const val MAX_HISTORY = 100
+
+        /** Default/maximum page of the file vault list (`GET /files`). */
+        const val FILE_LIST_LIMIT = 100
 
         /**
          * An agent that has not contacted the hub for this long is flipped back to offline by

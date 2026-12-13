@@ -80,6 +80,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun memoryNoteDao(): MemoryNoteDao
     abstract fun agentGroupDao(): AgentGroupDao
 
+    abstract fun fileDao(): FileDao
+
     companion object {
         @Volatile
         private var INSTANCE: AppDatabase? = null
@@ -774,3 +776,40 @@ data class AgentGroupView(
     val name: String,
     val speakMode: String
 )
+
+/**
+ * DAO for the hub file vault (`attached_files`, see `core/FileVault`).
+ *
+ * The table already existed in the schema; this DAO is the first code that actually uses it.
+ * Rows keep the absolute path of the bytes, so deleting a row and deleting the file are two
+ * separate steps and both live in `FileVault`.
+ */
+@Dao
+interface FileDao {
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(file: AttachedFile): Long
+
+    /** Newest first — that is the order the vault screen and `GET /files` show. */
+    @Query("SELECT * FROM attached_files ORDER BY id DESC LIMIT :limit")
+    suspend fun recent(limit: Int): List<AttachedFile>
+
+    /** Live list for the UI. */
+    @Query("SELECT * FROM attached_files ORDER BY id DESC LIMIT :limit")
+    fun recentFlow(limit: Int = 100): Flow<List<AttachedFile>>
+
+    @Query("SELECT * FROM attached_files WHERE id = :id")
+    suspend fun byId(id: Long): AttachedFile?
+
+    @Query("SELECT COUNT(*) FROM attached_files")
+    suspend fun count(): Int
+
+    @Query("SELECT * FROM attached_files")
+    suspend fun all(): List<AttachedFile>
+
+    @Query("DELETE FROM attached_files WHERE id = :id")
+    suspend fun deleteById(id: Long): Int
+
+    @Query("DELETE FROM attached_files")
+    suspend fun clearAll(): Int
+}

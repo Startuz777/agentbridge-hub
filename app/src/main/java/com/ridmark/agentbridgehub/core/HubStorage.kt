@@ -44,6 +44,7 @@ object HubStorage {
         removed += db.memoryNoteDao().clearAll()
         removed += db.agentGroupDao().clearAllMembers()
         removed += db.agentGroupDao().clearAll()
+        removed += FileVault.clearAll(db)
         removed += db.taskLockDao().clearAll()
         removed += db.agentKeyDao().clearAll()
         // Hub keys (hubkey_<agentId>), providers, model groups and responder settings all live in

@@ -34,6 +34,9 @@ class AgentBridgeHubApplication : Application() {
         com.ridmark.agentbridgehub.data.ThemePrefs.init(this)
         // Journal first of all: everything after this line can be read on the Logs screen.
         HubLog.install(filesDir)
+        // The shared file vault (filesDir/attachments) must know where it lives before any
+        // upload from the server or the UI can arrive.
+        com.ridmark.agentbridgehub.core.FileVault.init(this)
         HubLog.info("app", "запуск приложения")
         Log.d(TAG, "Application onCreate")
     }

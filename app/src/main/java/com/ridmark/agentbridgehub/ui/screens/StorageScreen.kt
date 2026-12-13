@@ -2,10 +2,13 @@ package com.ridmark.agentbridgehub.ui.screens
 
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -18,12 +21,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import com.ridmark.agentbridgehub.core.AutoResponder
 import com.ridmark.agentbridgehub.core.HubStorage
 import com.ridmark.agentbridgehub.data.AppDatabase
+import com.ridmark.agentbridgehub.data.AttachedFile
+import com.ridmark.agentbridgehub.core.FileVault
 import com.ridmark.agentbridgehub.ui.components.BackRow
 import com.ridmark.agentbridgehub.ui.components.InfoCard
 import com.ridmark.agentbridgehub.ui.components.KeyValueRow
@@ -88,6 +94,7 @@ fun StorageScreen(
     var groups by remember { mutableStateOf(0) }
     var tokens by remember { mutableStateOf(0) }
     var sizeBytes by remember { mutableStateOf(0L) }
+    var files by remember { mutableStateOf<List<AttachedFile>>(emptyList()) }
     var notice by remember { mutableStateOf<String?>(null) }
     var noticeIsError by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<StorageAction?>(null) }
@@ -100,7 +107,33 @@ fun StorageScreen(
         agents = runCatching { database.agentKeyDao().count() }.getOrDefault(0)
         groups = runCatching { database.agentGroupDao().all().size }.getOrDefault(0)
         tokens = runCatching { database.messageDao().tokensTotal() }.getOrDefault(0)
+        files = runCatching { FileVault.list(database, 50) }.getOrDefault(emptyList())
         sizeBytes = databaseSizeBytes(context)
+    }
+
+    // SAF needs no storage permission: the user picks the file and the app reads exactly that
+    // one document. The bytes go into FileVault, so an agent can fetch them over the API.
+    val pickFile = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        busy = true
+        scope.launch {
+            val result = runCatching {
+                val name = queryDisplayName(context, uri)
+                val bytes = context.contentResolver.openInputStream(uri)?.use { it.readBytes() }
+                    ?: error("файл не читается")
+                if (bytes.size.toLong() > FileVault.MAX_BYTES) {
+                    error("файл больше ${FileVault.MAX_BYTES / (1024 * 1024)} МБ")
+                }
+                FileVault.save(database, name, null, bytes) ?: error("не удалось сохранить файл")
+            }
+            noticeIsError = result.isFailure
+            notice = result.fold(
+                onSuccess = { saved -> "Файл «${saved.filename}» добавлен (${formatBytes(saved.size)})." },
+                onFailure = { "Не удалось добавить файл: ${it.message ?: "ошибка"}" }
+            )
+            runCatching { snapshot() }
+            busy = false
+        }
     }
 
     LaunchedEffect(Unit) { snapshot() }
@@ -139,6 +172,10 @@ fun StorageScreen(
                 KeyValueRow("Токенов в ответах", if (tokens > 0) tokens.toString() else "не измерено")
                 KeyValueRow("Записей журнала ключей", events.toString())
                 KeyValueRow("Групп", groups.toString())
+                KeyValueRow(
+                    "Файлов",
+                    if (files.isEmpty()) "0" else "${files.size} · ${formatBytes(files.sumOf { it.size })}"
+                )
                 KeyValueRow("Внутренних задач", tasks.toString())
                 KeyValueRow("Размер базы", formatBytes(sizeBytes))
             }
@@ -161,6 +198,73 @@ fun StorageScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+
+        item {
+            InfoCard {
+                Text(
+                    text = "Файлы хаба",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                VSpace(4.dp)
+                Text(
+                    text = "Общее хранилище приложения: один файл видят и приложение, и агенты " +
+                        "(GET /files, GET /files/{id}, POST /files?name=…, DELETE /files/{id} — " +
+                        "все с тем же hubKey, что и /debug/logs). Файл до " +
+                        "8 МБ; изображения отдаются base64, текст — как есть.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                if (files.isEmpty()) {
+                    VSpace(6.dp)
+                    Text(
+                        text = "Пока пусто.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    VSpace(6.dp)
+                    files.take(20).forEach { row ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "${row.filename} · ${formatBytes(row.size)}",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurface,
+                                maxLines = 1,
+                                overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(
+                                onClick = {
+                                    busy = true
+                                    scope.launch {
+                                        val removed = runCatching { FileVault.delete(database, row.id) }
+                                        noticeIsError = removed.isFailure || removed.getOrDefault(false).not()
+                                        notice = if (removed.getOrDefault(false)) {
+                                            "Файл «${row.filename}» удалён."
+                                        } else {
+                                            "Не удалось удалить файл «${row.filename}»."
+                                        }
+                                        runCatching { snapshot() }
+                                        busy = false
+                                    }
+                                },
+                                enabled = !busy
+                            ) { Text("Удалить") }
+                        }
+                    }
+                }
+                VSpace(6.dp)
+                OutlinedButton(
+                    onClick = { pickFile.launch(arrayOf("*/*")) },
+                    enabled = !busy,
+                    modifier = Modifier.fillMaxWidth()
+                ) { Text("Добавить файл") }
             }
         }
 
@@ -277,4 +381,16 @@ private fun formatBytes(bytes: Long): String = when {
     bytes < 1024 -> "$bytes Б"
     bytes < 1024 * 1024 -> String.format("%.1f КБ", bytes / 1024.0)
     else -> String.format("%.1f МБ", bytes / (1024.0 * 1024.0))
+}
+
+
+/** Display name of a SAF document, falling back to the last path segment. */
+private fun queryDisplayName(context: android.content.Context, uri: android.net.Uri): String {
+    val projection = arrayOf(android.provider.OpenableColumns.DISPLAY_NAME)
+    return runCatching {
+        context.contentResolver.query(uri, projection, null, null, null)?.use { cursor ->
+            val index = cursor.getColumnIndex(android.provider.OpenableColumns.DISPLAY_NAME)
+            if (index >= 0 && cursor.moveToFirst()) cursor.getString(index) else null
+        }
+    }.getOrNull() ?: uri.lastPathSegment ?: "file.bin"
 }
