@@ -21,6 +21,14 @@ data class Task(
     val taskId: String,
     val seqNum: Long = 0L,
     val status: String = "PENDING",
+    /** Human title of the task; the card shows it instead of a bare `task-<agent>` id. */
+    val title: String = "",
+    /** Who owns the work: an agent id, `human`, or empty when nobody was assigned yet. */
+    val assignee: String = "",
+    /** `low` / `normal` / `high` — used for sorting and the card badge. */
+    val priority: String = "normal",
+    /** Optional deadline, epoch millis; `null` means «без срока». */
+    val dueAt: Long? = null,
     val httpCode: Int = -1,
     val balanceUsd: Double = 0.0,
     val freeDailyRequests: Int = 20,

@@ -11,11 +11,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -33,10 +35,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.ridmark.agentbridgehub.data.AgentKey
 import com.ridmark.agentbridgehub.data.Task
 import java.time.Instant
+import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
+import java.util.UUID
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
@@ -45,7 +50,8 @@ import kotlinx.coroutines.launch
  *
  * Columns are the statuses the database already keeps for a task; moving a card writes the new
  * status through the same DAO the orchestrator uses, so the board is a view and never a second
- * source of truth. A card expands to reveal the three moves.
+ * source of truth. A human can create a task and fill the fields a board needs — title, owner,
+ * priority, deadline — with the same rows the orchestrator later picks up.
  */
 private data class BoardColumn(
     val status: String,
@@ -62,7 +68,7 @@ private data class BoardColumn(
 private val BOARD = listOf(
     BoardColumn(
         "PENDING", "Ожидают", Color(0xFF64748B),
-        setOf("PENDING", "QUEUED", "NEW", "TODO", "WAITING", "IDLE")
+        setOf("PENDING", "QUEUED", "NEW", "TODO", "WAITING", "IDLE", "DRAFT", "ASSIGNED", "ACCEPTED")
     ),
     BoardColumn(
         "ACTIVE", "В работе", Color(0xFF2563EB),
@@ -70,7 +76,7 @@ private val BOARD = listOf(
     ),
     BoardColumn(
         "DONE", "Готово", Color(0xFF16A34A),
-        setOf("DONE", "COMPLETED", "FINISHED", "OK", "SUCCESS")
+        setOf("DONE", "COMPLETED", "FINISHED", "OK", "SUCCESS", "REVIEW", "REPORT")
     ),
     BoardColumn(
         "FAILED", "Ошибки", Color(0xFFDC2626),
@@ -80,8 +86,29 @@ private val BOARD = listOf(
 
 private val OTHER_COLUMN = BoardColumn("OTHER", "Прочие", Color(0xFF6B7280), emptySet())
 
+private val PRIORITIES = listOf("low" to "низкий", "normal" to "обычный", "high" to "высокий")
+
 private fun BoardColumn.matches(task: Task): Boolean =
     task.status.uppercase() in aliases
+
+private fun priorityLabel(value: String): String =
+    PRIORITIES.firstOrNull { it.first == value }?.second ?: value
+
+private fun priorityTint(value: String): Color = when (value) {
+    "high" -> Color(0xFFDC2626)
+    "low" -> Color(0xFF64748B)
+    else -> Color(0xFF2563EB)
+}
+
+private val TIME_FMT: DateTimeFormatter = DateTimeFormatter.ofPattern("dd.MM HH:mm")
+
+private fun dueText(task: Task): String? {
+    val due = task.dueAt ?: return null
+    val date = Instant.ofEpochMilli(due).atZone(ZoneId.systemDefault())
+    val overdue = due < System.currentTimeMillis() && task.status.uppercase() !in
+        setOf("DONE", "COMPLETED", "FAILED", "CANCELLED")
+    return (if (overdue) "просрочено " else "срок ") + date.format(DateTimeFormatter.ofPattern("dd.MM.yyyy"))
+}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -96,13 +123,58 @@ fun KanbanScreen(onBack: () -> Unit) {
     val tasks by remember {
         db?.taskDao()?.getRecentTasksFlow(100) ?: flowOf(emptyList<Task>())
     }.collectAsState(initial = emptyList())
+    val agents by remember {
+        db?.agentKeyDao()?.getAllAgentsFlow() ?: flowOf(emptyList<AgentKey>())
+    }.collectAsState(initial = emptyList())
     var message by remember { mutableStateOf<String?>(null) }
+    var editing by remember { mutableStateOf<Task?>(null) }
+    var creating by remember { mutableStateOf(false) }
+
+    fun saveNew(title: String, assignee: String, priority: String, dueAt: Long?) {
+        scope.launch {
+            val dao = db?.taskDao()
+            if (dao == null) {
+                message = "База недоступна"
+                return@launch
+            }
+            val now = Instant.now()
+            val taskId = "task-" + UUID.randomUUID().toString().replace("-", "").take(12)
+            val row = Task(
+                projectId = "default",
+                taskId = taskId,
+                seqNum = 0L,
+                status = "PENDING",
+                title = title.ifBlank { "Задача" },
+                assignee = assignee,
+                priority = priority,
+                dueAt = dueAt,
+                createdAt = now,
+                updatedAt = now,
+                metadata = "{\"source\":\"board\"}"
+            )
+            val changed = dao.upsert(row)
+            message = if (changed > 0) "Задача создана: ${row.title}" else "Не удалось создать задачу"
+        }
+    }
+
+    fun saveEdit(task: Task, title: String, assignee: String, priority: String, dueAt: Long?) {
+        scope.launch {
+            val dao = db?.taskDao()
+            if (dao == null) {
+                message = "База недоступна"
+                return@launch
+            }
+            val changed = dao.updateDetails(task.taskId, title, assignee, priority, dueAt, Instant.now())
+            message = if (changed > 0) "Сохранено: ${task.taskId}" else "Задача не изменилась"
+        }
+    }
 
     Scaffold(
         topBar = {
             TopAppBar(
                 title = { Text("Доска задач") },
-                navigationIcon = { IconButton(onClick = onBack) { Text("‹") } }
+                navigationIcon = { IconButton(onClick = onBack) { Text("‹") } },
+                actions = { TextButton(onClick = { creating = true }) { Text("＋ Задача") } }
             )
         }
     ) { padding ->
@@ -116,7 +188,7 @@ fun KanbanScreen(onBack: () -> Unit) {
             }
             if (tasks.isEmpty()) {
                 Text(
-                    "Задач нет: карточка появится, когда агент получит задачу.",
+                    "Задач нет. «＋ Задача» создаёт карточку вручную, а агент добавляет свою, когда берёт работу.",
                     style = MaterialTheme.typography.bodyMedium,
                     modifier = Modifier.padding(16.dp)
                 )
@@ -130,7 +202,7 @@ fun KanbanScreen(onBack: () -> Unit) {
                     } else {
                         val changed = dao.updateStatus(task.taskId, next, Instant.now())
                         message = if (changed > 0) {
-                            "${task.taskId} → $next"
+                            "${task.title.ifBlank { task.taskId }} → $next"
                         } else {
                             "Статус ${task.taskId} не изменён"
                         }
@@ -140,7 +212,7 @@ fun KanbanScreen(onBack: () -> Unit) {
             LazyColumn(
                 modifier = Modifier.fillMaxSize(),
                 contentPadding = PaddingValues(12.dp),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(6.dp)
             ) {
                 BOARD.forEach { column ->
                     val bucket = tasks.filter { column.matches(it) }
@@ -165,7 +237,8 @@ fun KanbanScreen(onBack: () -> Unit) {
                     }
                     items(bucket.size, key = { i -> "${column.status}-${bucket[i].id}" }) { index ->
                         val task = bucket[index]
-                        TaskCard(task) { next -> moveCard(task, next) }
+                        TaskCard(task, onMove = { next -> moveCard(task, next) },
+                            onEdit = { editing = task })
                     }
                 }
                 val others = tasks.filter { task -> BOARD.none { it.matches(task) } }
@@ -188,42 +261,187 @@ fun KanbanScreen(onBack: () -> Unit) {
                     }
                     items(others.size, key = { i -> "${OTHER_COLUMN.status}-${others[i].id}" }) { index ->
                         val task = others[index]
-                        TaskCard(task) { next -> moveCard(task, next) }
+                        TaskCard(task, onMove = { next -> moveCard(task, next) },
+                            onEdit = { editing = task })
                     }
                 }
             }
         }
     }
+
+    if (creating) {
+        TaskDialog(
+            task = null,
+            agents = agents,
+            onDismiss = { creating = false },
+            onSave = { title, assignee, priority, due ->
+                creating = false
+                saveNew(title, assignee, priority, due)
+            }
+        )
+    }
+    val current = editing
+    if (current != null) {
+        TaskDialog(
+            task = current,
+            agents = agents,
+            onDismiss = { editing = null },
+            onSave = { title, assignee, priority, due ->
+                editing = null
+                saveEdit(current, title, assignee, priority, due)
+            }
+        )
+    }
 }
 
+/** Card of one task: title, owner, priority, deadline; expands into the moves and the editor. */
 @Composable
-private fun TaskCard(task: Task, onMove: (String) -> Unit) {
+private fun TaskCard(task: Task, onMove: (String) -> Unit, onEdit: () -> Unit) {
     var expanded by remember { mutableStateOf(false) }
     Card(
-        modifier = Modifier
-            .fillMaxWidth()
-            .padding(top = 6.dp)
-            .clickable { expanded = !expanded },
-        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant)
+        colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
+        modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }
     ) {
         Column(Modifier.padding(10.dp)) {
-            Text(task.taskId, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Medium)
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    task.title.ifBlank { task.taskId },
+                    style = MaterialTheme.typography.bodyMedium,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.weight(1f)
+                )
+                Text(
+                    priorityLabel(task.priority),
+                    style = MaterialTheme.typography.labelSmall,
+                    color = priorityTint(task.priority)
+                )
+            }
             Text(
-                "проект: ${task.projectId.ifBlank { "—" }} · ${shortTime(task.updatedAt)} · ${task.status}",
-                style = MaterialTheme.typography.bodySmall
+                buildString {
+                    append(task.assignee.ifBlank { "не назначен" })
+                    dueText(task)?.let { append(" · ").append(it) }
+                    append(" · проект: ").append(task.projectId.ifBlank { "—" })
+                    append(" · ").append(task.status)
+                    val updated = task.updatedAt.atZone(ZoneId.systemDefault())
+                    append(" · ").append(updated.format(TIME_FMT))
+                },
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (expanded) {
-                Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     listOf("PENDING", "ACTIVE", "DONE", "FAILED").forEach { status ->
                         if (status != task.status.uppercase()) {
                             TextButton(onClick = { onMove(status) }) { Text(status.lowercase()) }
                         }
                     }
+                    TextButton(onClick = onEdit) { Text("Изменить") }
                 }
             }
         }
     }
 }
 
-private fun shortTime(instant: Instant): String =
-    DateTimeFormatter.ofPattern("dd.MM HH:mm").withZone(ZoneId.systemDefault()).format(instant)
+/** Create/edit dialog: title, owner (agent chips or free text), priority, deadline. */
+@Composable
+private fun TaskDialog(
+    task: Task?,
+    agents: List<AgentKey>,
+    onDismiss: () -> Unit,
+    onSave: (String, String, String, Long?) -> Unit
+) {
+    var title by remember { mutableStateOf(task?.title.orEmpty()) }
+    var assignee by remember { mutableStateOf(task?.assignee.orEmpty()) }
+    var priority by remember { mutableStateOf(task?.priority ?: "normal") }
+    var dueText by remember {
+        mutableStateOf(
+            task?.dueAt?.let {
+                Instant.ofEpochMilli(it).atZone(ZoneId.systemDefault())
+                    .toLocalDate().toString()
+            }.orEmpty()
+        )
+    }
+    var error by remember { mutableStateOf<String?>(null) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        title = { Text(if (task == null) "Новая задача" else "Задача ${task.taskId}") },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                OutlinedTextField(
+                    value = title,
+                    onValueChange = { title = it },
+                    label = { Text("название") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("Кто отвечает", style = MaterialTheme.typography.labelSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    TextButton(onClick = { assignee = "" }) {
+                        Text(if (assignee.isEmpty()) "• не назначен" else "не назначен")
+                    }
+                    TextButton(onClick = { assignee = "human" }) {
+                        Text(if (assignee == "human") "• человек" else "человек")
+                    }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    agents.take(3).forEach { agent ->
+                        TextButton(onClick = {
+                            assignee = agent.agentId
+                        }) {
+                            val name = agent.displayName.ifBlank { agent.agentId }
+                            Text(if (assignee == agent.agentId) "• $name" else name)
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = assignee,
+                    onValueChange = { assignee = it },
+                    label = { Text("id агента вручную") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                Text("Приоритет", style = MaterialTheme.typography.labelSmall)
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    PRIORITIES.forEach { (value, label) ->
+                        TextButton(onClick = { priority = value }) {
+                            Text(if (priority == value) "• $label" else label)
+                        }
+                    }
+                }
+                OutlinedTextField(
+                    value = dueText,
+                    onValueChange = { dueText = it },
+                    label = { Text("срок ГГГГ-ММ-ДД (пусто — без срока)") },
+                    singleLine = true,
+                    modifier = Modifier.fillMaxWidth()
+                )
+                error?.let {
+                    Text(it, color = MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.labelSmall)
+                }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = {
+                val due = dueText.trim().let { text ->
+                    if (text.isEmpty()) {
+                        null
+                    } else {
+                        val date = runCatching { LocalDate.parse(text) }.getOrNull()
+                        if (date == null) {
+                            error = "срок не разобран: нужен формат ГГГГ-ММ-ДД"
+                            return@TextButton
+                        }
+                        date.atTime(23, 59).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
+                    }
+                }
+                error = null
+                onSave(title.trim(), assignee.trim(), priority, due)
+            }) { Text("Сохранить") }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) { Text("Отмена") }
+        }
+    )
+}

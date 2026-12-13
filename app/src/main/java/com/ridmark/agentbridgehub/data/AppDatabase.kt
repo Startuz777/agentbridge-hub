@@ -67,7 +67,7 @@ import java.time.Instant
         AppSettings::class,
         ToolCallLog::class
     ],
-    version = 15,
+    version = 16,
     exportSchema = false
 )
 @TypeConverters(InstantConverter::class)
@@ -111,7 +111,8 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_11_12,
                     MIGRATION_12_13,
                     MIGRATION_13_14,
-                    MIGRATION_14_15
+                    MIGRATION_14_15,
+                    MIGRATION_15_16
                 )
                 // NOTE: no fallbackToDestructiveMigration on purpose. It silently wiped the whole
                 // database once, when a migration existed but was not registered above: Room found
@@ -311,6 +312,21 @@ abstract class AppDatabase : RoomDatabase() {
          * one Room derives from the entity's `@Index`, named the way Room names it
          * (`index_<table>_<column>`), otherwise Room would fail the schema hash check on open.
          */
+        /**
+         * Schema 15 -> 16 (Ф3): task fields the board needs — title, assignee, priority, deadline.
+         *
+         * NULL-free defaults keep the existing rows valid without a data rewrite; `dueAt` stays
+         * nullable because «без срока» is a real state, not a missing value.
+         */
+        val MIGRATION_15_16: Migration = object : Migration(15, 16) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tasks ADD COLUMN title TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE tasks ADD COLUMN assignee TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE tasks ADD COLUMN priority TEXT NOT NULL DEFAULT 'normal'")
+                db.execSQL("ALTER TABLE tasks ADD COLUMN dueAt INTEGER")
+            }
+        }
+
         val MIGRATION_14_15: Migration = object : Migration(14, 15) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -417,6 +433,23 @@ interface TaskDao {
 
     @Query("UPDATE tasks SET status = :status, updatedAt = :now WHERE taskId = :taskId")
     suspend fun updateStatus(taskId: String, status: String, now: Instant): Int
+
+    /**
+     * Board edit (Ф3): title, owner, priority and deadline, without touching status or the
+     * usage counters that the orchestrator keeps in the same row.
+     */
+    @Query(
+        "UPDATE tasks SET title = :title, assignee = :assignee, priority = :priority, " +
+            "dueAt = :dueAt, updatedAt = :now WHERE taskId = :taskId"
+    )
+    suspend fun updateDetails(
+        taskId: String,
+        title: String,
+        assignee: String,
+        priority: String,
+        dueAt: Long?,
+        now: Instant
+    ): Int
 
     @Query("SELECT * FROM tasks WHERE taskId = :taskId")
     fun getByTaskIdFlow(taskId: String): Flow<List<Task>>
