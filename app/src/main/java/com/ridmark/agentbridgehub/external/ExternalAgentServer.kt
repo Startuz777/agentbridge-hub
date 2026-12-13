@@ -225,6 +225,9 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
                 get("/schedule") { call.v1ScheduleList() }
                 post("/schedule") { call.v1ScheduleCreate() }
                 delete("/schedule/{id}") { call.v1ScheduleDelete(call.parameters["id"] ?: "") }
+                // Агенты через API (Ф5): список и создание; ключ показывается один раз.
+                get("/agents") { call.v1Agents() }
+                post("/agents") { call.v1CreateAgent() }
             }
 
             route("/agent/{key}") {
