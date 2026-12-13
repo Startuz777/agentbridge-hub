@@ -82,14 +82,15 @@ object AlpineShell {
             progress("Alpine: распаковка…")
             val root = rootfsDir(context)
             root.mkdirs()
-            TarGz.extract(tgz, root)
+            val stats = TarGz.extract(tgz, root)
             tgz.delete()
+            HubLog.info("shell", "Распаковка rootfs: $stats")
 
             if (!isReady(context)) error("после распаковки нет /bin/sh в rootfs")
             val version = File(root, "etc/alpine-release").takeIf { it.isFile }
                 ?.readText()?.trim().orEmpty()
             HubLog.info("shell", "Alpine установлен: ${version.ifBlank { "?" }}")
-            onDone(true, "Alpine готов${if (version.isNotBlank()) " (v$version)" else ""}")
+            onDone(true, "Alpine готов${if (version.isNotBlank()) " (v$version)" else ""} · $stats")
             return
         }.onFailure { e ->
             HubLog.warn("shell", "Не удалось установить Alpine: ${e.message}")
@@ -250,14 +251,18 @@ object AlpineShell {
  */
 object TarGz {
 
-    fun extract(archive: File, into: File) {
+    fun extract(archive: File, into: File): String {
         into.mkdirs()
         val root = into.canonicalFile
+        var files = 0
+        var dirs = 0
+        var links = 0
+        var failedLinks = 0
         GZIPInputStream(archive.inputStream().buffered(64 * 1024)).use { gz ->
             val header = ByteArray(512)
             while (true) {
-                if (!readFully(gz, header, 512)) return
-                if (header.all { it == 0.toByte() }) return
+                if (!readFully(gz, header, 512)) return@use
+                if (header.all { it == 0.toByte() }) return@use
 
                 val name = readString(header, 0, 100)
                 val prefix = readString(header, 345, 155)
@@ -272,15 +277,19 @@ object TarGz {
                     continue
                 }
                 when (type) {
-                    '5' -> target.mkdirs()
+                    '5' -> { target.mkdirs(); dirs++ }
                     '2' -> {
                         target.parentFile?.mkdirs()
                         target.delete()
-                        // Симлинк создаём системным ln: File API этого не умеет.
-                        runCatching {
-                            ProcessBuilder("ln", "-sf", linkName, target.absolutePath)
-                                .start().waitFor()
-                        }
+                        // Симлинк нужен почти половине rootfs (/bin/sh → busybox). Внешний `ln`
+                        // из PATH приложения не находится (это не shell Android) — берём NIO.
+                        val made = runCatching {
+                            java.nio.file.Files.createSymbolicLink(
+                                target.toPath(),
+                                java.nio.file.Paths.get(linkName)
+                            )
+                        }.isSuccess
+                        if (made) links++ else failedLinks++
                     }
                     '1' -> {
                         val src = safeResolve(root, linkName)
@@ -293,11 +302,14 @@ object TarGz {
                     '0', '\u0000' -> {
                         target.parentFile?.mkdirs()
                         FileOutputStream(target).use { out -> copyExactly(gz, out, size) }
+                        files++
                     }
                     else -> skip(gz, size)
                 }
             }
         }
+        return "файлов $files, каталогов $dirs, ссылок $links" +
+            if (failedLinks > 0) " (не создано ссылок: $failedLinks)" else ""
     }
 
     private fun readFully(gz: GZIPInputStream, buf: ByteArray, len: Int): Boolean {
