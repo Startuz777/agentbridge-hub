@@ -203,7 +203,7 @@ fun BridgesScreen(onBack: () -> Unit) {
                 VSpace(6.dp)
                 HubOutlinedButton(
                     onClick = {
-                        if (busy != null) return@OutlinedButton
+                        if (busy != null) return@HubOutlinedButton
                         busy = "termux"
                         scope.launch {
                             val outcome = withContext(Dispatchers.IO) {
@@ -338,7 +338,7 @@ fun BridgesScreen(onBack: () -> Unit) {
                 VSpace(6.dp)
                 HubOutlinedButton(
                     onClick = {
-                        if (busy != null) return@OutlinedButton
+                        if (busy != null) return@HubOutlinedButton
                         busy = "shizuku"
                         scope.launch {
                             val outcome = withContext(Dispatchers.IO) {

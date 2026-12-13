@@ -559,7 +559,7 @@ private fun TaskDialog(
                         val date = runCatching { LocalDate.parse(text) }.getOrNull()
                         if (date == null) {
                             error = "срок не разобран: нужен формат ГГГГ-ММ-ДД"
-                            return@TextButton
+                            return@HubTextButton
                         }
                         date.atTime(23, 59).atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
                     }

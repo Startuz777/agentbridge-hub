@@ -417,7 +417,7 @@ fun ProviderScreen(providerId: String, onBack: () -> Unit) {
                 Button(onClick = { save() }, modifier = Modifier.weight(1f)) { Text("Сохранить") }
                 HubOutlinedButton(
                     onClick = {
-                        val editedProvider = edited() ?: return@OutlinedButton
+                        val editedProvider = edited() ?: return@HubOutlinedButton
                         testing = true
                         testResult = null
                         scope.launch {
