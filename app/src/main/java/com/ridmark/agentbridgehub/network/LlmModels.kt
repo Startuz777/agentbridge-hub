@@ -2,6 +2,7 @@ package com.ridmark.agentbridgehub.network
 
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonObject
 
 /**
  * Wire models of the OpenAI-compatible chat completions API.
@@ -22,7 +23,46 @@ data class ChatMessage(
      */
     val content: String? = null,
     /** Text produced by reasoning models before (and instead of) [content]; never sent upstream. */
-    val reasoning: String? = null
+    val reasoning: String? = null,
+    /**
+     * Tool calls the model asked for in this turn (Ф1). Present on an `assistant` message that
+     * has no visible text; each entry names a registered tool and carries its arguments as a JSON
+     * *string*, exactly as the wire format does.
+     */
+    @SerialName("tool_calls") val toolCalls: List<ToolCall>? = null,
+    /** On a `tool` message: which call this result answers. */
+    @SerialName("tool_call_id") val toolCallId: String? = null,
+    /** On a `tool` message: the tool name, some providers require it to be echoed. */
+    val name: String? = null
+)
+
+/** One requested invocation, as it travels in both directions. */
+@Serializable
+data class ToolCall(
+    val id: String = "",
+    val type: String = "function",
+    val function: FunctionCall = FunctionCall()
+)
+
+@Serializable
+data class FunctionCall(
+    val name: String = "",
+    /** Raw JSON string of the arguments, kept as text so an invalid payload is rejected by us, not by the parser. */
+    val arguments: String = "{}"
+)
+
+/** Declaration of one tool sent to the provider (`tools[]`). */
+@Serializable
+data class ToolSpecWire(
+    val type: String = "function",
+    val function: FunctionSpec
+)
+
+@Serializable
+data class FunctionSpec(
+    val name: String,
+    val description: String,
+    val parameters: JsonObject = JsonObject(emptyMap())
 )
 
 @Serializable
@@ -36,7 +76,14 @@ data class ChatRequest(
      * OpenAI and OpenRouter both accept. Left `null` it is not encoded at all (`encodeDefaults`
      * is off), so a provider that has never heard of it never sees it.
      */
-    @SerialName("reasoning_effort") val reasoningEffort: String? = null
+    @SerialName("reasoning_effort") val reasoningEffort: String? = null,
+    /**
+     * Tools the model may call (Ф1). Left `null` the field is not encoded at all, so a provider
+     * that does not understand tools never sees a request shape it could reject.
+     */
+    val tools: List<ToolSpecWire>? = null,
+    /** `"auto"` lets the model decide; the runtime relies on that and never forces a call. */
+    @SerialName("tool_choice") val toolChoice: String? = null
 )
 
 @Serializable

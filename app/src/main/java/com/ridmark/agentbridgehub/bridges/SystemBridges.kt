@@ -169,7 +169,8 @@ object SystemBridges {
         command: String,
         args: List<String> = emptyList(),
         workdir: String? = null,
-        background: Boolean = true
+        background: Boolean = true,
+        allowUnlisted: Boolean = false
     ): Outcome {
         val ctx = context() ?: return Outcome(503, "приложению недоступен контекст Android")
         if (!termuxAllowed()) {
@@ -177,7 +178,7 @@ object SystemBridges {
         }
         val cmd = command.trim()
         if (cmd.isEmpty()) return Outcome(400, "пустая команда")
-        if (cmd !in TERMUX_ALLOWLIST) {
+        if (!allowUnlisted && cmd !in TERMUX_ALLOWLIST) {
             return Outcome(403, "команда «$cmd» не входит в белый список моста")
         }
         if (!installed(TERMUX_PACKAGE)) return Outcome(501, "Termux не установлен на этом устройстве")
@@ -288,7 +289,7 @@ object SystemBridges {
      *
      * Returns the real stdout/stderr/exit code. Blocking: call from a worker thread.
      */
-    fun runShizuku(command: String): Outcome {
+    fun runShizuku(command: String, allowUnlisted: Boolean = false): Outcome {
         val cmd = command.trim()
         if (cmd.isEmpty()) return Outcome(400, "пустая команда")
         if (!enabled() || !shizukuAllowed()) {
@@ -307,7 +308,7 @@ object SystemBridges {
             )
         }
         val first = cmd.split(' ').firstOrNull().orEmpty()
-        if (first !in SHIZUKU_ALLOWLIST) {
+        if (!allowUnlisted && first !in SHIZUKU_ALLOWLIST) {
             return Outcome(
                 403,
                 "команда «$first» не входит в белый список моста: разрешены " +
@@ -334,17 +335,36 @@ object SystemBridges {
     }
 
     /** Dispatches by bridge name — the shape `POST /bridges/execute` uses. */
+    /**
+     * True when [command] is on the automatic allowlist of [kind] and may run without a human.
+     *
+     * The tool layer uses this to decide whether a `shell.exec` call needs approval: an allowlisted
+     * read-only command is a [com.ridmark.agentbridgehub.core.tools.ToolRisk.MEDIUM] call, anything
+     * else is high risk and waits for the person.
+     */
+    fun allowlisted(kind: String, command: String): Boolean = when (kind.lowercase()) {
+        KIND_TERMUX -> command in TERMUX_ALLOWLIST
+        KIND_SHIZUKU -> command in SHIZUKU_ALLOWLIST
+        else -> false
+    }
+
+    /**
+     * @param allowUnlisted execute a command that is **not** on the allowlist. Every caller must
+     *        have obtained explicit human approval for this exact command first — the HTTP route
+     *        never sets it, only the approved-tool path does.
+     */
     fun execute(
         kind: String,
         command: String,
         args: List<String> = emptyList(),
         task: String = "",
         par1: String = "",
-        par2: String = ""
+        par2: String = "",
+        allowUnlisted: Boolean = false
     ): Outcome = when (kind.lowercase()) {
-        KIND_TERMUX -> runTermux(command, args)
+        KIND_TERMUX -> runTermux(command, args, allowUnlisted)
         KIND_TASKER -> runTasker(task.ifBlank { command }, par1, par2)
-        KIND_SHIZUKU -> runShizuku(command)
+        KIND_SHIZUKU -> runShizuku(command, allowUnlisted)
         else -> Outcome(400, "неизвестный мост «$kind»: ожидается termux, tasker или shizuku")
     }
 }

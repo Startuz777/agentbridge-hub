@@ -14,6 +14,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
@@ -30,6 +31,8 @@ import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.ridmark.agentbridgehub.core.ToolCallJournal
+import com.ridmark.agentbridgehub.core.tools.ApprovalGate
+import com.ridmark.agentbridgehub.data.ToolsPrefs
 import com.ridmark.agentbridgehub.ui.components.formatTimestamp
 import kotlinx.coroutines.launch
 
@@ -46,12 +49,72 @@ import kotlinx.coroutines.launch
 @Composable
 fun ToolJournalScreen(onBack: () -> Unit) {
     val entries by remember { ToolCallJournal.recentFlow() }.collectAsState(initial = emptyList())
+    val pending by ApprovalGate.pending.collectAsState()
+    var toolsEnabled by remember { mutableStateOf(ToolsPrefs.enabled()) }
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
 
     Scaffold(topBar = { TopAppBar(title = { Text("Журнал инструментов") }) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 12.dp)) {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Инструменты включены", style = MaterialTheme.typography.titleSmall)
+                    Text(
+                        "агент может вызывать shell.exec / fs.* / http.* / memory.* / hub.status; " +
+                            "опасный вызов ждёт вашего подтверждения",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+                Switch(
+                    checked = toolsEnabled,
+                    onCheckedChange = {
+                        toolsEnabled = it
+                        ToolsPrefs.setEnabled(it)
+                        status = if (it) "Инструменты включены" else "Инструменты выключены"
+                    }
+                )
+            }
+            if (pending.isNotEmpty()) {
+                Text(
+                    "Ждут решения: ${pending.size} — подтверждение действует только на один вызов",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(top = 6.dp)
+                )
+                pending.take(4).forEach { item ->
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = MaterialTheme.colorScheme.errorContainer
+                        ),
+                        modifier = Modifier.fillMaxWidth().padding(top = 4.dp)
+                    ) {
+                        Column(Modifier.padding(9.dp)) {
+                            Text(
+                                "${item.tool} · ${item.actor}",
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                            Text(
+                                item.args,
+                                style = MaterialTheme.typography.bodySmall,
+                                fontFamily = FontFamily.Monospace
+                            )
+                            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                TextButton(onClick = {
+                                    if (ApprovalGate.approve(item.id)) status = "Подтверждено: ${item.tool}"
+                                }) { Text("Подтвердить") }
+                                TextButton(onClick = {
+                                    if (ApprovalGate.deny(item.id)) status = "Отклонено: ${item.tool}"
+                                }) { Text("Отклонить") }
+                            }
+                        }
+                    }
+                }
+            }
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
                 OutlinedButton(onClick = {
                     val text = entries.joinToString("\n") { e ->

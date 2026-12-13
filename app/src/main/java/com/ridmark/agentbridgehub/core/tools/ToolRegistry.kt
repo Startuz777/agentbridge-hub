@@ -1,0 +1,432 @@
+package com.ridmark.agentbridgehub.core.tools
+
+import com.ridmark.agentbridgehub.bridges.SystemBridges
+import com.ridmark.agentbridgehub.core.OrchestratorBridge
+import com.ridmark.agentbridgehub.core.ToolCallJournal
+import com.ridmark.agentbridgehub.network.HttpClientFactory
+import io.ktor.client.request.get
+import io.ktor.client.request.post
+import io.ktor.client.request.setBody
+import io.ktor.client.statement.bodyAsText
+import io.ktor.http.ContentType
+import io.ktor.http.contentType
+import io.ktor.http.isSuccess
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.withTimeout
+import kotlinx.serialization.json.Json
+import kotlinx.serialization.json.JsonArray
+import kotlinx.serialization.json.JsonObject
+import kotlinx.serialization.json.JsonPrimitive
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.contentOrNull
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.put
+import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.putJsonObject
+import java.time.Instant
+
+/**
+ * Who a tool call is made for. Carried into the journal and into the notebook tools, so a row
+ * always answers «кто именно это сделал».
+ */
+data class ToolContext(
+    val bridge: OrchestratorBridge,
+    val actor: String,
+    val projectId: String = ""
+)
+
+/**
+ * The tool registry of the hub (Ф1).
+ *
+ * One catalog, one execution path. Every call goes through [execute], which
+ *  1. finds the declaration (unknown name → a readable error, never an exception),
+ *  2. parses and validates the arguments against the declared shape,
+ *  3. stops at [ApprovalGate] for [ToolRisk.HIGH] calls that are not on the automatic allowlist,
+ *  4. runs the tool with a timeout and measures it,
+ *  5. writes exactly one row to the tool journal — success or failure, with the real text.
+ *
+ * The registry is deliberately conservative: nothing here can leave the workspace, the command
+ * allowlists of the bridges still apply, and the only path that can run an unlisted command is an
+ * explicitly approved `shell.exec`.
+ */
+object ToolRegistry {
+
+    /** Per-call cap; a shell command that runs longer is reported as a timeout, not left hanging. */
+    const val TOOL_TIMEOUT_MS = 120_000L
+
+    private val json = Json { ignoreUnknownKeys = true; isLenient = true }
+
+    private val stringSchema = buildJsonObject { put("type", "string") }
+
+    private fun objectSchema(required: List<String>, block: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit): JsonObject =
+        buildJsonObject {
+            put("type", "object")
+            putJsonObject("properties") { block() }
+            putJsonArray("required") { required.forEach { add(JsonPrimitive(it)) } }
+            put("additionalProperties", false)
+        }
+
+    /** The catalog. Order is the order the model sees. */
+    val specs: List<ToolSpec> = listOf(
+        ToolSpec(
+            name = "hub.status",
+            description = "Состояние хаба: агенты, задачи, сообщения, файлы",
+            parameters = objectSchema(emptyList()) {},
+            risk = ToolRisk.LOW,
+            category = "hub"
+        ),
+        ToolSpec(
+            name = "shell.exec",
+            description = "Выполнить команду терминала. backend=termux (обычные команды, " +
+                "рабочая папка Termux) или shizuku (Android shell от имени shell). Команды вне " +
+                "белого списка требуют подтверждения человека.",
+            parameters = objectSchema(listOf("command")) {
+                putJsonObject("command") { put("type", "string"); put("description", "команда без аргументов") }
+                putJsonObject("args") {
+                    put("type", "array")
+                    put("description", "аргументы команды")
+                    put("items", stringSchema)
+                }
+                putJsonObject("backend") {
+                    put("type", "string")
+                    put("enum", JsonArray(listOf(JsonPrimitive("termux"), JsonPrimitive("shizuku"))))
+                }
+            },
+            risk = ToolRisk.HIGH,
+            category = "system"
+        ),
+        ToolSpec(
+            name = "fs.read",
+            description = "Прочитать текстовый файл из рабочей папки хаба",
+            parameters = objectSchema(listOf("path")) {
+                putJsonObject("path") { put("type", "string"); put("description", "путь относительно рабочей папки") }
+                putJsonObject("offset") { put("type", "integer"); put("description", "смещение в байтах") }
+            },
+            risk = ToolRisk.LOW,
+            category = "fs"
+        ),
+        ToolSpec(
+            name = "fs.write",
+            description = "Записать или дописать текстовый файл в рабочей папке хаба",
+            parameters = objectSchema(listOf("path", "content")) {
+                putJsonObject("path") { put("type", "string") }
+                putJsonObject("content") { put("type", "string") }
+                putJsonObject("append") { put("type", "boolean"); put("description", "дописать в конец") }
+            },
+            risk = ToolRisk.MEDIUM,
+            category = "fs"
+        ),
+        ToolSpec(
+            name = "fs.list",
+            description = "Список файлов и папок рабочей папки",
+            parameters = objectSchema(emptyList()) {
+                putJsonObject("path") { put("type", "string"); put("description", "папка, по умолчанию корень") }
+            },
+            risk = ToolRisk.LOW,
+            category = "fs"
+        ),
+        ToolSpec(
+            name = "fs.search",
+            description = "Поиск подстроки по файлам рабочей папки",
+            parameters = objectSchema(listOf("pattern")) {
+                putJsonObject("pattern") { put("type", "string") }
+                putJsonObject("path") { put("type", "string") }
+                putJsonObject("max") { put("type", "integer"); put("description", "лимит совпадений, до 50") }
+            },
+            risk = ToolRisk.LOW,
+            category = "fs"
+        ),
+        ToolSpec(
+            name = "http.get",
+            description = "GET-запрос по http(s) и текст ответа (обрезается)",
+            parameters = objectSchema(listOf("url")) {
+                putJsonObject("url") { put("type", "string") }
+            },
+            risk = ToolRisk.MEDIUM,
+            category = "net"
+        ),
+        ToolSpec(
+            name = "http.post",
+            description = "POST-запрос по http(s) с телом; требует подтверждения человека",
+            parameters = objectSchema(listOf("url", "body")) {
+                putJsonObject("url") { put("type", "string") }
+                putJsonObject("body") { put("type", "string") }
+                putJsonObject("contentType") { put("type", "string"); put("description", "по умолчанию text/plain") }
+            },
+            risk = ToolRisk.HIGH,
+            category = "net"
+        ),
+        ToolSpec(
+            name = "memory.read",
+            description = "Прочитать свою тетрадь памяти агента",
+            parameters = objectSchema(emptyList()) {
+                putJsonObject("limit") { put("type", "integer"); put("description", "сколько последних записей") }
+            },
+            risk = ToolRisk.LOW,
+            category = "memory"
+        ),
+        ToolSpec(
+            name = "memory.write",
+            description = "Дописать запись в свою тетрадь памяти агента",
+            parameters = objectSchema(listOf("content")) {
+                putJsonObject("content") { put("type", "string") }
+                putJsonObject("kind") { put("type", "string"); put("description", "note | summary | decision") }
+            },
+            risk = ToolRisk.LOW,
+            category = "memory"
+        )
+    )
+
+    /** Declarations in the shape the provider expects. */
+    fun wireSpecs(): List<com.ridmark.agentbridgehub.network.ToolSpecWire> =
+        specs.map { spec ->
+            com.ridmark.agentbridgehub.network.ToolSpecWire(
+                function = com.ridmark.agentbridgehub.network.FunctionSpec(
+                    name = spec.name,
+                    description = spec.description,
+                    parameters = spec.parameters
+                )
+            )
+        }
+
+    fun find(name: String): ToolSpec? = specs.firstOrNull { it.name == name }
+
+    /**
+     * Executes one call and journals it.
+     *
+     * Never throws for a tool-level problem: every failure becomes a [ToolOutcome] the model can
+     * read and react to. Cancellation still propagates — «СТОП ВСЁ» must not be swallowed.
+     */
+    suspend fun execute(context: ToolContext, call: ToolCallRequest): ToolOutcome {
+        val spec = find(call.name)
+            ?: return ToolOutcome.fail("неизвестный инструмент «${call.name}»; доступны: " +
+                specs.joinToString(", ") { it.name })
+        val args = runCatching { parseArgs(call.argumentsJson) }.getOrNull()
+            ?: return journaled(context, spec, call, ToolOutcome.fail("аргументы не JSON-объект"))
+        val startedAt = System.currentTimeMillis()
+        val started = Instant.now()
+
+        val outcome = try {
+            withTimeout(TOOL_TIMEOUT_MS) { dispatch(context, spec, args, call) }
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ToolOutcome.fail(e.message ?: e.javaClass.simpleName)
+        }
+        val ms = System.currentTimeMillis() - startedAt
+        ToolCallJournal.record(
+            tool = spec.name,
+            actor = context.actor,
+            projectId = context.projectId,
+            args = call.argumentsJson,
+            success = outcome.ok,
+            summary = outcome.summary,
+            error = outcome.error,
+            durationMs = ms,
+            at = started
+        )
+        return outcome
+    }
+
+    // ------------------------------------------------------------------ dispatch
+
+    private suspend fun dispatch(
+        context: ToolContext,
+        spec: ToolSpec,
+        args: JsonObject,
+        call: ToolCallRequest
+    ): ToolOutcome {
+        if (spec.risk == ToolRisk.HIGH && !autoAllowed(spec, args)) {
+            val granted = ApprovalGate.request(
+                tool = spec.name,
+                args = call.argumentsJson,
+                actor = context.actor
+            )
+            if (!granted) {
+                return ToolOutcome.fail(
+                    "подтверждение не получено: вызов ${spec.name} отклонён человеком или истекло время"
+                )
+            }
+        }
+        return when (spec.name) {
+            "hub.status" -> hubStatus(context)
+            "shell.exec" -> shellExec(context, args)
+            "fs.read" -> Workspace.read(
+                path = string(args, "path") ?: "",
+                offsetBytes = long(args, "offset") ?: 0L
+            )
+            "fs.write" -> Workspace.write(
+                path = string(args, "path") ?: "",
+                content = string(args, "content") ?: "",
+                append = bool(args, "append") ?: false
+            )
+            "fs.list" -> Workspace.list(string(args, "path") ?: "")
+            "fs.search" -> Workspace.search(
+                needle = string(args, "pattern") ?: "",
+                path = string(args, "path") ?: "",
+                maxMatches = (long(args, "max") ?: 50L).toInt().coerceIn(1, 50)
+            )
+            "http.get" -> httpGet(string(args, "url") ?: "")
+            "http.post" -> httpPost(
+                url = string(args, "url") ?: "",
+                body = string(args, "body") ?: "",
+                contentType = string(args, "contentType") ?: "text/plain"
+            )
+            "memory.read" -> memoryRead(context, long(args, "limit") ?: 10L)
+            "memory.write" -> memoryWrite(
+                context = context,
+                content = string(args, "content") ?: "",
+                kind = string(args, "kind") ?: "note"
+            )
+            else -> ToolOutcome.fail("инструмент «${spec.name}» объявлен, но не подключён")
+        }
+    }
+
+    /** An allowlisted, read-only shell command runs without asking the person. */
+    private fun autoAllowed(spec: ToolSpec, args: JsonObject): Boolean {
+        if (spec.name != "shell.exec") return false
+        val backend = string(args, "backend") ?: "termux"
+        val command = string(args, "command") ?: return false
+        return SystemBridges.allowlisted(backend, command)
+    }
+
+    // -------------------------------------------------------------------- tools
+
+    private suspend fun hubStatus(context: ToolContext): ToolOutcome {
+        val counts = context.bridge.counts()
+        val payload = buildJsonObject {
+            put("agents", counts.agents)
+            put("tasks", counts.tasks)
+            put("messages", counts.messages)
+            put("projects", 1)
+        }
+        return ToolOutcome.ok("агентов ${counts.agents}, задач ${counts.tasks}, сообщений ${counts.messages}", payload.toString())
+    }
+
+    private suspend fun shellExec(context: ToolContext, args: JsonObject): ToolOutcome {
+        val command = string(args, "command")?.trim().orEmpty()
+        if (command.isEmpty()) return ToolOutcome.fail("пустая команда")
+        val backend = (string(args, "backend") ?: "termux").lowercase()
+        if (backend != "termux" && backend != "shizuku") {
+            return ToolOutcome.fail("backend должен быть termux или shizuku")
+        }
+        val list = stringList(args, "args")
+        val outcome = SystemBridges.execute(
+            kind = backend,
+            command = command,
+            args = list,
+            allowUnlisted = true
+        )
+        val text = outcome.message.trim()
+        return if (outcome.code in 200..299) {
+            ToolOutcome.ok("$backend: ${command} → код ${outcome.code}", text.ifBlank { "(пустой вывод)" })
+        } else {
+            ToolOutcome.fail(text.ifBlank { "мост вернул код ${outcome.code}" })
+        }
+    }
+
+    private suspend fun httpGet(url: String): ToolOutcome {
+        val safe = validateUrl(url) ?: return ToolOutcome.fail("нужен http(s)-адрес")
+        val client = HttpClientFactory.create()
+        return try {
+            val response = client.get(safe)
+            val body = response.bodyAsText().take(8_000)
+            if (response.status.isSuccess()) {
+                ToolOutcome.ok("HTTP ${response.status.value}", body)
+            } else {
+                ToolOutcome.fail("HTTP ${response.status.value}: ${body.take(500)}")
+            }
+        } catch (e: Exception) {
+            ToolOutcome.fail("запрос не удался: ${e.message ?: e.javaClass.simpleName}")
+        } finally {
+            client.close()
+        }
+    }
+
+    private suspend fun httpPost(url: String, body: String, contentType: String): ToolOutcome {
+        val safe = validateUrl(url) ?: return ToolOutcome.fail("нужен http(s)-адрес")
+        if (body.length > 64 * 1024) return ToolOutcome.fail("слишком большое тело запроса")
+        val client = HttpClientFactory.create()
+        return try {
+            val response = client.post(safe) {
+                contentType(ContentType.parse(contentType.ifBlank { "text/plain" }))
+                setBody(body)
+            }
+            val text = response.bodyAsText().take(8_000)
+            if (response.status.isSuccess()) {
+                ToolOutcome.ok("HTTP ${response.status.value}", text)
+            } else {
+                ToolOutcome.fail("HTTP ${response.status.value}: ${text.take(500)}")
+            }
+        } catch (e: Exception) {
+            ToolOutcome.fail("запрос не удался: ${e.message ?: e.javaClass.simpleName}")
+        } finally {
+            client.close()
+        }
+    }
+
+    private fun validateUrl(url: String): String? {
+        val trimmed = url.trim()
+        if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) return null
+        return trimmed
+    }
+
+    private suspend fun memoryRead(context: ToolContext, limit: Long): ToolOutcome {
+        val result = context.bridge.readNotebook(context.actor, limit.toString())
+        return if (result.isSuccess) ToolOutcome.ok("тетрадь прочитана", result.json)
+        else ToolOutcome.fail("тетрадь недоступна: HTTP ${result.code}")
+    }
+
+    private suspend fun memoryWrite(context: ToolContext, content: String, kind: String): ToolOutcome {
+        if (content.isBlank()) return ToolOutcome.fail("пустая запись")
+        val payload = buildJsonObject {
+            put("content", content)
+            put("kind", kind.ifBlank { "note" })
+        }
+        val result = context.bridge.appendMemory(context.actor, payload.toString())
+        return if (result.isSuccess) ToolOutcome.ok("запись добавлена", result.json)
+        else ToolOutcome.fail("запись не принята: ${result.json}")
+    }
+
+    // ------------------------------------------------------------------ helpers
+
+    private suspend fun journaled(
+        context: ToolContext,
+        spec: ToolSpec,
+        call: ToolCallRequest,
+        outcome: ToolOutcome
+    ): ToolOutcome {
+        ToolCallJournal.record(
+            tool = spec.name,
+            actor = context.actor,
+            projectId = context.projectId,
+            args = call.argumentsJson,
+            success = outcome.ok,
+            summary = outcome.summary,
+            error = outcome.error,
+            durationMs = 0
+        )
+        return outcome
+    }
+
+    private fun parseArgs(raw: String): JsonObject {
+        val text = raw.trim()
+        if (text.isEmpty()) return JsonObject(emptyMap())
+        val element = json.parseToJsonElement(text)
+        return element.jsonObject
+    }
+
+    private fun string(args: JsonObject, key: String): String? =
+        (args[key] as? JsonPrimitive)?.contentOrNull
+
+    private fun long(args: JsonObject, key: String): Long? =
+        (args[key] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
+
+    private fun bool(args: JsonObject, key: String): Boolean? =
+        (args[key] as? JsonPrimitive)?.contentOrNull?.toBooleanStrictOrNull()
+
+    private fun stringList(args: JsonObject, key: String): List<String> {
+        val array = args[key] as? JsonArray ?: return emptyList()
+        return array.mapNotNull { (it as? JsonPrimitive)?.contentOrNull }
+    }
+}

@@ -1,6 +1,10 @@
 package com.ridmark.agentbridgehub.core
 
+import com.ridmark.agentbridgehub.core.tools.AgentRuntime
+import com.ridmark.agentbridgehub.core.tools.ToolContext
+import com.ridmark.agentbridgehub.core.tools.ToolRegistry
 import com.ridmark.agentbridgehub.data.LlmStore
+import com.ridmark.agentbridgehub.data.ToolsPrefs
 import com.ridmark.agentbridgehub.data.Message
 import com.ridmark.agentbridgehub.network.ChatMessage
 import com.ridmark.agentbridgehub.network.ChatRequest
@@ -316,7 +320,7 @@ object AutoResponder {
         var last: Throwable? = null
         configs.forEach { config ->
             try {
-                return complete(config, messages(config))
+                return complete(bridge, agentId, config, messages(config))
             } catch (e: CancellationException) {
                 throw e
             } catch (t: Throwable) {
@@ -348,10 +352,45 @@ object AutoResponder {
         return LlmStore.responderConfigs()
     }
 
-    private suspend fun complete(config: LlmStore.Config, messages: List<ChatMessage>): Answer {
+    private suspend fun complete(
+        bridge: OrchestratorBridge,
+        agentId: String,
+        config: LlmStore.Config,
+        messages: List<ChatMessage>
+    ): Answer {
         val client = HttpClientFactory.create()
         return try {
-            val response = OpenAiCompatibleClient(config.asProviderConfig(), client).chat(
+            val api = OpenAiCompatibleClient(config.asProviderConfig(), client)
+            if (ToolsPrefs.enabled() && ToolRegistry.specs.isNotEmpty()) {
+                // Ф1: the agent may act. The loop is bounded, journals every call and stops on
+                // «СТОП ВСЁ»; a provider that rejects tools fails here and is retried without them
+                // below, so turning tools on can never make an otherwise working chat silent.
+                val context = ToolContext(
+                    bridge = bridge,
+                    actor = agentId,
+                    projectId = bridge.agentRecord(agentId)?.projectId.orEmpty()
+                )
+                try {
+                    val turn = AgentRuntime.run(
+                        config = config,
+                        messages = messages,
+                        context = context,
+                        chat = { request -> api.chat(request) },
+                        isCancelled = { TurnManager.isStopped() }
+                    )
+                    return Answer(
+                        text = turn.text,
+                        promptTokens = turn.promptTokens,
+                        completionTokens = turn.completionTokens,
+                        totalTokens = turn.totalTokens
+                    )
+                } catch (e: CancellationException) {
+                    throw e
+                } catch (e: Throwable) {
+                    HubLog.warn("llm", "инструменты недоступны, повтор без tools: ${e.message}")
+                }
+            }
+            val response = api.chat(
                 ChatRequest(
                     model = config.model,
                     messages = messages,
