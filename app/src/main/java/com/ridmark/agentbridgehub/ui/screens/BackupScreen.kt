@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.ExperimentalMaterial3Api
@@ -34,7 +35,6 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.ridmark.agentbridgehub.core.Backup
-import com.ridmark.agentbridgehub.core.HubLog
 import com.ridmark.agentbridgehub.data.AppDatabase
 import java.io.File
 import java.text.SimpleDateFormat
@@ -65,6 +65,7 @@ fun BackupScreen(database: AppDatabase, onBack: () -> Unit) {
     // устройстве не пересчитывал список после экспорта — новый архив появлялся только после
     // повторного входа на экран.
     var backups by remember { mutableStateOf(emptyList<File>()) }
+    val listState = rememberLazyListState()
     var pending by remember { mutableStateOf(false) }
     LaunchedEffect(version) {
         backups = listBackups(context)
@@ -153,30 +154,13 @@ fun BackupScreen(database: AppDatabase, onBack: () -> Unit) {
                                 { "Копия создана: ${it.name} (${sizeText(it.length())})" },
                                 { "Копия не создана: ${it.message}" }
                             )
-                            // Живой тест показал: перезапуск LaunchedEffect(version) из корутины
-                            // не приводил к перечитыванию папки. Список обновляем явно; если
-                            // листинг всё ещё не видит только что созданный файл, показываем его
-                            // из результата экспорта — это настоящий файл в filesDir/backups.
-                            result.getOrNull()?.let { created ->
-                                val (refreshed, seen, dirCount) = withContext(Dispatchers.IO) {
-                                    val listed = reloadBackups(context, created.name)
-                                    Triple(
-                                        listed,
-                                        listed.any { it.name == created.name },
-                                        File(context.filesDir, "backups").listFiles()?.size ?: -1
-                                    )
-                                }
-                                HubLog.info(
-                                    "backup",
-                                    "экспорт ${created.name}: файл на диске=${created.isFile} " +
-                                        "(${created.length()} Б), записей в каталоге=$dirCount, " +
-                                        "в списке виден=$seen"
-                                )
-                                backups = if (seen) refreshed else {
-                                    HubLog.warn("backup", "новая копия не видна листингу — показываю из результата экспорта")
-                                    (listOf(created) + refreshed).distinctBy { it.name }
-                                        .sortedByDescending { it.lastModified() }
-                                }
+                            // Данные списка обновлялись и раньше: живой тест показал, что новая
+                            // копия оказывалась ВЫШЕ видимой области — LazyColumn с ключами
+                            // удерживает прокрутку на прежней первой строке. Поэтому после
+                            // экспорта явно прокручиваем список к началу (новая копия — первая).
+                            result.getOrNull()?.let {
+                                backups = withContext(Dispatchers.IO) { listBackups(context) }
+                                listState.scrollToItem(0)
                             }
                             pending = Backup.hasPendingImport(context)
                             version++
@@ -207,7 +191,7 @@ fun BackupScreen(database: AppDatabase, onBack: () -> Unit) {
                     modifier = Modifier.padding(top = 16.dp)
                 )
             } else {
-                LazyColumn(Modifier.fillMaxSize()) {
+                LazyColumn(state = listState, modifier = Modifier.fillMaxSize()) {
                     items(backups, key = { it.name }) { file ->
                         Card(Modifier.fillMaxWidth().padding(vertical = 5.dp)) {
                             Column(Modifier.padding(10.dp)) {
@@ -238,22 +222,6 @@ private fun listBackups(context: Context): List<File> =
         ?.filter { it.isFile && it.name.endsWith(".zip") }
         ?.sortedByDescending { it.lastModified() }
         .orEmpty()
-
-/**
- * Перечитывает папку копий, а если передан [expected] — ждёт, пока этот файл станет виден
- * листингу (до ~1.2 с). Вызывать с IO-потока: внутри есть Thread.sleep.
- */
-private fun reloadBackups(context: Context, expected: String? = null): List<File> {
-    var list = listBackups(context)
-    if (expected == null) return list
-    var attempt = 0
-    while (list.none { it.name == expected } && attempt < 12) {
-        Thread.sleep(250)
-        list = listBackups(context)
-        attempt++
-    }
-    return list
-}
 
 private fun formatDate(millis: Long): String =
     SimpleDateFormat("dd.MM.yyyy HH:mm", Locale.getDefault()).format(Date(millis))
