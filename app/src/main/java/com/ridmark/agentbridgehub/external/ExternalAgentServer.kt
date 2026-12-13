@@ -1247,8 +1247,8 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
         // можно; файлы хаба, настройки, мосты и решения — нет.
         val owner = requireBridge()?.agentByKey(hubKey.orEmpty())
         if (owner?.scope == "agent") {
-            val path = request.uri.substringBefore('?')
-            val method = request.httpMethod.value
+            val path = request.local.uri.substringBefore('?')
+            val method = request.local.method.value
             val scopedOut = path.startsWith("/api/v1/config") ||
                 path.startsWith("/config") ||
                 path.startsWith("/api/v1/files") || path.startsWith("/files") ||
