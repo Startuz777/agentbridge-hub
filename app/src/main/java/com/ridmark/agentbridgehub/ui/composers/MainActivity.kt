@@ -60,6 +60,7 @@ import com.ridmark.agentbridgehub.ui.screens.VoiceScreen
 
 import com.ridmark.agentbridgehub.ui.screens.SettingsMenuScreen
 import com.ridmark.agentbridgehub.ui.screens.LogsScreen
+import com.ridmark.agentbridgehub.ui.screens.ToolJournalScreen
 import com.ridmark.agentbridgehub.ui.screens.StorageScreen
 import com.ridmark.agentbridgehub.data.ThemePrefs
 import com.ridmark.agentbridgehub.ui.theme.AgentBridgeHubTheme
