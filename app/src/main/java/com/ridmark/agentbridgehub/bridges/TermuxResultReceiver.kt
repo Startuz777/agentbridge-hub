@@ -22,8 +22,11 @@ class TermuxResultReceiver : BroadcastReceiver() {
         val stdout = bundle?.getString(KEY_STDOUT).orEmpty()
         val stderr = bundle?.getString(KEY_STDERR).orEmpty()
         val exitCode = bundle?.getInt(KEY_EXIT_CODE, -1) ?: -1
-        val err = bundle?.getInt(KEY_ERR, 0) ?: 0
+        val err = bundle?.getInt(KEY_ERR, -1) ?: -1
         val errmsg = bundle?.getString(KEY_ERRMSG).orEmpty()
+        // Termux при успехе кладёт err = -1 (живая проверка: `whoami` → «exit=0 err=-1»).
+        // Ноль и минус один — это «ошибки нет»; любое другое значение — настоящий отказ терминала.
+        val errOk = err == -1 || err == 0
         HubLog.info(
             "bridges",
             "Termux вернул результат: exit=$exitCode err=$err" +
@@ -31,7 +34,7 @@ class TermuxResultReceiver : BroadcastReceiver() {
         )
         SystemBridges.deliverTermuxResult(
             SystemBridges.Outcome(
-                code = if (err != 0 || (exitCode != 0 && stderr.isBlank())) 500 else 200,
+                code = if (exitCode == 0 && errOk) 200 else 500,
                 message = formatMessage(stdout, stderr, exitCode, errmsg)
             )
         )

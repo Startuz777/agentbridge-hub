@@ -80,11 +80,13 @@ fun BackupScreen(database: AppDatabase, onBack: () -> Unit) {
                         context.contentResolver.openInputStream(uri)?.use { input ->
                             staged.outputStream().use { input.copyTo(it) }
                         } ?: error("не удалось открыть файл")
-                        Backup.stageImport(context, staged)
+                        // stageImport уже возвращает Result — вторым runCatching его нельзя оборачивать,
+                        // иначе в UI печатается «Success(...)» вместо текста.
+                        Backup.stageImport(context, staged).getOrThrow()
                     }
                 }
                 busy = false
-                status = result.fold({ "$it — нажмите «Перезапустить»" }, { "Архив не принят: ${it.message}" })
+                status = result.fold({ it }, { "Архив не принят: ${it.message}" })
                 version++
             }
         }
@@ -109,11 +111,12 @@ fun BackupScreen(database: AppDatabase, onBack: () -> Unit) {
                     confirmImport = null
                     if (file != null) scope.launch {
                         busy = true
+                        // stageImport возвращает Result<String>: разворачиваем в строку, чтобы UI её показал.
                         val result = withContext(Dispatchers.IO) {
-                            runCatching { Backup.stageImport(context, file) }
+                            runCatching { Backup.stageImport(context, file).getOrThrow() }
                         }
                         busy = false
-                        status = result.fold({ "$it — нажмите «Перезапустить»" }, { "Не удалось: ${it.message}" })
+                        status = result.fold({ it }, { "Не удалось: ${it.message}" })
                         version++
                     }
                 }) { Text("Восстановить") }
