@@ -192,17 +192,15 @@ object AgentRuntime {
         )
     }
 
-    private companion object {
-        /**
-         * Models otherwise answer "я не имею доступа к инструментам" even when the tools are
-         * attached: without an explicit instruction most of them never emit a tool call.
-         */
-        const val TOOL_INSTRUCTION =
-            "You have function-calling tools. If the user asks for an action or a fact a tool " +
-                "can provide (files, hub state, shell command, Android UI), call that tool " +
-                "instead of answering that you have no access. Tool arguments are a JSON object. " +
-                "After the tool result, answer the user briefly and factually."
-    }
+    /**
+     * Models otherwise answer "я не имею доступа к инструментам" even when the tools are
+     * attached: without an explicit instruction most of them never emit a tool call.
+     */
+    private const val TOOL_INSTRUCTION =
+        "You have function-calling tools. If the user asks for an action or a fact a tool " +
+            "can provide (files, hub state, shell command, Android UI), call that tool " +
+            "instead of answering that you have no access. Tool arguments are a JSON object. " +
+            "After the tool result, answer the user briefly and factually."
 
     private fun reasoningNote(message: ChatMessage): String =
         if (message.reasoning.isNullOrBlank()) ""
