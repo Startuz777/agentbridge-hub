@@ -28,8 +28,6 @@ object Planner {
         lastTick = now
 
         val due = runCatching { PlannerPrefs.due(now) }.getOrDefault(emptyList())
-        if (due.isEmpty()) return
-
         val bridge = runCatching {
             AgentBridgeHubApplication.getInstance()?.let { OrchestratorBridge(it.database()) }
         }.getOrNull()
@@ -37,6 +35,13 @@ object Planner {
             HubLog.warn("planner", "оркестратор недоступен — расписания ждут")
             return
         }
+
+        // Ожидание внешних участников комнат проверяется на том же тике (Ф4.2): иначе тикать
+        // пришлось бы вторым таймером в службе.
+        runCatching { RoomWatch.tick(bridge) }
+            .onFailure { HubLog.warn("room", "проверка ожиданий не прошла: ${'$'}{it.message}") }
+
+        if (due.isEmpty()) return
 
         due.forEach { schedule ->
             val taskId = "task-sch-" + schedule.id.takeLast(8) + "-" + (now / 60_000L)

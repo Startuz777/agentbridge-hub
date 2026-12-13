@@ -12,6 +12,8 @@ import android.content.Context
 object TurnPrefs {
 
     private const val PREFS = "hub_turn"
+    private const val KEY_ROOM_WAIT = "room_wait_minutes"
+    private const val DEFAULT_ROOM_WAIT = 5
     private const val KEY_REPLIES = "max_agent_replies"
 
     /** Same value the constant had, so an existing installation behaves identically. */
@@ -33,5 +35,16 @@ object TurnPrefs {
 
     fun setMaxAgentReplies(value: Int) {
         prefs()?.edit()?.putInt(KEY_REPLIES, value.coerceIn(MIN_REPLIES, MAX_REPLIES))?.apply()
+    }
+
+    /**
+     * Сколько минут комната ждёт внешнего участника, прежде чем сказать человеку (Ф4.2).
+     * Ноль — не ждать вовсе; верхняя граница в час, чтобы «ожидание» не превращалось в забытьё.
+     */
+    fun roomWaitMinutes(): Int =
+        (prefs()?.getInt(KEY_ROOM_WAIT, DEFAULT_ROOM_WAIT) ?: DEFAULT_ROOM_WAIT).coerceIn(0, 60)
+
+    fun setRoomWaitMinutes(value: Int) {
+        prefs()?.edit()?.putInt(KEY_ROOM_WAIT, value.coerceIn(0, 60))?.apply()
     }
 }

@@ -1195,6 +1195,14 @@ private fun wordLine(
     floor == null -> "Слово: —"
     floor.waitingForHuman ->
         "Слово: ждёт ответа человека (${floor.agentReplies} реплик агентов подряд)"
+    floor.expecting.isNotEmpty() ->
+        "Слово: ждём ответа ${floor.expecting.joinToString(", ")}" +
+            if (floor.expectUntil > 0) {
+                val left = ((floor.expectUntil - System.currentTimeMillis()) / 1000).coerceAtLeast(0)
+                " — ${left / 60} мин ${left % 60} с, потом эскалация человеку"
+            } else {
+                ""
+            }
     floor.agentReplies == 0 -> "Слово: у человека — агенты ещё не отвечали"
     else -> "Слово: у агентов — ${floor.agentReplies} из " +
         "${com.ridmark.agentbridgehub.data.TurnPrefs.maxAgentReplies()} реплик подряд" +

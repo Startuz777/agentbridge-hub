@@ -786,6 +786,12 @@ class OrchestratorBridge(private val db: AppDatabase) {
             )
 
         val members = runCatching { db.agentGroupDao().members(groupId) }.getOrDefault(emptyList())
+        // Ф4.2: после записи в комнату внешние участники попадают под ожидание — если не
+        // ответят до срока, комната сама скажет человеку (RoomWatch.tick).
+        val externalMembers = members.mapNotNull { member ->
+            val record = runCatching { db.agentKeyDao().getByAgentId(member.agentId) }.getOrNull()
+            record?.agentId?.takeIf { !AgentEngines.isBuiltin(it) }
+        }
         val roomTaskId = roomTaskId(groupId)
         val now = Instant.now()
 
@@ -871,6 +877,14 @@ class OrchestratorBridge(private val db: AppDatabase) {
             )
             delivered++
         }
+
+        // Ф4.2: ответ внешнего участника снимает его из ожидания, а остальные, наоборот,
+        // попадают под новый срок — эскалация считается от последней реплики в комнате.
+        if (!AgentEngines.isBuiltin(sender) && sender.startsWith("agent-")) {
+            RoomWatch.satisfied(groupId, sender)
+        }
+        val stillExpected = externalMembers.filter { it != sender }
+        if (stillExpected.isNotEmpty()) RoomWatch.expect(groupId, stillExpected)
 
         return HubResult.accepted(
             buildString {
@@ -1067,7 +1081,10 @@ class OrchestratorBridge(private val db: AppDatabase) {
         val waitingForHuman: Boolean,
         val members: List<RoomMemberFloor>,
         /** Комната на паузе (Ф4.2) — отдельно от hub-wide [stopped], чтобы панель сказала почему. */
-        val paused: Boolean = false
+        val paused: Boolean = false,
+        /** Внешние участники, ответа которых комната ждёт, и срок ожидания (Ф4.2). */
+        val expecting: List<String> = emptyList(),
+        val expectUntil: Long = 0L
     )
 
     /**
@@ -1082,6 +1099,8 @@ class OrchestratorBridge(private val db: AppDatabase) {
             roomId = groupId,
             stopped = TurnManager.isStopped(),
             paused = com.ridmark.agentbridgehub.data.RoomPrefs.isRoomPaused(groupId),
+            expecting = RoomWatch.pending(groupId)?.agents?.toList().orEmpty(),
+            expectUntil = RoomWatch.pending(groupId)?.deadline ?: 0L,
             agentReplies = turn.agentReplies,
             lastAgent = turn.lastAgent,
             waitingForHuman = turn.waitingForHuman,

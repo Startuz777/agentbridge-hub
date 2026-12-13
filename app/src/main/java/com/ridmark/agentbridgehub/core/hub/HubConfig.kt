@@ -5,6 +5,7 @@ import com.ridmark.agentbridgehub.core.tools.ToolOutcome
 import com.ridmark.agentbridgehub.data.NetworkPrefs
 import com.ridmark.agentbridgehub.data.ThemePrefs
 import com.ridmark.agentbridgehub.data.ToolsPrefs
+import com.ridmark.agentbridgehub.data.TurnPrefs
 import com.ridmark.agentbridgehub.data.VoicePrefs
 
 /**
@@ -44,6 +45,19 @@ object HubConfig {
                     true
                 } else {
                     false
+                }
+            }),
+        Key("turn.room_wait_minutes", "Сколько минут комната ждёт внешнего участника (0 — не ждать)",
+            ToolRisk.LOW,
+            { TurnPrefs.roomWaitMinutes().toString() },
+            { value ->
+                val minutes = value.trim().toIntOrNull()
+                when {
+                    minutes == null || minutes !in 0..60 -> false
+                    else -> {
+                        TurnPrefs.setRoomWaitMinutes(minutes)
+                        true
+                    }
                 }
             }),
         Key("theme.mode", "Тема: system / dark / light", ToolRisk.LOW,
