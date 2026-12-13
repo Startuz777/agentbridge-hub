@@ -1,23 +1,36 @@
-# HANDOFF — AgentBridge Hub (после итерации Commit 46)
+# HANDOFF — AgentBridge Hub (после итерации Commit 47)
 
-**Состояние:** v1.0.83 (build 84), HEAD `a114d49`, CI run 49073909180 — success, APK установлен, `/health` = agents:3, tasks:3, messages:15.
+**Состояние:** v1.0.87 (build 88), HEAD `1e3697b`, CI run 49087507246 — success,
+APK установлен на устройство, `/health` = agents:3, tasks:3, messages:15.
 
 ## Что закрыто в этой итерации
-Файлы (`FileVault`, `/files`), мосты (`SystemBridges`, `/bridges`), режим биндинга (`NetworkPrefs`), «СТОП ВСЁ» в уведомлении, решения (`DECISIONS.md`, `/decisions`), компакция (`isArchived`, БД v12, `/compact`), лимит ходов (`TurnPrefs`), голос (`VoiceEngine`).
+- `data/VoicePrefs.kt` — `ocrAuto` (по умолчанию вкл.) и `ttsMode` off/button/auto; инициализация в `AgentBridgeHubApplication`.
+- `ui/screens/VoiceScreen.kt` — «Голос и распознавание»: тумблер авто-OCR, три режима TTS, «Проверить синтез»
+  (реальный вызов `VoiceEngine.speak`, честный результат), «Остановить озвучку».
+- `SettingsMenuScreen` — строка «Голос и распознавание» с подзаголовком из текущих значений; `MainActivity` — `section == "voice"`.
+- `ChatScreen` — при `off` кнопка «🔊» не показывается; при `auto` каждый новый ответ агента читается один раз
+  (базовая линия по `lastMessageId`, история при входе в чат не озвучивается).
+- `OrchestratorBridge` — авто-OCR при загрузке только при включённом `ocrAuto`; ленивое распознавание сохранено.
+
+## Проверено вживую (v1.0.87, versionCode=88)
+`/health` после установки цел; строка меню и экран открываются; «Проверить синтез» → «Фраза отправлена в синтезатор»;
+переключение авто-OCR меняет описание; режим «Выключена» → в чате 0 вхождений «🔊», режим «По кнопке» → «🔊» вернулись;
+настройки переживают force-stop.
 
 ## Что осталось
-
-1. **exec через Shizuku** — подключить `dev.rikka.shizuku:api`, запрос разрешения, `/bridges/execute` для `shizuku`
+1. **Авто-озвучка (`auto`)** — проверить на реальном новом ответе встроенного агента (сейчас отвечает «внешний агент»).
+2. **exec через Shizuku** — подключить `dev.rikka.shizuku:api`, запрос разрешения, `/bridges/execute` для `shizuku`
    (сейчас 501 «только обнаружение»).
-2. **`/api/v1/projects/{pid}/…`** — совместимые алиасы поверх плоских маршрутов (§5), если нужен внешний SDK-контракт.
-3. **Backup export/import** — zip с `VACUUM INTO` снимком БД + `filesDir/memory` + `attachments`, импорт требует перезапуска.
-4. **Настройки OCR/TTS** — переключатель авто-OCR, режим TTS «авто-сводка» (сейчас только кнопка «🔊»).
-5. **Мост Tasker** — сейчас broadcast отправляется, приём не подтверждён (501 при отсутствии Tasker).
+3. **`/api/v1/projects/{pid}/…`** — совместимые алиасы поверх плоских маршрутов (§5).
+4. **Backup export/import** — zip с `VACUUM INTO` снимком БД + `filesDir/memory` + `attachments`.
+5. **Мост Tasker** — приём не подтверждён (501 при отсутствии Tasker).
 
 ## Правила (обязательные)
 - CI не ждать в цикле: `minis-scheduled create --after 4m`, проверять по срабатыванию.
-- **Не пушить, пока идёт прогон CI** — иначе шаг «Commit version bump» падает с `fetch first` (проверено дважды).
-- State-файлы и отчёт — только после `conclusion == success`.
-- Сообщения коммитов писать через `git commit -F -` (обратные кавычки в `-m` ломает sh).
+- **Не пушить, пока идёт прогон CI** — иначе шаг авто-bump падает с `fetch first`.
+- State-файлы и отчёт — только при `conclusion == success`.
+- Сообщения коммитов писать через `git commit -F -`.
 - После UI-теста — HOME; поворот экрана не менять.
-- Живой UI-ввод: `android-a11y-cli ui dump` → свежий `nodeId` → тап; текст кириллицей через `android-a11y-cli input text --node`.
+- Проверять типы **перед** пушем: локальной сборки нет, цена ошибки ~5 минут CI.
+  В частности: labeled lambda (`foo@{ … }`) в позиции значения внутри `if/else` не компилируется —
+  выносить в типизированную локальную переменную.
