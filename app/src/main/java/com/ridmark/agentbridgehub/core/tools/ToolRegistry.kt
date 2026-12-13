@@ -137,6 +137,34 @@ object ToolRegistry {
             category = "fs"
         ),
         ToolSpec(
+            name = "fs.mkdir",
+            description = "Создать папку в рабочей папке хаба (вместе с родителями)",
+            parameters = objectSchema(listOf("path")) {
+                putJsonObject("path") { put("type", "string"); put("description", "путь относительно рабочей папки") }
+            },
+            risk = ToolRisk.LOW,
+            category = "fs"
+        ),
+        ToolSpec(
+            name = "fs.move",
+            description = "Переименовать или перенести файл/папку внутри рабочей папки",
+            parameters = objectSchema(listOf("from", "to")) {
+                putJsonObject("from") { put("type", "string") }
+                putJsonObject("to") { put("type", "string") }
+            },
+            risk = ToolRisk.MEDIUM,
+            category = "fs"
+        ),
+        ToolSpec(
+            name = "fs.delete",
+            description = "Удалить файл или папку со всем содержимым (необратимо)",
+            parameters = objectSchema(listOf("path")) {
+                putJsonObject("path") { put("type", "string") }
+            },
+            risk = ToolRisk.HIGH,
+            category = "fs"
+        ),
+        ToolSpec(
             name = "fs.search",
             description = "Поиск подстроки по файлам рабочей папки",
             parameters = objectSchema(listOf("pattern")) {
@@ -414,6 +442,12 @@ object ToolRegistry {
                 append = bool(args, "append") ?: false
             )
             "fs.list" -> Workspace.list(string(args, "path") ?: "")
+            "fs.mkdir" -> Workspace.mkdir(string(args, "path") ?: "")
+            "fs.move" -> Workspace.move(
+                from = string(args, "from") ?: "",
+                to = string(args, "to") ?: ""
+            )
+            "fs.delete" -> Workspace.delete(string(args, "path") ?: "")
             "fs.search" -> Workspace.search(
                 needle = string(args, "pattern") ?: "",
                 path = string(args, "path") ?: "",

@@ -111,6 +111,55 @@ object Workspace {
         return ToolOutcome.ok("файлов: ${children.size} в ${path.ifBlank { "/" }}", text)
     }
 
+    /** Creates a folder (with parents) inside the workspace. */
+    fun mkdir(path: String): ToolOutcome {
+        val dir = resolve(path) ?: return ToolOutcome.fail("путь вне рабочей папки: $path")
+        if (dir.exists()) {
+            return if (dir.isDirectory) ToolOutcome.ok("папка уже есть: $path", "ok: $path")
+            else ToolOutcome.fail("там уже файл: $path")
+        }
+        return if (dir.mkdirs() || dir.isDirectory) {
+            ToolOutcome.ok("папка создана: $path", "ok: $path")
+        } else {
+            ToolOutcome.fail("не удалось создать папку: $path")
+        }
+    }
+
+    /**
+     * Removes a file or a folder with everything inside it.
+     *
+     * The workspace root itself is never deleted: `resolve("")` hands back the root, and wiping
+     * the sandbox from a tool call is not something a model should be able to do in one step.
+     */
+    fun delete(path: String): ToolOutcome {
+        val base = root ?: return ToolOutcome.fail("рабочая папка не инициализирована")
+        val target = resolve(path) ?: return ToolOutcome.fail("путь вне рабочей папки: $path")
+        if (target.canonicalPath == base.canonicalPath) return ToolOutcome.fail("нельзя удалить корень рабочей папки")
+        if (!target.exists()) return ToolOutcome.fail("нечего удалять: $path")
+        val removed = if (target.isDirectory) target.walkTopDown().count() else 1
+        val kind = if (target.isDirectory) "папка" else "файл"
+        return if (target.deleteRecursively()) {
+            ToolOutcome.ok("удалено: $path ($kind, $removed)", "ok: $path")
+        } else {
+            ToolOutcome.fail("не удалось удалить: $path")
+        }
+    }
+
+    /** Renames or moves a file/folder; the destination is created inside the same sandbox. */
+    fun move(from: String, to: String): ToolOutcome {
+        val source = resolve(from) ?: return ToolOutcome.fail("путь вне рабочей папки: $from")
+        val target = resolve(to) ?: return ToolOutcome.fail("путь вне рабочей папки: $to")
+        if (!source.exists()) return ToolOutcome.fail("нечего переносить: $from")
+        if (target.exists() && !target.isDirectory) return ToolOutcome.fail("назначение уже занято: $to")
+        target.parentFile?.mkdirs()
+        val destination = if (target.isDirectory) File(target, source.name) else target
+        return if (source.renameTo(destination)) {
+            ToolOutcome.ok("перемещено: $from → $to", "ok: $to")
+        } else {
+            ToolOutcome.fail("не удалось переместить: $from → $to")
+        }
+    }
+
     /** Literal (not regex) search across the workspace, bounded in files and matches. */
     fun search(needle: String, path: String = "", maxMatches: Int = 50): ToolOutcome {
         if (needle.isEmpty()) return ToolOutcome.fail("пустой поисковый запрос")

@@ -10,11 +10,13 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -24,12 +26,14 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.ridmark.agentbridgehub.core.tools.Workspace
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import java.io.File
 
@@ -38,8 +42,8 @@ import java.io.File
  *
  * Экран показывает ровно то, что лежит в `filesDir/workspace` — тот же корень и та же защита
  * путей, что у инструментов ([Workspace.resolve]), поэтому «агент не видит файл» перестаёт быть
- * загадкой: человек смотрит туда же. Редактирование здесь ручное; запись агента видна после
- * «Обновить».
+ * загадкой: человек смотрит туда же. Человек здесь создаёт, редактирует и удаляет файлы теми же
+ * функциями [Workspace], что и агент, поэтому UI и инструменты не расходятся в поведении.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -48,8 +52,15 @@ fun WorkspaceScreen(onBack: () -> Unit) {
     var entries by remember { mutableStateOf<List<Entry>>(emptyList()) }
     var opened by remember { mutableStateOf<File?>(null) }
     var openedText by remember { mutableStateOf("") }
+    var editing by remember { mutableStateOf(false) }
+    var draft by remember { mutableStateOf("") }
     var status by remember { mutableStateOf<String?>(null) }
     var refresh by remember { mutableStateOf(0) }
+    var newFile by remember { mutableStateOf(false) }
+    var newFolder by remember { mutableStateOf(false) }
+    var draftName by remember { mutableStateOf("") }
+    var pendingDelete by remember { mutableStateOf<Entry?>(null) }
+    val scope = rememberCoroutineScope()
 
     suspend fun reload(target: String = path) {
         val listed = withContext(Dispatchers.IO) { readDir(target) }
@@ -58,6 +69,15 @@ fun WorkspaceScreen(onBack: () -> Unit) {
     }
 
     LaunchedEffect(Unit) { reload("") }
+
+    /** Runs a workspace mutation off the UI thread and reports what actually happened. */
+    fun mutate(block: () -> com.ridmark.agentbridgehub.core.tools.ToolOutcome) {
+        scope.launch {
+            val result = withContext(Dispatchers.IO) { block() }
+            status = if (result.ok) result.summary else "ошибка: ${result.error ?: result.summary}"
+            refresh++
+        }
+    }
 
     Scaffold(topBar = {
         TopAppBar(title = { Text("Рабочее пространство") })
@@ -72,16 +92,23 @@ fun WorkspaceScreen(onBack: () -> Unit) {
                 )
                 TextButton(onClick = {
                     opened = null
+                    editing = false
                     val parent = path.substringBeforeLast('/', "")
                     path = parent
-                    // `reload` is suspend; a plain click cannot call it, so the effect below re-runs.
                 }) { Text("Вверх") }
                 TextButton(onClick = { refresh++ }) { Text("Обновить") }
             }
-            TextButton(onClick = {
-                opened = null
-                path = ""
-            }) { Text("В корень") }
+            Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
+                TextButton(onClick = { opened = null; path = "" }) { Text("В корень") }
+                TextButton(onClick = {
+                    draftName = ""
+                    newFile = true
+                }) { Text("＋ Файл") }
+                TextButton(onClick = {
+                    draftName = ""
+                    newFolder = true
+                }) { Text("＋ Папка") }
+            }
 
             if (opened == null) {
                 if (status != null) {
@@ -98,27 +125,34 @@ fun WorkspaceScreen(onBack: () -> Unit) {
                     )
                 }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                    items(entries) { entry ->
+                    items(entries, key = { it.name }) { entry ->
                         Card(
                             colors = CardDefaults.cardColors(
                                 containerColor = MaterialTheme.colorScheme.surfaceVariant
                             ),
-                            modifier = Modifier.fillMaxWidth().clickable {
-                                if (entry.isDir) {
-                                    path = if (path.isEmpty()) entry.name else "$path/${entry.name}"
-                                } else {
-                                    opened = entry.file
-                                }
-                            }
+                            modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(Modifier.padding(10.dp)) {
-                                Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Row(Modifier.padding(horizontal = 10.dp, vertical = 6.dp)) {
+                                Row(
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    modifier = Modifier.weight(1f).clickable {
+                                        if (entry.isDir) {
+                                            path = if (path.isEmpty()) entry.name else "$path/${entry.name}"
+                                        } else {
+                                            editing = false
+                                            opened = entry.file
+                                        }
+                                    }
+                                ) {
                                     Text(if (entry.isDir) "📁" else "📄")
                                     Text(entry.name, style = MaterialTheme.typography.bodyMedium,
                                         modifier = Modifier.weight(1f))
                                     Text(entry.size, style = MaterialTheme.typography.labelSmall,
                                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                                 }
+                                // Deleting is a human action here and a HIGH-risk tool for an
+                                // agent: both ask first, so a stray tap cannot wipe a project.
+                                TextButton(onClick = { pendingDelete = entry }) { Text("🗑") }
                             }
                         }
                     }
@@ -127,29 +161,117 @@ fun WorkspaceScreen(onBack: () -> Unit) {
                 val file = opened!!
                 Text(file.name, style = MaterialTheme.typography.titleSmall)
                 HorizontalDivider(Modifier.padding(vertical = 6.dp))
-                LazyColumn(Modifier.weight(1f)) {
-                    item {
-                        Text(
-                            openedText,
-                            fontFamily = FontFamily.Monospace,
-                            style = MaterialTheme.typography.bodySmall,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .background(MaterialTheme.colorScheme.surfaceVariant)
-                                .padding(8.dp)
-                        )
+                if (editing) {
+                    OutlinedTextField(
+                        value = draft,
+                        onValueChange = { draft = it },
+                        modifier = Modifier.fillMaxWidth().weight(1f),
+                        textStyle = MaterialTheme.typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                        label = { Text("содержимое файла") }
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        TextButton(onClick = {
+                            editing = false
+                            draft = openedText
+                        }) { Text("Отмена") }
+                        TextButton(onClick = {
+                            val rel = relativeOf(file)
+                            val content = draft
+                            mutate { Workspace.write(rel, content) }
+                            editing = false
+                        }) { Text("Сохранить") }
+                    }
+                } else {
+                    LazyColumn(Modifier.weight(1f)) {
+                        item {
+                            Text(
+                                openedText,
+                                fontFamily = FontFamily.Monospace,
+                                style = MaterialTheme.typography.bodySmall,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .background(MaterialTheme.colorScheme.surfaceVariant)
+                                    .padding(8.dp)
+                            )
+                        }
+                    }
+                    Row {
+                        TextButton(onClick = { opened = null }) { Text("Закрыть") }
+                        TextButton(onClick = {
+                            draft = openedText
+                            editing = true
+                        }) { Text("Изменить") }
                     }
                 }
-                TextButton(onClick = { opened = null }) { Text("Закрыть") }
+            }
+            if (status != null && opened != null) {
+                Text(status!!, style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
         }
+    }
+
+    if (newFile || newFolder) {
+        val folder = newFolder
+        AlertDialog(
+            onDismissRequest = { newFile = false; newFolder = false },
+            title = { Text(if (folder) "Новая папка" else "Новый файл") },
+            text = {
+                Column {
+                    Text("в /$path")
+                    OutlinedTextField(
+                        value = draftName,
+                        onValueChange = { draftName = it },
+                        label = { Text("имя") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    val name = draftName.trim()
+                    val rel = if (path.isEmpty()) name else "$path/$name"
+                    val isFolder = folder
+                    newFile = false
+                    newFolder = false
+                    if (name.isNotEmpty()) {
+                        mutate { if (isFolder) Workspace.mkdir(rel) else Workspace.write(rel, "") }
+                    }
+                }) { Text("Создать") }
+            },
+            dismissButton = {
+                TextButton(onClick = { newFile = false; newFolder = false }) { Text("Отмена") }
+            }
+        )
+    }
+
+    val toDelete = pendingDelete
+    if (toDelete != null) {
+        val rel = if (path.isEmpty()) toDelete.name else "$path/${toDelete.name}"
+        AlertDialog(
+            onDismissRequest = { pendingDelete = null },
+            title = { Text("Удалить ${if (toDelete.isDir) "папку" else "файл"}?") },
+            text = {
+                Text("$rel будет удалён без корзины. Это действие увидит и агент.")
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pendingDelete = null
+                    mutate { Workspace.delete(rel) }
+                }) { Text("Удалить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { pendingDelete = null }) { Text("Отмена") }
+            }
+        )
     }
 
     // Folder navigation and file opening are driven by state, so one effect handles both.
     LaunchedEffect(path, refresh) {
         if (opened == null) reload(path)
     }
-    LaunchedEffect(opened) {
+    LaunchedEffect(opened, refresh) {
         val file = opened ?: return@LaunchedEffect
         val read = withContext(Dispatchers.IO) {
             runCatching { Workspace.read(relativeOf(file)) }.getOrNull()
@@ -159,6 +281,7 @@ fun WorkspaceScreen(onBack: () -> Unit) {
             read.ok -> read.detail
             else -> read.error ?: read.summary
         }
+        if (!editing) draft = openedText
         status = if (read?.ok == true) read.summary else null
     }
 }
