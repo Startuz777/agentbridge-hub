@@ -24,6 +24,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -59,8 +60,15 @@ fun BackupScreen(database: AppDatabase, onBack: () -> Unit) {
     var status by remember { mutableStateOf<String?>(null) }
     var confirmRestore by remember { mutableStateOf<File?>(null) }
     var confirmImport by remember { mutableStateOf<File?>(null) }
-    val backups = remember(version) { listBackups(context) }
-    val pending = remember(version) { Backup.hasPendingImport(context) }
+    // Список читаем в состоянии и обновляем из LaunchedEffect(version): remember(version) на живом
+    // устройстве не пересчитывал список после экспорта — новый архив появлялся только после
+    // повторного входа на экран.
+    var backups by remember { mutableStateOf(emptyList<File>()) }
+    var pending by remember { mutableStateOf(false) }
+    LaunchedEffect(version) {
+        backups = listBackups(context)
+        pending = Backup.hasPendingImport(context)
+    }
 
     val picker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocument()) { uri ->
         if (uri != null) {

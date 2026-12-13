@@ -24,7 +24,7 @@ import java.util.concurrent.ConcurrentHashMap
 object ApprovalGate {
 
     /** How long a call waits for the human before the runtime treats it as refused. */
-    const val DEFAULT_TIMEOUT_SEC = 90L
+    const val DEFAULT_TIMEOUT_SEC = 180L
 
     data class Pending(
         val id: String,
