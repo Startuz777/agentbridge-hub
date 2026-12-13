@@ -32,6 +32,9 @@ class HubAccessibilityService : AccessibilityService() {
         /** True when the person has enabled the service in system settings. */
         fun available(): Boolean = instance != null
 
+        /** The live service, or `null` while it is off — the only door tools may use. */
+        fun current(): HubAccessibilityService? = instance
+
         /** Smallest text a dump keeps; anything shorter is decoration, not a control. */
         private const val MAX_NODES = 500
 

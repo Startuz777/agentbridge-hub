@@ -20,7 +20,7 @@ object AndroidTools {
         "служба доступности не включена. Включите: Настройки → Специальные возможности → " +
             "AgentBridge Hub → «Управление экраном»"
 
-    private fun svc(): HubAccessibilityService? = HubAccessibilityService.instance
+    private fun svc(): HubAccessibilityService? = HubAccessibilityService.current()
 
     fun dump(): ToolOutcome {
         val service = svc() ?: return ToolOutcome.fail(A11Y_HINT)

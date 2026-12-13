@@ -96,7 +96,7 @@ object ToolRegistry {
                 putJsonObject("args") {
                     put("type", "array")
                     put("description", "аргументы команды")
-                    put("items", stringSchema)
+                    put("items", stringSchema("один аргумент команды"))
                 }
                 putJsonObject("backend") {
                     put("type", "string")
