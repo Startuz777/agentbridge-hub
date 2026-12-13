@@ -401,7 +401,8 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
         }
         val bridge = requireBridge() ?: return
         val name = jsonText(body, "name") ?: request.queryParameters["name"].orEmpty()
-        val args = jsonText(body, "args") ?: request.queryParameters["args"] ?: "{}"
+        // args is a JSON object, so jsonText() (string-only) cannot read it — take it raw.
+        val args = jsonRawField(body, "args") ?: request.queryParameters["args"] ?: "{}"
         respondText(
             com.ridmark.agentbridgehub.core.tools.ToolRegistry.runExternal(bridge, name, args),
             ContentType.Application.Json
@@ -950,6 +951,19 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
     }
 
     /** One string field of a flat JSON object; `null` when absent or not a string. */
+    /** Reads a top-level JSON field of any type as its raw JSON text (`{...}`, `[...]`, `"x"`, `1`). */
+    private fun jsonRawField(body: String, field: String): String? = try {
+        val root = kotlinx.serialization.json.Json.parseToJsonElement(body)
+        val obj = root as? kotlinx.serialization.json.JsonObject ?: return null
+        val value = obj[field] ?: return null
+        if (value is kotlinx.serialization.json.JsonPrimitive && value.isString) value.content
+        else value.toString()
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Throwable) {
+        null
+    }
+
     private fun jsonText(body: String, field: String): String? {
         val match = Regex("\"" + Regex.escape(field) + "\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"").find(body)
             ?: return null
