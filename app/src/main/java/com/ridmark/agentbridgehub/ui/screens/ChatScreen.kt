@@ -70,6 +70,7 @@ import com.ridmark.agentbridgehub.data.GroupMemberView
 import com.ridmark.agentbridgehub.data.GroupOverview
 import com.ridmark.agentbridgehub.data.LlmStore
 import com.ridmark.agentbridgehub.data.Message
+import com.ridmark.agentbridgehub.data.VoicePrefs
 import com.ridmark.agentbridgehub.ui.components.EmptyRow
 import com.ridmark.agentbridgehub.ui.components.InfoCard
 import com.ridmark.agentbridgehub.ui.components.VSpace
@@ -211,6 +212,28 @@ fun ChatScreen(
         else runCatching { bridge.roomFloorSnapshot(room) }.getOrNull()
     }
     val stopped = turnState.status == TurnManager.TurnStatus.STOPPED
+
+    // TTS mode from «Настройки → Голос и распознавание»: `off` removes the «🔊» button,
+    // `auto` reads every new agent reply once. The first snapshot after opening the chat only
+    // sets the baseline, so history is not read aloud on entry.
+    val ttsMode = VoicePrefs.ttsMode()
+    var ttsBaselineId by remember(room, selectedAgent) { mutableStateOf<Long?>(null) }
+    LaunchedEffect(lastMessageId, ttsMode, room, selectedAgent) {
+        val baseline = ttsBaselineId
+        if (baseline == null) {
+            ttsBaselineId = lastMessageId
+            return@LaunchedEffect
+        }
+        if (ttsMode != VoicePrefs.TTS_AUTO) return@LaunchedEffect
+        val last = messages.lastOrNull() ?: return@LaunchedEffect
+        if (last.id <= baseline) return@LaunchedEffect
+        ttsBaselineId = last.id
+        if (last.sender.equals("user", ignoreCase = true) || last.content.isBlank()) return@LaunchedEffect
+        if (!com.ridmark.agentbridgehub.voice.VoiceEngine.speak(last.content)) {
+            statusIsError = true
+            statusLine = "Синтез речи недоступен на этом телефоне."
+        }
+    }
 
     // Keep the newest message visible as the conversation grows.
     LaunchedEffect(messages.size, room, selectedAgent) {
@@ -459,7 +482,7 @@ fun ChatScreen(
                         MessageBubble(
                             message = message,
                             showAgent = room != null || selectedAgent.isNullOrBlank(),
-                            onSpeak = {
+                            onSpeak = if (ttsMode == VoicePrefs.TTS_OFF) null else speak@{
                                 if (!com.ridmark.agentbridgehub.voice.VoiceEngine.speak(message.content)) {
                                     statusIsError = true
                                     statusLine = "Синтез речи недоступен на этом телефоне."

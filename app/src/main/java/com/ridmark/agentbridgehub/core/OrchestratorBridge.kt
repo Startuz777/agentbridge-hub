@@ -1702,7 +1702,10 @@ class OrchestratorBridge(private val db: AppDatabase) {
         val saved = FileVault.save(db, name ?: "file.bin", mime, bytes)
             ?: return HubResult.unavailable(HubJson.error("storage_failure", "the file could not be stored"))
         // §10: an uploaded image is OCR-ed straight away so agents get `text` without asking twice.
-        val row = if (saved.isImage) FileVault.runOcr(db, saved) else saved
+        // Auto-OCR unless the operator switched it off; the lazy path in FileVault still
+        // recognises a stored image on first read, so the setting only changes when it runs.
+        val wantsOcr = saved.isImage && com.ridmark.agentbridgehub.data.VoicePrefs.ocrAuto()
+        val row = if (wantsOcr) FileVault.runOcr(db, saved) else saved
         return HubResult.ok(fileJson(row, withPreview = false))
     }
 

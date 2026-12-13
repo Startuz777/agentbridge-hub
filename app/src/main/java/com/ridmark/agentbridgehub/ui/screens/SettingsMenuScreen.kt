@@ -26,6 +26,7 @@ import com.ridmark.agentbridgehub.data.LlmStore
 import com.ridmark.agentbridgehub.bridges.SystemBridges
 import com.ridmark.agentbridgehub.data.NetworkPrefs
 import com.ridmark.agentbridgehub.data.ThemePrefs
+import com.ridmark.agentbridgehub.data.VoicePrefs
 import com.ridmark.agentbridgehub.ui.components.MenuRow
 
 /**
@@ -43,6 +44,7 @@ fun SettingsMenuScreen(
     onOpenGroups: () -> Unit,
     onOpenAutoReply: () -> Unit,
     onOpenBridges: () -> Unit,
+    onOpenVoice: () -> Unit,
     onOpenStorage: () -> Unit,
     onOpenLogs: () -> Unit,
     onOpenAbout: () -> Unit
@@ -202,6 +204,15 @@ fun SettingsMenuScreen(
 
         item {
             MenuRow(
+                title = "Голос и распознавание",
+                subtitle = voiceSubtitle(),
+                trailing = "›",
+                onClick = onOpenVoice
+            )
+        }
+
+        item {
+            MenuRow(
                 title = "Логи хаба",
                 subtitle = "что происходило с сервером, агентами и ответами",
                 trailing = "›",
@@ -278,6 +289,17 @@ private fun bridgesSubtitle(): String {
     } else {
         "включены · на телефоне: " + present.joinToString(", ")
     }
+}
+
+/** One line about voice and OCR: what TTS mode is set and whether uploads are recognised at once. */
+private fun voiceSubtitle(): String {
+    val tts = when (VoicePrefs.ttsMode()) {
+        VoicePrefs.TTS_OFF -> "озвучка выключена"
+        VoicePrefs.TTS_AUTO -> "озвучка автоматически"
+        else -> "озвучка по кнопке"
+    }
+    val ocr = if (VoicePrefs.ocrAuto()) "распознавание сразу" else "распознавание при первом чтении"
+    return tts + " · " + ocr
 }
 
 /** One line about groups: how many exist and which one answers right now. */
