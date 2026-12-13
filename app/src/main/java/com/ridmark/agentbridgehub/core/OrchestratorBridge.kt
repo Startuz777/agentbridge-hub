@@ -38,11 +38,11 @@ class OrchestratorBridge(private val db: AppDatabase) {
 
     /** Status of a registered agent, or `null` when the agent never registered. */
     suspend fun agentStatus(agentKey: String): String? =
-        db.agentKeyDao().getByAgentId(agentKey)?.status
+        resolveAgent(agentKey)?.status
 
     /** The stored record of an agent, or `null` when it never registered. */
     suspend fun agentRecord(agentKey: String): AgentKey? =
-        db.agentKeyDao().getByAgentId(agentKey)
+        resolveAgent(agentKey)
 
     /**
      * Gate every agent-facing route except the card:
@@ -59,7 +59,11 @@ class OrchestratorBridge(private val db: AppDatabase) {
         autoRegister: Boolean
     ): HubResult? {
         val now = Instant.now()
-        val existing = db.agentKeyDao().getByAgentId(agentKey)
+        // Идентичность агента — ключ, который он предъявляет. Сначала ищем привязку по хешу
+        // ключа: так агент, созданный в хабе (у него есть id и свежий ключ), не превращается
+        // в дубль при первом же обращении. По agentId ищем только старые записи, где клиент
+        // приходил по читаемому имени вида /agent/agentMinisQA/...
+        val existing = resolveAgent(agentKey)
 
         if (existing == null) {
             if (!autoRegister) {
@@ -98,21 +102,32 @@ class OrchestratorBridge(private val db: AppDatabase) {
                 )
             )
         } else {
-            db.agentKeyDao().touch(agentKey, now, true)
+            db.agentKeyDao().touch(existing.agentId, now, true)
         }
         return null
     }
+
+    /**
+     * Агент, которому принадлежит предъявленный ключ.
+     *
+     * Порядок важен: привязка по хешу ключа — основная (так работают агенты, созданные в хабе
+     * и получившие id), поиск по agentId — совместимость со старыми клиентами, которые
+     * приходили по читаемому имени.
+     */
+    suspend fun resolveAgent(presented: String): AgentKey? =
+        db.agentKeyDao().getByHubKeyHash(HubKeys.hash(presented))
+            ?: db.agentKeyDao().getByAgentId(presented)
 
     /** Registers (or re-activates) an agent and returns the stored record. */
     suspend fun registerAgent(agentKey: String, hubKey: String, ip: String): AgentKey {
         HubLog.info("agent", "Регистрация $agentKey с $ip")
         val now = Instant.now()
-        val existing = db.agentKeyDao().getByAgentId(agentKey)
+        val existing = resolveAgent(agentKey)
         val masked = HubKeys.masked(hubKey)
         val boundHash = existing?.hubKeyHash.orEmpty()
         val record = AgentKey(
             id = existing?.id ?: 0L,
-            agentId = agentKey,
+            agentId = existing?.agentId ?: agentKey,
             keyId = masked,
             projectId = existing?.projectId ?: DEFAULT_PROJECT,
             taskId = existing?.taskId ?: taskIdFor(agentKey),

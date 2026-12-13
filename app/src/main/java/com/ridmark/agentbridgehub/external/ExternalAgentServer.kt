@@ -1843,7 +1843,15 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
             respondHub(gate)
             return null
         }
-        return ok
+        // Дальше по коду «ключ агента» — это id его записи: агент, созданный в хабе, приходит
+        // с ключом, а id у него свой. Без этой нормализации сообщения и события уезжали бы
+        // на запись-дубль, где agentId равен строке ключа.
+        val record = bridge.agentRecord(ok.agentKey)
+        return if (record == null || record.agentId == ok.agentKey) {
+            ok
+        } else {
+            ok.copy(agentKey = record.agentId)
+        }
     }
 
     private fun ApplicationCall.resolveAuth(): Auth {
