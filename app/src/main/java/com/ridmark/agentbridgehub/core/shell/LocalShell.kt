@@ -59,9 +59,9 @@ object LocalShell {
         // она перешла. Так `cd` «запоминается», хотя sh живёт ровно одну команду.
         val script = "cd \"${dir.absolutePath}\" || exit 70\n" +
             command + "\n" +
-            "__rc=$?\n" +
+            "__rc=\$?\n" +
             "printf '\\n__PWD__%s\\n' \"$(pwd)\"\n" +
-            "exit $__rc"
+            "exit \$__rc"
 
         val builder = ProcessBuilder("/system/bin/sh", "-c", script)
         builder.directory(dir)
