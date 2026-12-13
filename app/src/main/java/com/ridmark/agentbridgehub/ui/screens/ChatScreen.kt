@@ -478,16 +478,17 @@ fun ChatScreen(
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
                     items(messages, key = { it.id }) { message ->
+                        val speakAction: () -> Unit = {
+                            if (!com.ridmark.agentbridgehub.voice.VoiceEngine.speak(message.content)) {
+                                statusIsError = true
+                                statusLine = "Синтез речи недоступен на этом телефоне."
+                            }
+                        }
                         // In a room the sender matters, so bubbles are always labelled there.
                         MessageBubble(
                             message = message,
                             showAgent = room != null || selectedAgent.isNullOrBlank(),
-                            onSpeak = if (ttsMode == VoicePrefs.TTS_OFF) null else speak@{
-                                if (!com.ridmark.agentbridgehub.voice.VoiceEngine.speak(message.content)) {
-                                    statusIsError = true
-                                    statusLine = "Синтез речи недоступен на этом телефоне."
-                                }
-                            },
+                            onSpeak = if (ttsMode == VoicePrefs.TTS_OFF) null else speakAction,
                             decision = decisions[message.id],
                             onDecide = { verdict ->
                                 scope.launch {
