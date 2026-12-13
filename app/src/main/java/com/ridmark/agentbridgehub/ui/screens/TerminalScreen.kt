@@ -1,6 +1,7 @@
 package com.ridmark.agentbridgehub.ui.screens
 
 import androidx.compose.foundation.background
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -8,6 +9,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.selection.SelectionContainer
 import androidx.compose.material3.Button
@@ -41,8 +43,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
 /**
- * Терминал хаба (Ф3): a line the human types is executed through the privileged shell (Shizuku)
- * or through Termux, and the real stdout / stderr / exit code is shown.
+ * Терминал хаба (Ф3): введённая человеком строка выполняется встроенной оболочкой (её песочница,
+ * без внешних приложений), через Shizuku или через Termux, и показывается настоящий stdout /
+ * stderr и код возврата.
  *
  * The command text here is authored by the person at the keyboard, so the bridge allowlist is
  * bypassed deliberately — `allowUnlisted = true`. An agent never gets this path: its `shell.exec`
@@ -109,7 +112,7 @@ fun TerminalScreen(onBack: () -> Unit) {
     Scaffold(contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0)) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
             Row(
-                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp).horizontalScroll(rememberScrollState()),
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
@@ -192,7 +195,9 @@ fun TerminalScreen(onBack: () -> Unit) {
             SelectionContainer {
                 Text(
                     text = output.ifBlank {
-                        "Здесь будет вывод команды.\nShizuku отвечает stdout/stderr и кодом; Termux — тоже, если выдан RUN_COMMAND."
+                        "Здесь будет вывод команды. «Встроенная» работает в песочнице приложения " +
+                            "без Shizuku и Termux и запоминает рабочую папку; мосты отвечают " +
+                            "stdout/stderr и кодом, если им выданы права."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     fontFamily = FontFamily.Monospace,

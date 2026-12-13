@@ -94,9 +94,9 @@ object ToolRegistry {
         ToolSpec(
             name = "shell.exec",
             description = "Выполнить команду терминала. backend: auto/local — встроенная оболочка " +
-                "в рабочей папке хаба (работает всегда), termux — рабочая папка Termux, " +
-                "shizuku — Android shell от имени shell. Команды вне белого списка требуют " +
-                "подтверждения человека.",
+                "в рабочей папке хаба (работает всегда, живёт в песочнице приложения и не требует " +
+                "подтверждения), termux — рабочая папка Termux, shizuku — Android shell от имени " +
+                "shell (оба требуют подтверждения человека для команд вне белого списка).",
             parameters = objectSchema(listOf("command")) {
                 putJsonObject("command") { put("type", "string"); put("description", "команда без аргументов") }
                 putJsonObject("args") {
@@ -646,7 +646,7 @@ object ToolRegistry {
         // поэтому API его пропускает; всё, что меняет телефон, по-прежнему требует человека.
         val parsed = runCatching { Json.parseToJsonElement(argsJson) as? JsonObject }.getOrNull()
             ?: JsonObject(emptyMap())
-        if (spec.risk == ToolRisk.HIGH && !autoAllowed(spec, parsed)) {
+        if (needsApproval(spec, parsed)) {
             return buildJsonObject {
                 put("ok", false)
                 put("error", "high_risk_needs_app")
@@ -675,7 +675,7 @@ object ToolRegistry {
         args: JsonObject,
         call: ToolCallRequest
     ): ToolOutcome {
-        if (spec.risk == ToolRisk.HIGH && !autoAllowed(spec, args)) {
+        if (needsApproval(spec, args)) {
             val granted = ApprovalGate.request(
                 tool = spec.name,
                 args = call.argumentsJson,
@@ -967,6 +967,25 @@ object ToolRegistry {
             )
             else -> ToolOutcome.fail("инструмент «${spec.name}» объявлен, но не подключён")
         }
+    }
+
+    /**
+     * Нужно ли человеческое подтверждение именно для этого вызова.
+     *
+     * Встроенная оболочка (`backend=auto|local`) работает в песочнице приложения: она видит
+     * только файлы хаба и не управляет телефоном, то есть уровень тот же, что у `fs.write`.
+     * Termux и Shizuku — это уже чужой дом и права `shell`, поэтому для них подтверждение
+     * остаётся обязательным. Ключ агента (scope=agent) инструмент `shell.exec` не получает
+     * вовсе — это отдельный запрет в маршруте `/api/v1/tools/run`, а не ослабление гейта.
+     */
+    private fun needsApproval(spec: ToolSpec, args: JsonObject): Boolean {
+        if (spec.risk != ToolRisk.HIGH) return false
+        if (autoAllowed(spec, args)) return false
+        if (spec.name == "shell.exec") {
+            val backend = (string(args, "backend") ?: "auto").lowercase()
+            if (backend == "auto" || backend == "local") return false
+        }
+        return true
     }
 
     /** An allowlisted, read-only shell command runs without asking the person. */
