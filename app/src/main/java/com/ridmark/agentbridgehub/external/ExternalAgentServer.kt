@@ -417,6 +417,7 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
                         put("id", sk.id)
                         put("title", sk.title)
                         put("bytes", sk.bytes)
+                        put("path", sk.path)
                     }
                 }
             }
@@ -447,9 +448,10 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
      */
     private suspend fun ApplicationCall.v1ConfigList() {
         if (!hubKeyAllowed()) return
+        val rows = com.ridmark.agentbridgehub.core.hub.HubConfig.snapshot()
         val payload = buildJsonObject {
             putJsonArray("settings") {
-                com.ridmark.agentbridgehub.core.hub.HubConfig.snapshot().forEach { row ->
+                rows.forEach { row ->
                     addJsonObject {
                         put("id", row.first)
                         put("value", row.second)

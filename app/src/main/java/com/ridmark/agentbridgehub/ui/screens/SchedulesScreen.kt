@@ -158,12 +158,15 @@ fun SchedulesScreen(onBack: () -> Unit) {
                             TextButton(onClick = {
                                 PlannerPrefs.runNow(schedule.id)
                                 scope.launch {
-                                    val ran = runCatching {
-                                        Planner.tick(app.database())
-                                    }.getOrDefault(0)
+                                    // tick() returns Unit, so the only honest signal is whether it
+                                    // threw: the database may be closed while the service is down.
+                                    val ran = runCatching { Planner.tick(app.database()) }.isSuccess
                                     reload()
-                                    message = if (ran > 0) "Запущено сейчас" else
+                                    message = if (ran) {
+                                        "Запущено сейчас — задача появится на доске"
+                                    } else {
                                         "Служба хаба не запущена — включите её в шапке"
+                                    }
                                 }
                             }) {
                                 Text("Выполнить сейчас")
