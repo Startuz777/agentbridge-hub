@@ -39,6 +39,26 @@ object ToolCallJournal {
     @Volatile
     private var db: AppDatabase? = null
 
+    /** Last [limit] calls as JSON — `GET /api/v1/tools/journal`, newest first. */
+    suspend fun recent(limit: Int = 50): String {
+        val handle = db ?: return "[]"
+        val rows = handle.toolCallDao().recent(limit)
+        return rows.joinToString(", ", "[", "]") { row ->
+            buildJsonObject {
+                put("id", row.id)
+                put("tool", row.tool)
+                put("actor", row.actor)
+                put("ok", row.success)
+                put("durationMs", row.durationMs)
+                put("createdAt", row.createdAt.toString())
+                put("project", row.projectId)
+                put("args", row.argsJson)
+                put("result", row.resultSummary)
+                row.error?.let { put("error", it) }
+            }.toString()
+        }
+    }
+
     /** Called once from `Application.onCreate` — the same instance every other component uses. */
     fun init(context: Context) {
         db = AppDatabase.getInstance(context)

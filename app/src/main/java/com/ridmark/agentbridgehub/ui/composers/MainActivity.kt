@@ -61,6 +61,7 @@ import com.ridmark.agentbridgehub.ui.screens.VoiceScreen
 import com.ridmark.agentbridgehub.ui.screens.SettingsMenuScreen
 import com.ridmark.agentbridgehub.ui.screens.LogsScreen
 import com.ridmark.agentbridgehub.ui.screens.ToolJournalScreen
+import com.ridmark.agentbridgehub.ui.screens.WorkspaceScreen
 import com.ridmark.agentbridgehub.ui.screens.StorageScreen
 import com.ridmark.agentbridgehub.data.ThemePrefs
 import com.ridmark.agentbridgehub.ui.theme.AgentBridgeHubTheme
@@ -326,6 +327,8 @@ private fun HubRoot() {
 
                         section == "tools" -> ToolJournalScreen(onBack = { settingsSection = null })
 
+                        section == "workspace" -> WorkspaceScreen(onBack = { settingsSection = null })
+
                         section == "about" -> AboutScreen(onBack = { settingsSection = null })
 
                         else -> SettingsMenuScreen(
@@ -338,6 +341,7 @@ private fun HubRoot() {
                             onOpenStorage = { settingsSection = "storage" },
                             onOpenLogs = { settingsSection = "logs" },
                             onOpenTools = { settingsSection = "tools" },
+                            onOpenWorkspace = { settingsSection = "workspace" },
                             onOpenAbout = { settingsSection = "about" }
                         )
                     }

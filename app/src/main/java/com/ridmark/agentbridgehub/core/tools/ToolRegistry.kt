@@ -332,6 +332,55 @@ object ToolRegistry {
         return outcome
     }
 
+    /** `GET /api/v1/tools` payload: names as the model must spell them, plus risk and description. */
+    fun describeAll(): String = specs.joinToString(", ", "[", "]") { spec ->
+        buildJsonObject {
+            put("name", wireName(spec.name))
+            put("internal", spec.name)
+            put("risk", spec.risk.name)
+            put("description", spec.description)
+        }.toString()
+    }
+
+    /**
+     * One call from a remote client (`POST /api/v1/tools/run`).
+     *
+     * HIGH-risk tools are refused outright: the person approves them in the app, and a remote
+     * caller must never be able to bypass that gate. The answer is JSON for both cases.
+     */
+    suspend fun runExternal(
+        bridge: OrchestratorBridge,
+        name: String,
+        argsJson: String,
+        actor: String = "api"
+    ): String {
+        val spec = find(name)
+            ?: return buildJsonObject {
+                put("ok", false)
+                put("error", "unknown_tool")
+                put("message", "инструмент «" + name + "» не зарегистрирован")
+            }.toString()
+        if (spec.risk == ToolRisk.HIGH) {
+            return buildJsonObject {
+                put("ok", false)
+                put("error", "high_risk_needs_app")
+                put("tool", spec.name)
+                put("message", "вызовы высокого риска подтверждает человек в приложении")
+            }.toString()
+        }
+        val outcome = execute(
+            ToolContext(bridge = bridge, actor = actor, projectId = "default"),
+            ToolCallRequest(id = "ext-" + System.currentTimeMillis(), name = name, argumentsJson = argsJson)
+        )
+        return buildJsonObject {
+            put("ok", outcome.ok)
+            put("tool", spec.name)
+            put("summary", outcome.summary)
+            put("detail", outcome.detail)
+            outcome.error?.let { put("error", it) }
+        }.toString()
+    }
+
     // ------------------------------------------------------------------ dispatch
 
     private suspend fun dispatch(

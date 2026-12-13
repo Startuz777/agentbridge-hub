@@ -48,6 +48,7 @@ fun SettingsMenuScreen(
     onOpenStorage: () -> Unit,
     onOpenLogs: () -> Unit,
     onOpenTools: () -> Unit,
+    onOpenWorkspace: () -> Unit,
     onOpenAbout: () -> Unit
 ) {
     val providers = LlmStore.providers()
@@ -218,6 +219,15 @@ fun SettingsMenuScreen(
                 subtitle = "что происходило с сервером, агентами и ответами",
                 trailing = "›",
                 onClick = onOpenLogs
+            )
+        }
+
+        item {
+            MenuRow(
+                title = "Рабочее пространство",
+                subtitle = "файлы, которые агент видит через fs.* — тот же корень и та же защита путей",
+                trailing = "›",
+                onClick = onOpenWorkspace
             )
         }
 

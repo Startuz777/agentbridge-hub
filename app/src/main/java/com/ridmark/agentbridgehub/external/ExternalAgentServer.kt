@@ -197,6 +197,10 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
                 // handed to an external agent as a tool.
                 post("/locks") { call.acquireLock() }
                 delete("/locks/{id}") { call.releaseLock(call.parameters["id"] ?: "") }
+                // Tool surface (Ф1/Ф5): what the hub can do, what it did, and a direct call.
+                get("/tools") { call.listTools() }
+                get("/tools/journal") { call.toolJournal() }
+                post("/tools/run") { call.runTool() }
             }
 
             route("/agent/{key}") {
@@ -359,6 +363,49 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
             ?: request.queryParameters["ttlSec"]?.toLongOrNull()
             ?: DEFAULT_LOCK_TTL_SEC
         respondHub(bridge.acquireLock(owner, target, lockType, ttl))
+    }
+
+    /** `GET /api/v1/tools` — the registry as the model sees it, wire names included. */
+    private suspend fun ApplicationCall.listTools() {
+        if (!hubKeyAllowed()) return
+        respondText(
+            com.ridmark.agentbridgehub.core.tools.ToolRegistry.describeAll(),
+            ContentType.Application.Json
+        )
+    }
+
+    /** `GET /api/v1/tools/journal?limit=N` — the last calls, newest first. */
+    private suspend fun ApplicationCall.toolJournal() {
+        if (!hubKeyAllowed()) return
+        val limit = (request.queryParameters["limit"]?.toIntOrNull() ?: 50).coerceIn(1, 500)
+        respondText(
+            com.ridmark.agentbridgehub.core.ToolCallJournal.recent(limit),
+            ContentType.Application.Json
+        )
+    }
+
+    /**
+     * `POST /api/v1/tools/run` with `{"name":"fs_list","args":{"path":"."}}`.
+     *
+     * High-risk tools are refused with `403 high_risk_needs_app`: the person confirms those in the
+     * app, and a remote caller must not be able to skip that. The refusal is honest, not a 500.
+     */
+    private suspend fun ApplicationCall.runTool() {
+        if (!hubKeyAllowed()) return
+        val body: String = try {
+            receiveText()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ""
+        }
+        val bridge = requireBridge() ?: return
+        val name = jsonText(body, "name") ?: request.queryParameters["name"].orEmpty()
+        val args = jsonText(body, "args") ?: request.queryParameters["args"] ?: "{}"
+        respondText(
+            com.ridmark.agentbridgehub.core.tools.ToolRegistry.runExternal(bridge, name, args),
+            ContentType.Application.Json
+        )
     }
 
     /** `DELETE /api/v1/locks/{id}?owner=…` — releases one lock (idempotent). */
