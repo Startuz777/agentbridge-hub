@@ -41,6 +41,8 @@ class AgentBridgeHubApplication : Application() {
         com.ridmark.agentbridgehub.bridges.SystemBridges.init(this)
         // Bind mode (LAN / loopback only) is read when the hub server starts.
         com.ridmark.agentbridgehub.data.NetworkPrefs.init(this)
+        // Decisions are appended to filesDir/memory/DECISIONS.md by every DecisionManager.
+        com.ridmark.agentbridgehub.core.DecisionManager.init(this)
         HubLog.info("app", "запуск приложения")
         Log.d(TAG, "Application onCreate")
     }

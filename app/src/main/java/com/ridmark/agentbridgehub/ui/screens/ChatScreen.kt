@@ -57,6 +57,7 @@ import androidx.compose.ui.unit.dp
 import com.ridmark.agentbridgehub.core.AgentEngines
 import com.ridmark.agentbridgehub.core.AgentGroups
 import com.ridmark.agentbridgehub.core.AutoResponder
+import com.ridmark.agentbridgehub.core.DecisionManager
 import com.ridmark.agentbridgehub.core.Floor
 import com.ridmark.agentbridgehub.core.HubDelivery
 import com.ridmark.agentbridgehub.core.OrchestratorBridge
@@ -114,6 +115,9 @@ fun ChatScreen(
     // mutually exclusive — picking one clears the other.
     var selectedRoom by rememberSaveable { mutableStateOf<String?>(null) }
     var roomFloor by remember { mutableStateOf<OrchestratorBridge.RoomFloorSnapshot?>(null) }
+    // §15: verdicts the human gave in this session, message id → status name. The trail itself is
+    // appended to DECISIONS.md by the bridge; this map only drives the badge in the bubble.
+    var decisions by remember { mutableStateOf<Map<Long, String>>(emptyMap()) }
     val responderState by AutoResponder.state.collectAsState()
     val turnState by TurnManager.state.collectAsState()
 
@@ -411,7 +415,27 @@ fun ChatScreen(
                         // In a room the sender matters, so bubbles are always labelled there.
                         MessageBubble(
                             message = message,
-                            showAgent = room != null || selectedAgent.isNullOrBlank()
+                            showAgent = room != null || selectedAgent.isNullOrBlank(),
+                            decision = decisions[message.id],
+                            onDecide = { verdict ->
+                                scope.launch {
+                                    val result = bridge.recordMessageDecision(
+                                        messageIdRaw = message.id.toString(),
+                                        statusRaw = verdict,
+                                        comment = null,
+                                        decidedBy = "человек"
+                                    )
+                                    if (result.isSuccess) {
+                                        decisions = decisions + (message.id to verdict)
+                                        statusIsError = false
+                                        statusLine = "Решение записано: $verdict · сообщение #${message.id} " +
+                                            "(${DecisionManager.FILE_NAME})"
+                                    } else {
+                                        statusIsError = true
+                                        statusLine = "Не удалось записать решение: ${result.code}"
+                                    }
+                                }
+                            }
                         )
                     }
                 }
@@ -662,7 +686,12 @@ private fun RoomFilterRow(
 }
 
 @Composable
-private fun MessageBubble(message: Message, showAgent: Boolean) {
+private fun MessageBubble(
+    message: Message,
+    showAgent: Boolean,
+    decision: String? = null,
+    onDecide: ((String) -> Unit)? = null
+) {
     val outgoing = message.sender == OrchestratorBridge.HUB_SENDER
     Row(
         modifier = Modifier.fillMaxWidth(),
@@ -707,12 +736,39 @@ private fun MessageBubble(message: Message, showAgent: Boolean) {
                 else MaterialTheme.colorScheme.onSurface
             )
             Spacer(modifier = Modifier.height(3.dp))
-            Text(
-                text = "#${message.id}",
-                style = MaterialTheme.typography.labelSmall,
-                fontFamily = FontFamily.Monospace,
-                color = MaterialTheme.colorScheme.onSurfaceVariant
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = "#${message.id}",
+                    style = MaterialTheme.typography.labelSmall,
+                    fontFamily = FontFamily.Monospace,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                // Only an agent message can be approved: the hub's own line is not a proposal.
+                if (!outgoing) {
+                    Spacer(modifier = Modifier.width(6.dp))
+                    if (decision != null) {
+                        Text(
+                            text = "решение: $decision",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = HubColors.Success
+                        )
+                    } else if (onDecide != null) {
+                        Text(
+                            text = "Одобрить",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.clickable { onDecide("APPROVED") }
+                        )
+                        Spacer(modifier = Modifier.width(10.dp))
+                        Text(
+                            text = "Отклонить",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = HubColors.Error,
+                            modifier = Modifier.clickable { onDecide("REJECTED") }
+                        )
+                    }
+                }
+            }
         }
     }
 }

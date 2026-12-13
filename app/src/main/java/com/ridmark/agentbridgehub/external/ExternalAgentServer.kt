@@ -164,6 +164,9 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
             // System bridges: what the phone reports, and one dispatch of an allowlisted action.
             get("/bridges") { call.bridgesStatus() }
             post("/bridges/execute") { call.bridgesExecute() }
+            // §15: the human's verdict on one message, written to DECISIONS.md.
+            get("/decisions") { call.decisionsList() }
+            post("/decisions") { call.decisionRecord() }
 
             route("/agent/{key}") {
                 get("/card") { call.card(port) }
@@ -180,6 +183,8 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
                 delete("/files/{id}") { call.removeFile(call.parameters["id"] ?: "") }
                 get("/bridges") { call.bridgesStatus() }
                 post("/bridges/execute") { call.bridgesExecute() }
+                get("/decisions") { call.decisionsList() }
+                post("/decisions") { call.decisionRecord() }
             }
         }
     }
@@ -680,7 +685,44 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
         }
     }
 
+
+    // -------------------------------------------------------------- decisions
+
+    /** `GET /decisions?hubKey=…&limit=N` — newest verdicts, plus the name of the trail file. */
+    private suspend fun ApplicationCall.decisionsList() {
+        if (!hubKeyAllowed()) return
+        val bridge = requireBridge() ?: return
+        respondHub(bridge.decisionsJson(request.queryParameters["limit"]))
+    }
+
+    /**
+     * `POST /decisions?hubKey=…` with `{"messageId":12,"status":"APPROVED","comment":"…"}`.
+     *
+     * `decidedBy` defaults to «человек» because this endpoint is the human's switch; an agent that
+     * calls it with its own name is recorded as the author, which keeps the trail honest.
+     */
+    private suspend fun ApplicationCall.decisionRecord() {
+        if (!hubKeyAllowed()) return
+        val bridge = requireBridge() ?: return
+        val body: String = try {
+            receiveText()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ""
+        }
+        respondHub(
+            bridge.recordMessageDecision(
+                messageIdRaw = jsonText(body, "messageId") ?: jsonText(body, "id"),
+                statusRaw = jsonText(body, "status"),
+                comment = jsonText(body, "comment"),
+                decidedBy = jsonText(body, "decidedBy") ?: "человек"
+            )
+        )
+    }
+
     // ----------------------------------------------------------------- helpers
+
 
 
 

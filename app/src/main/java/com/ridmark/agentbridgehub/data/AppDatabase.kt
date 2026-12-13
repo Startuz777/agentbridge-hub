@@ -433,6 +433,10 @@ interface MessageDao {
     )
     suspend fun getByTaskIdAndGroups(taskId: String, groupIds: List<String>, limit: Int): List<Message>
 
+    /** One message by its row id — used by the decision endpoint, which approves a message. */
+    @Query("SELECT * FROM messages WHERE id = :id")
+    suspend fun byId(id: Long): Message?
+
     @Query("SELECT COUNT(*) FROM messages")
     suspend fun count(): Int
 

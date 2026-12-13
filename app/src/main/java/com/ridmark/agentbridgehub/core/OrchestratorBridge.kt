@@ -541,7 +541,8 @@ class OrchestratorBridge(private val db: AppDatabase) {
         // loop (observed on the device). The UI reads Room flows, so nothing is lost.
 
         val decision = decisions.recordDecision(
-            DEFAULT_PROJECT, taskId, seq.toInt(), DecisionStatus.APPROVED, agentKey
+            DEFAULT_PROJECT, taskId, seq.toInt(), DecisionStatus.APPROVED, agentKey,
+            persist = false
         )
         return HubResult.accepted(
             buildString {
@@ -1448,6 +1449,77 @@ class OrchestratorBridge(private val db: AppDatabase) {
         )
     }
 
+
+    // --------------------------------------------------------------- decisions
+
+    /**
+     * `POST /decisions?hubKey=…` with `{"messageId":12,"status":"APPROVED","comment":"…"}`.
+     *
+     * The decision belongs to the message's task, and the human who pressed the button is the
+     * author; the route passes a fixed `"человек"` for the API case. The trail is appended to
+     * `filesDir/memory/DECISIONS.md` (see [DecisionManager]).
+     */
+    suspend fun recordMessageDecision(
+        messageIdRaw: String?,
+        statusRaw: String?,
+        comment: String?,
+        decidedBy: String
+    ): HubResult {
+        val messageId = messageIdRaw?.trim()?.toLongOrNull()
+            ?: return HubResult.badRequest(HubJson.error("bad_message", "messageId must be a number"))
+        val message = db.messageDao().byId(messageId)
+            ?: return HubResult.notFound(HubJson.error("message_not_found", "there is no message with id $messageId"))
+        val status = DecisionStatus.parse(statusRaw)
+            ?: return HubResult.badRequest(
+                HubJson.error("bad_status", "status must be APPROVED, REJECTED or SUPERSEDED")
+            )
+        val decision = decisions.recordDecision(
+            projectId = DEFAULT_PROJECT,
+            taskId = message.taskId,
+            seqNum = messageId.toInt(),
+            status = status,
+            decidedBy = decidedBy,
+            comment = comment?.trim()?.takeIf { it.isNotEmpty() }
+        )
+        return HubResult.ok(decisionJson(decision))
+    }
+
+    /** `GET /decisions?hubKey=…` — newest first, plus the raw trail for a human reader. */
+    suspend fun decisionsJson(limitRaw: String?): HubResult {
+        val limit = limitRaw?.toIntOrNull()?.coerceIn(1, 200) ?: DECISION_LIST_LIMIT
+        val rows = decisions.recent(limit)
+        val json = buildString {
+            append('{')
+            append("\"count\":").append(rows.size).append(',')
+            append("\"file\":").append(HubJson.esc(DecisionManager.FILE_NAME)).append(',')
+            append("\"decisions\":[")
+            rows.forEachIndexed { i, decision ->
+                if (i > 0) append(',')
+                append(decisionJson(decision, withMarkdown = true))
+            }
+            append("]}")
+        }
+        return HubResult.ok(json)
+    }
+
+    /** The whole DECISIONS.md, for the UI section that shows the trail. */
+    fun decisionTrail(): String = decisions.readTrail()
+
+    private fun decisionJson(decision: Decision, withMarkdown: Boolean = false): String = buildString {
+        append('{')
+        append("\"taskId\":").append(HubJson.esc(decision.taskId)).append(',')
+        append("\"seq\":").append(decision.seqNum).append(',')
+        append("\"status\":").append(HubJson.esc(decision.status.name)).append(',')
+        append("\"decidedBy\":").append(HubJson.esc(decision.decidedBy)).append(',')
+        append("\"decidedAt\":").append(decision.decidedAt.toEpochMilli()).append(',')
+        append("\"comment\":").append(HubJson.esc(decision.comment))
+        if (withMarkdown) {
+            append(',')
+            append("\"line\":").append(HubJson.esc(decision.toMarkdown()))
+        }
+        append('}')
+    }
+
     // ------------------------------------------------------------------- files
 
     /**
@@ -1597,6 +1669,9 @@ class OrchestratorBridge(private val db: AppDatabase) {
         const val EVENT_UNBLOCKED = "UNBLOCKED"
 
         const val MAX_HISTORY = 100
+
+        /** Page size of the decision list (`GET /decisions`). */
+        const val DECISION_LIST_LIMIT = 50
 
         /** Default/maximum page of the file vault list (`GET /files`). */
         const val FILE_LIST_LIMIT = 100
