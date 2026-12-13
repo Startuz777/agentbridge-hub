@@ -46,7 +46,13 @@ object AlpineShell {
     /** Где что лежит: filesDir/alpine/{proot,rootfs}. */
     private fun base(context: Context): File = File(context.filesDir, "alpine").apply { mkdirs() }
 
-    fun prootFile(context: Context): File = File(base(context), "proot")
+    // Каталог code_cache некоторых прошивок монтируется исполняемым, а files/ — нет;
+    // если там лежит рабочая копия, берём её.
+    fun prootFile(context: Context): File {
+        val alt = File(context.codeCacheDir ?: context.cacheDir, "proot")
+        if (alt.exists() && alt.canExecute()) return alt
+        return File(base(context), "proot")
+    }
 
     fun rootfsDir(context: Context): File = File(base(context), "rootfs")
 
@@ -79,6 +85,22 @@ object AlpineShell {
             if (proot.exists()) proot.delete()
             if (!prootTmp.renameTo(proot)) error("не удалось переименовать proot")
             proot.setExecutable(true, false)
+            // На части прошивок Java-setExecutable не даёт биту запуска в приватном каталоге —
+            // добиваем системным chmod и проверяем результат до запуска.
+            if (!proot.canExecute()) {
+                runCatching {
+                    ProcessBuilder("/system/bin/chmod", "755", proot.absolutePath)
+                        .redirectErrorStream(true).start().waitFor()
+                }
+            }
+            if (proot.canExecute().not()) {
+                // Если запуск из files/ запрещён (noexec), помогаем себе каталогом code cache:
+                // он монтируется исполняемым.
+                val alt = File(context.codeCacheDir ?: context.cacheDir, "proot")
+                proot.copyTo(alt, overwrite = true)
+                alt.setExecutable(true, false)
+                if (!alt.canExecute()) error("proot нельзя запустить из приватного каталога приложения")
+            }
 
             progress("Alpine: скачивание rootfs…")
             val tgz = File(base(context), "rootfs.tar.gz")
