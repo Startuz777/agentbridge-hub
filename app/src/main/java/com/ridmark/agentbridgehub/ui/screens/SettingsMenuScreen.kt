@@ -141,23 +141,17 @@ fun SettingsMenuScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(12.dp),
+        contentPadding = PaddingValues(start = 12.dp, top = 4.dp, end = 12.dp, bottom = 16.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
-            Column {
-                Text(
-                    text = "Настройки",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Text(
-                    text = "Состояние сервера и адреса — на экране «Хаб», ключ и инструкция агента — " +
-                        "в его карточке на экране «Агенты».",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
+            // Заголовок «Настройки» уже стоит в шапке приложения — второй дублировал его.
+            Text(
+                text = "Состояние сервера и адреса — на экране «Хаб», ключ и инструкция агента — " +
+                    "в его карточке на экране «Агенты».",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
         }
 
         item {

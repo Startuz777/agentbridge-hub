@@ -553,7 +553,12 @@ fun ChatScreen(
                             showAgent = room != null || selectedAgent.isNullOrBlank(),
                             onSpeak = if (ttsMode == VoicePrefs.TTS_OFF) null else speakAction,
                             decision = decisions[message.id],
-                            onDecide = { verdict ->
+                            // Кнопки решения нужны только для свежих сообщений: под старой
+                            // перепиской «Одобрить/Отклонить» висели всегда и мешали читать ленту.
+                            onDecide = if (
+                                decisions[message.id] == null &&
+                                message.timestamp.isAfter(java.time.Instant.now().minusSeconds(600))
+                            ) review@{ verdict ->
                                 scope.launch {
                                     val result = bridge.recordMessageDecision(
                                         messageIdRaw = message.id.toString(),
@@ -571,7 +576,7 @@ fun ChatScreen(
                                         statusLine = "Не удалось записать решение: ${result.code}"
                                     }
                                 }
-                            }
+                            } else null
                         )
                     }
                 }

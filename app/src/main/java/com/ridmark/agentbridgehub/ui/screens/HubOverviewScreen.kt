@@ -101,7 +101,14 @@ fun HubOverviewScreen(
         if (messages.isEmpty()) {
             item { EmptyRow("Сообщений в базе нет. Отправьте первое из чата.") }
         } else {
-            items(messages.take(5), key = { "msg-${it.id}" }) { message -> MessagePreviewRow(message) }
+            items(messages.take(5), key = { "msg-${it.id}" }) { message ->
+                MessagePreviewRow(
+                    message = message,
+                    // Подпись — имя агента из карточки, как и в ленте чата.
+                    senderName = agents.firstOrNull { it.agentId == message.sender }?.displayName
+                        .orEmpty()
+                )
+            }
         }
     }
 }
@@ -219,11 +226,15 @@ private fun AgentPreviewRow(agent: AgentKey) {
 }
 
 @Composable
-private fun MessagePreviewRow(message: Message) {
+private fun MessagePreviewRow(message: Message, senderName: String = "") {
     InfoCard {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
-                text = message.sender,
+                text = when {
+                    senderName.isNotBlank() -> senderName
+                    message.sender == "hub" -> "Вы"
+                    else -> message.sender
+                },
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.primary
             )
