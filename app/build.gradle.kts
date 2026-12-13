@@ -109,6 +109,9 @@ dependencies {
     implementation("androidx.compose.animation:animation")
 
     // Room + KSP (Kotlin 2.2.20 → KSP 2.2.20-2.0.4)
+    // §10 OCR: on-device text recognition (bundled model, no network call, no API key).
+    implementation("com.google.mlkit:text-recognition:16.0.0")
+
     implementation("androidx.room:room-runtime:2.8.5")
     implementation("androidx.room:room-ktx:2.8.5")
     ksp("androidx.room:room-compiler:2.8.5")

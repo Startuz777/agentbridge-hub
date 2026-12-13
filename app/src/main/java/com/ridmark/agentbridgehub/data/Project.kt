@@ -248,7 +248,15 @@ data class AttachedFile(
     val filename: String,
     val size: Long,
     val mimeType: String,
-    val isImage: Boolean = false
+    val isImage: Boolean = false,
+    /**
+     * Text recognised on an image by the on-device OCR (§10). `null` for non-images and for
+     * images where nothing was found — the difference between "not an image" and
+     * "no text" is carried by [ocrDone] instead of a sentinel string.
+     */
+    val extractedText: String? = null,
+    /** True once OCR has run on this image, whatever came out of it. */
+    val ocrDone: Boolean = false
 )
 
 @Entity(tableName = "prompt_templates")

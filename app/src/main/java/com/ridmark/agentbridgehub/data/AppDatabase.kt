@@ -63,7 +63,7 @@ import java.time.Instant
         BridgeConfig::class,
         AppSettings::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = false
 )
 @TypeConverters(InstantConverter::class)
@@ -102,7 +102,8 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_8_9,
                     MIGRATION_9_10,
                     MIGRATION_10_11,
-                    MIGRATION_11_12
+                    MIGRATION_11_12,
+                    MIGRATION_12_13
                 )
                 // NOTE: no fallbackToDestructiveMigration on purpose. It silently wiped the whole
                 // database once, when a migration existed but was not registered above: Room found
@@ -277,6 +278,19 @@ abstract class AppDatabase : RoomDatabase() {
          * `isArchived = 0` keeps every existing message visible, so an update changes nothing
          * until the operator (or `/compact`) folds old rows into a summary.
          */
+        /**
+         * Schema 12 -> 13: OCR columns for the file vault (§10).
+         *
+         * Existing rows keep `ocrDone = 0`, so an update never claims text that was never
+         * recognised; the vault runs OCR lazily on the next read of an image instead.
+         */
+        val MIGRATION_12_13: Migration = object : Migration(12, 13) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE attached_files ADD COLUMN extractedText TEXT")
+                db.execSQL("ALTER TABLE attached_files ADD COLUMN ocrDone INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         val MIGRATION_11_12: Migration = object : Migration(11, 12) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE messages ADD COLUMN isArchived INTEGER NOT NULL DEFAULT 0")
@@ -843,6 +857,10 @@ interface FileDao {
 
     @Query("SELECT * FROM attached_files WHERE id = :id")
     suspend fun byId(id: Long): AttachedFile?
+
+    /** OCR result of one image; `done` stays 0 when recognition failed or found nothing. */
+    @Query("UPDATE attached_files SET extractedText = :text, ocrDone = :done WHERE id = :id")
+    suspend fun setOcr(id: Long, text: String?, done: Boolean)
 
     @Query("SELECT COUNT(*) FROM attached_files")
     suspend fun count(): Int

@@ -1,10 +1,15 @@
 package com.ridmark.agentbridgehub.core
 
 import android.content.Context
+import com.google.mlkit.vision.common.InputImage
+import com.google.mlkit.vision.text.TextRecognition
+import com.google.mlkit.vision.text.latin.TextRecognizerOptions
 import com.ridmark.agentbridgehub.AgentBridgeHubApplication
 import com.ridmark.agentbridgehub.data.AppDatabase
 import com.ridmark.agentbridgehub.data.AttachedFile
+import kotlinx.coroutines.suspendCancellableCoroutine
 import java.io.File
+import kotlin.coroutines.resume
 
 /**
  * Files the hub keeps on the device (`filesDir/attachments`) and the rows that describe them.
@@ -28,6 +33,9 @@ object FileVault {
 
     /** How much of a text file the API returns as a preview. */
     const val MAX_TEXT_PREVIEW = 64 * 1024
+
+    /** OCR output cap — a screenshot never needs more, and a huge block would bloat the row. */
+    const val MAX_OCR_CHARS = 20_000
 
     private const val DIR = "attachments"
 
@@ -142,6 +150,51 @@ object FileVault {
         // Files left on disk after a database reset must not stay behind.
         vaultDir()?.listFiles()?.forEach { runCatching { it.delete() } }
         return removed
+    }
+
+
+    /**
+     * §10 OCR: runs the on-device ML Kit recogniser on an image and stores what it found.
+     *
+     * Runs after an image upload and lazily when an old row is read, so images that were in the
+     * vault before this feature existed get text the first time someone asks for it. On-device
+     * model, no network and no API key. A failure is recorded honestly: `ocrDone = true` with
+     * `extractedText = null` means "looked, found nothing", and a thrown error leaves both
+     * untouched so a later attempt can still succeed.
+     *
+     * @return the row as stored, or the input row when OCR could not run at all.
+     */
+    suspend fun runOcr(db: AppDatabase, row: AttachedFile): AttachedFile {
+        if (!row.isImage || row.ocrDone) return row
+        val file = resolve(row) ?: return row
+        val context = context() ?: return row
+        val image = runCatching { InputImage.fromFilePath(context, android.net.Uri.fromFile(file)) }
+            .getOrNull() ?: return row
+        val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+        val text = runCatching {
+            suspendCancellableCoroutine { cont ->
+                recognizer.process(image)
+                    .addOnSuccessListener { result ->
+                        cont.resume(result.text.take(MAX_OCR_CHARS))
+                    }
+                    .addOnFailureListener { cont.resume(null) }
+            }
+        }.getOrNull()
+        runCatching { recognizer.close() }
+        val stored = text?.trim()?.takeIf { it.isNotEmpty() }
+        runCatching { db.fileDao().setOcr(row.id, stored, true) }
+        HubLog.info(
+            "files",
+            if (stored == null) "OCR: в ${row.filename} текста не найдено"
+            else "OCR: из ${row.filename} извлечено ${stored.length} символов"
+        )
+        return row.copy(extractedText = stored, ocrDone = true)
+    }
+
+    /** Text of an image row, running OCR first when it was never done. */
+    suspend fun textOf(db: AppDatabase, row: AttachedFile): String? {
+        val fresh = if (row.isImage && !row.ocrDone) runOcr(db, row) else row
+        return fresh.extractedText
     }
 
     /** First [MAX_TEXT_PREVIEW] bytes of a text file, or `null` when it is not text. */

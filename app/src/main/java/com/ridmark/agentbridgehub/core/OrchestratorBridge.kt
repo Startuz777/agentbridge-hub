@@ -1650,14 +1650,27 @@ class OrchestratorBridge(private val db: AppDatabase) {
                 HubJson.error("file_too_large", "a file must be at most ${FileVault.MAX_BYTES} bytes")
             )
         }
-        val row = FileVault.save(db, name ?: "file.bin", mime, bytes)
+        val saved = FileVault.save(db, name ?: "file.bin", mime, bytes)
             ?: return HubResult.unavailable(HubJson.error("storage_failure", "the file could not be stored"))
+        // §10: an uploaded image is OCR-ed straight away so agents get `text` without asking twice.
+        val row = if (saved.isImage) FileVault.runOcr(db, saved) else saved
         return HubResult.ok(fileJson(row, withPreview = false))
     }
 
     /** The stored row behind `GET /files/{id}` — the route streams the bytes itself. */
     suspend fun fileRow(idRaw: String?): AttachedFile? =
         FileVault.find(db, idRaw?.toLongOrNull() ?: -1L)
+
+    /**
+     * Recognised text of an image (lazily OCR-ed on first call), or the head of a text file.
+     *
+     * `GET /files/{id}?text=true` and the «Файлы хаба» screen both go through here, so the two can
+     * never disagree about what a file says.
+     */
+    suspend fun fileText(idRaw: String?): String? {
+        val row = fileRow(idRaw) ?: return null
+        return FileVault.textOf(db, row)
+    }
 
     /** `DELETE /files/{id}` — removes the row and the bytes. */
     suspend fun deleteFile(idRaw: String?): HubResult {
@@ -1678,6 +1691,10 @@ class OrchestratorBridge(private val db: AppDatabase) {
         append("\"mime\":").append(HubJson.esc(row.mimeType)).append(',')
         append("\"isImage\":").append(row.isImage).append(',')
         append("\"url\":").append(HubJson.esc("/files/${row.id}?hubKey=<hubKey>"))
+        append(",\"ocrDone\":").append(row.ocrDone)
+        if (row.extractedText != null) {
+            append(",\"ocrChars\":").append(row.extractedText.length)
+        }
         if (withPreview) {
             append(',')
             append("\"text\":").append(HubJson.esc(FileVault.readText(row)))

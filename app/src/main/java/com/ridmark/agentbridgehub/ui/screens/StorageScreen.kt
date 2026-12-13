@@ -96,6 +96,9 @@ fun StorageScreen(
     var sizeBytes by remember { mutableStateOf(0L) }
     var files by remember { mutableStateOf<List<AttachedFile>>(emptyList()) }
     var notice by remember { mutableStateOf<String?>(null) }
+    // §10 OCR: text recognised on an image, opened from the «Текст» button of a file row.
+    var ocrText by remember { mutableStateOf<String?>(null) }
+    var ocrEmptyName by remember { mutableStateOf<String?>(null) }
     var noticeIsError by remember { mutableStateOf(false) }
     var pending by remember { mutableStateOf<StorageAction?>(null) }
     var busy by remember { mutableStateOf(false) }
@@ -213,7 +216,9 @@ fun StorageScreen(
                     text = "Общее хранилище приложения: один файл видят и приложение, и агенты " +
                         "(GET /files, GET /files/{id}, POST /files?name=…, DELETE /files/{id} — " +
                         "все с тем же hubKey, что и /debug/logs). Файл до " +
-                        "8 МБ; изображения отдаются base64, текст — как есть.",
+                        "8 МБ; изображения отдаются base64, текст — как есть. " +
+                        "Кнопка «Текст» у картинки показывает распознанный на устройстве текст " +
+                        "(GET /files/{id}?text=true — тот же результат для агента).",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
@@ -239,6 +244,25 @@ fun StorageScreen(
                                 overflow = androidx.compose.ui.text.style.TextOverflow.Ellipsis,
                                 modifier = Modifier.weight(1f)
                             )
+                            if (row.isImage) {
+                                TextButton(
+                                    onClick = {
+                                        busy = true
+                                        scope.launch {
+                                            val text = runCatching {
+                                                FileVault.textOf(database, row)
+                                            }.getOrNull()
+                                            ocrText = text?.takeIf { it.isNotBlank() }?.let {
+                                                "${row.filename}\n\n${it}"
+                                            }
+                                            ocrEmptyName = if (text.isNullOrBlank()) row.filename else null
+                                            runCatching { snapshot() }
+                                            busy = false
+                                        }
+                                    },
+                                    enabled = !busy
+                                ) { Text("Текст") }
+                            }
                             TextButton(
                                 onClick = {
                                     busy = true
@@ -317,6 +341,24 @@ fun StorageScreen(
                 )
             }
         }
+    }
+
+    (ocrText ?: ocrEmptyName)?.let { body ->
+        // Text recognised on an image, or an honest «ничего не найдено» — never a silent no-op.
+        AlertDialog(
+            onDismissRequest = { ocrText = null; ocrEmptyName = null },
+            title = { Text("Распознанный текст") },
+            text = {
+                Text(
+                    text = ocrText ?: "OCR не нашёл текста в файле «${ocrEmptyName ?: ""}».",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = { ocrText = null; ocrEmptyName = null }) { Text("Закрыть") }
+            }
+        )
     }
 
     pending?.let { action ->

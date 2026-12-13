@@ -540,6 +540,24 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
             )
             return
         }
+        // `?text=true` returns only the recognised/parsed text — cheaper than the bytes for a
+        // model that just needs to read a screenshot (§10 OCR).
+        if (request.queryParameters["text"] == "true") {
+            val text = bridge.fileText(fileId)
+            if (text == null) {
+                respondText(
+                    HubJson.error("no_text", "no text is available for this file"),
+                    ContentType.Application.Json,
+                    HttpStatusCode.NotFound
+                )
+            } else {
+                val json = "{\"id\":" + row.id +
+                    ",\"name\":" + HubJson.esc(row.filename) +
+                    ",\"text\":" + HubJson.esc(text) + "}"
+                respondText(json, ContentType.Application.Json, HttpStatusCode.OK)
+            }
+            return
+        }
         val wantsBase64 = request.queryParameters["base64"] == "true" ||
             request.queryParameters["format"] == "base64"
         if (wantsBase64 || (row.isImage && request.queryParameters["download"] != "true")) {
