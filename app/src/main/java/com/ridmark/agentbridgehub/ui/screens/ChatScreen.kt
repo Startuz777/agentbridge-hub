@@ -531,7 +531,9 @@ fun ChatScreen(
         // отнимать высоту у самой ленты. Имена авторов берём оттуда же, откуда подписи пузырей.
         val senderNames: Map<String, String> = remember(members, agents) {
             (members.map { it.agentId to it.displayName } + agents.map { it.agentId to it.displayName })
-                .filter { it.second.isNotBlank() }
+                .mapNotNull { (id, name) ->
+                    name?.takeIf { it.isNotBlank() }?.let { id to it }
+                }
                 .toMap()
         }
         val query = searchQuery.trim()
