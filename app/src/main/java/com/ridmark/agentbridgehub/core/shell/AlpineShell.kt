@@ -184,10 +184,14 @@ object AlpineShell {
         )
         return runCatching {
             val pb = ProcessBuilder(cmd)
+            // proot собирает себе «склеенный» корень в $PROOT_TMP_DIR (по умолчанию /tmp, которого
+            // в Android нет и который приложению недоступен) — даём свой каталог в cache.
+            val prootTmp = File(context.cacheDir, "proot-tmp").apply { mkdirs() }
             pb.environment().apply {
                 put("HOME", "/root")
                 put("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
                 put("TMPDIR", "/tmp")
+                put("PROOT_TMP_DIR", prootTmp.absolutePath)
                 put("LANG", "C.UTF-8")
                 put("TERM", "xterm-256color")
             }
