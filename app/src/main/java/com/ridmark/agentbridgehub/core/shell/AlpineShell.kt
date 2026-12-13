@@ -66,8 +66,11 @@ object AlpineShell {
     /** Установлена ли оболочка целиком (бинарь + корень). */
     // /bin/sh в Alpine — симлинк на /bin/busybox, а File.exists() идёт ПО ссылке, то есть
     // в корень Android, где /bin/busybox нет. Поэтому проверяем саму ссылку, не разыменовывая.
+    // Бит запуска у busybox тоже проверяем: установки без прав из tar (до 1.0.139) не годятся —
+    // их надо распаковать заново, иначе proot не сможет запустить /bin/sh.
     fun isReady(context: Context): Boolean =
         prootFile(context).let { it.isFile && it.length() > 0 } &&
+            File(rootfsDir(context), "bin/busybox").let { it.isFile && it.canExecute() } &&
             java.nio.file.Files.exists(
                 File(rootfsDir(context), "bin/sh").toPath(),
                 java.nio.file.LinkOption.NOFOLLOW_LINKS
@@ -309,6 +312,7 @@ object TarGz {
                 val prefix = readString(header, 345, 155)
                 val fullName = if (prefix.isBlank()) name else "$prefix/$name"
                 val size = readOctal(header, 124, 12)
+                val mode = readOctal(header, 100, 8).toInt()
                 val type = header[156].toInt().toChar()
                 val linkName = readString(header, 157, 100)
 
@@ -319,7 +323,7 @@ object TarGz {
                     continue
                 }
                 when (type) {
-                    '5' -> { target.mkdirs(); dirs++ }
+                    '5' -> { target.mkdirs(); applyMode(target, mode); dirs++ }
                     '2' -> {
                         target.parentFile?.mkdirs()
                         target.delete()
@@ -338,12 +342,16 @@ object TarGz {
                         if (src != null && src.isFile) {
                             target.parentFile?.mkdirs()
                             src.copyTo(target, overwrite = true)
+                            applyMode(target, mode)
                         }
                         skip(gz, size)
                     }
                     '0', '\u0000' -> {
                         target.parentFile?.mkdirs()
                         FileOutputStream(target).use { out -> copyExactly(gz, out, size) }
+                        // Из архива файлы приходят с правами (обычно 0644/0755): без них /bin/busybox
+                        // оказывался неисполняемым и proot не мог запустить /bin/sh.
+                        applyMode(target, mode)
                         files++
                     }
                     else -> skip(gz, size)
@@ -353,6 +361,33 @@ object TarGz {
         return "файлов $files, каталогов $dirs, ссылок $links" +
             if (failedLinks > 0) " (не создано ссылок: $failedLinks)" else "" +
             " · первые: $trace"
+    }
+
+    /** Права из заголовка tar (поле mode): без них распакованный rootfs не исполняется. */
+    private fun applyMode(target: File, mode: Int) {
+        val bits = mode and 0x1FF
+        if (bits == 0) return
+        val ppt = java.nio.file.attribute.PosixFilePermission
+        val perms = java.util.EnumSet.noneOf(ppt::class.java)
+        fun add(bit: Int, perm: ppt) {
+            if (bits and bit != 0) perms.add(perm)
+        }
+        add(0b100000000, ppt.OWNER_READ)
+        add(0b010000000, ppt.OWNER_WRITE)
+        add(0b001000000, ppt.OWNER_EXECUTE)
+        add(0b000100000, ppt.GROUP_READ)
+        add(0b000010000, ppt.GROUP_WRITE)
+        add(0b000001000, ppt.GROUP_EXECUTE)
+        add(0b000000100, ppt.OTHERS_READ)
+        add(0b000000010, ppt.OTHERS_WRITE)
+        add(0b000000001, ppt.OTHERS_EXECUTE)
+        if (perms.isEmpty()) return
+        runCatching {
+            java.nio.file.Files.setPosixFilePermissions(
+                java.nio.file.Paths.get(target.absolutePath),
+                perms
+            )
+        }
     }
 
     private fun readFully(gz: GZIPInputStream, buf: ByteArray, len: Int): Boolean {
