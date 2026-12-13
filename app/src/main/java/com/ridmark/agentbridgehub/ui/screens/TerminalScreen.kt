@@ -19,6 +19,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -28,6 +29,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.ridmark.agentbridgehub.bridges.SystemBridges
+import com.ridmark.agentbridgehub.core.tools.BackgroundShell
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
@@ -48,7 +51,16 @@ fun TerminalScreen(onBack: () -> Unit) {
     var output by remember { mutableStateOf("") }
     var running by remember { mutableStateOf(false) }
     var history by remember { mutableStateOf(listOf<String>()) }
+    // Фоновые процессы (Ф3): список обновляется сам, чтобы «работает/завершён» не врал.
+    var jobs by remember { mutableStateOf(listOf<BackgroundShell.Job>()) }
     val scope = rememberCoroutineScope()
+
+    LaunchedEffect(Unit) {
+        while (true) {
+            jobs = BackgroundShell.all()
+            delay(2000)
+        }
+    }
 
     fun run(command: String) {
         val cmd = command.trim()
@@ -130,6 +142,36 @@ fun TerminalScreen(onBack: () -> Unit) {
                                 .fillMaxWidth()
                                 .padding(horizontal = 14.dp, vertical = 1.dp)
                         )
+                    }
+                }
+            }
+            if (jobs.isNotEmpty()) {
+                Column(Modifier.fillMaxWidth().padding(horizontal = 12.dp)) {
+                    Text(
+                        "Фоновые процессы: ${jobs.size} (живут, пока живо приложение)",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                    jobs.forEach { job ->
+                        Row(
+                            Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                (if (job.running) "● " else "○ ") + job.command.take(40),
+                                style = MaterialTheme.typography.labelSmall,
+                                fontFamily = FontFamily.Monospace,
+                                modifier = Modifier.weight(1f)
+                            )
+                            TextButton(onClick = {
+                                output = BackgroundShell.logs(job.id, 6000).orEmpty()
+                            }) { Text("лог") }
+                            if (job.running) {
+                                TextButton(onClick = {
+                                    BackgroundShell.stop(job.id)
+                                    jobs = BackgroundShell.all()
+                                }) { Text("стоп") }
+                            }
+                        }
                     }
                 }
             }

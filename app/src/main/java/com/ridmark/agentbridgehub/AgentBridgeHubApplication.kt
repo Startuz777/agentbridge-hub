@@ -53,6 +53,7 @@ class AgentBridgeHubApplication : Application() {
         // Skills (Ф3) and the internal planner (Ф3) keep their state in plain preferences too.
         com.ridmark.agentbridgehub.data.SkillsPrefs.init(this)
         com.ridmark.agentbridgehub.data.PlannerPrefs.init(this)
+        com.ridmark.agentbridgehub.core.tools.BackgroundShell.init(this)
         com.ridmark.agentbridgehub.data.RoomPrefs.init(this)
         com.ridmark.agentbridgehub.core.Backup.init(this)
         // Восстановление из архива применяется до открытия базы — иначе Room поднимется на

@@ -111,6 +111,23 @@ object ToolRegistry {
             category = "system"
         ),
         ToolSpec(
+            name = "shell.bg",
+            description = "Фоновые процессы рабочей папки хаба: start (команда), list, logs (хвост " +
+                "вывода), stop. Живут, пока живо приложение; PTY нет — интерактивные программы " +
+                "не работают. Лимит — 4 одновременно.",
+            parameters = objectSchema(listOf("action")) {
+                putJsonObject("action") {
+                    put("type", "string")
+                    put("enum", JsonArray(listOf(JsonPrimitive("start"), JsonPrimitive("list"), JsonPrimitive("logs"), JsonPrimitive("stop"))))
+                }
+                put("command", stringSchema("команда для start, запускается через sh -c в рабочей папке"))
+                put("jobId", stringSchema("идентификатор процесса для logs/stop"))
+                putJsonObject("tail") { put("type", "integer"); put("description", "сколько байт лога отдать (по умолчанию 4096)") }
+            },
+            risk = ToolRisk.HIGH,
+            category = "system"
+        ),
+        ToolSpec(
             name = "fs.read",
             description = "Прочитать текстовый файл из рабочей папки хаба",
             parameters = objectSchema(listOf("path")) {
@@ -667,6 +684,7 @@ object ToolRegistry {
         return when (spec.name) {
             "hub.status" -> hubStatus(context)
             "shell.exec" -> shellExec(context, args)
+            "shell.bg" -> backgroundShell(string(args, "action") ?: "", args)
             "fs.read" -> Workspace.read(
                 path = string(args, "path") ?: "",
                 offsetBytes = long(args, "offset") ?: 0L
@@ -962,6 +980,51 @@ object ToolRegistry {
             put("projects", 1)
         }
         return ToolOutcome.ok("агентов ${counts.agents}, задач ${counts.tasks}, сообщений ${counts.messages}", payload.toString())
+    }
+
+    /** Диспетчер `shell.bg`: состояния, как у остальных инструментов — реальный результат. */
+    private fun backgroundShell(action: String, args: JsonObject): ToolOutcome {
+        return when (action.trim().lowercase()) {
+            "start" -> {
+                val command = string(args, "command") ?: ""
+                BackgroundShell.start(command).fold(
+                    onSuccess = { job ->
+                        ToolOutcome.ok(
+                            "процесс запущен: ${job.id} (pid ${job.pid})",
+                            "лог: filesDir/bg/${job.log.name}"
+                        )
+                    },
+                    onFailure = { ToolOutcome.fail("не удалось запустить: ${it.message}") }
+                )
+            }
+            "list" -> {
+                val rows = BackgroundShell.all()
+                if (rows.isEmpty()) ToolOutcome.ok("фоновых процессов нет", "")
+                else ToolOutcome.ok(
+                    "процессов: ${rows.size}",
+                    rows.joinToString("\n") { job ->
+                        val state = if (job.running) "работает" else "завершён"
+                        val age = (System.currentTimeMillis() - job.startedAt) / 1000
+                        "${job.id} · $state · ${age}s · ${job.command.take(80)}"
+                    }
+                )
+            }
+            "logs" -> {
+                val id = string(args, "jobId") ?: ""
+                val tail = (long(args, "tail") ?: 4096L).toInt()
+                val text = BackgroundShell.logs(id, tail)
+                    ?: return ToolOutcome.fail("нет процесса «$id»")
+                ToolOutcome.ok("лог ${id}: ${text.length} симв.", text)
+            }
+            "stop" -> {
+                val id = string(args, "jobId") ?: ""
+                BackgroundShell.stop(id).fold(
+                    onSuccess = { ToolOutcome.ok(it, "") },
+                    onFailure = { ToolOutcome.fail(it.message ?: "не удалось остановить") }
+                )
+            }
+            else -> ToolOutcome.fail("action: start | list | logs | stop")
+        }
     }
 
     private suspend fun shellExec(context: ToolContext, args: JsonObject): ToolOutcome {
