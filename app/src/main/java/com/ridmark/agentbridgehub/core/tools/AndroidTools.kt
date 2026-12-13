@@ -125,8 +125,16 @@ object AndroidTools {
             command = parts.toString(),
             allowUnlisted = true
         )
-        return if (outcome.code in 200..299) ToolOutcome.ok("intent отправлен: $act")
-        else ToolOutcome.fail("intent не принят: ${outcome.message}")
+        val body = outcome.message
+        // `am start` может отдать ненулевой код уже после запуска (долгий холодный старт браузера,
+        // предупреждение «delivered to top-most instance»). Считать это отказом — врать человеку:
+        // он видит открывшийся экран и «ошибку» рядом. Итог решает строка вывода `am`.
+        val started = Regex("(?m)^\\s*(Starting:|Warning: Activity not started)").containsMatchIn(body)
+        return when {
+            outcome.code in 200..299 -> ToolOutcome.ok("intent отправлен: $act")
+            started -> ToolOutcome.ok("intent отправлен: $act")
+            else -> ToolOutcome.fail("intent не принят: $body")
+        }
     }
 
     /** Кавычки для одного аргумента `sh`: одинарные, внутренние одинарные экранируются. */

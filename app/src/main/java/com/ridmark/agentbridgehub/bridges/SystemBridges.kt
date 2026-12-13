@@ -279,7 +279,11 @@ object SystemBridges {
         return runCatching {
             ctx.sendBroadcast(intent)
             HubLog.info("bridges", "Tasker: отправлена задача $name")
-            Outcome(202, "задача «$name» отправлена в Tasker (подтверждения Tasker не даёт)")
+            Outcome(
+                202,
+                "задача «$name» отправлена в Tasker. Tasker не подтверждает запуск, а внешний вызов " +
+                    "видит только задачи корневого проекта: задача из отдельного проекта запущена не будет."
+            )
         }.getOrElse { e ->
             Outcome(503, "Tasker не принял задачу: ${e.message ?: e.javaClass.simpleName}")
         }

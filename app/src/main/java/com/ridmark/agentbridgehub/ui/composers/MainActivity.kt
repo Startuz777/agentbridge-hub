@@ -67,6 +67,7 @@ import com.ridmark.agentbridgehub.ui.screens.KanbanScreen
 import com.ridmark.agentbridgehub.ui.screens.TerminalScreen
 import com.ridmark.agentbridgehub.ui.screens.WorkspaceScreen
 import com.ridmark.agentbridgehub.ui.screens.StorageScreen
+import com.ridmark.agentbridgehub.ui.screens.BackupScreen
 import com.ridmark.agentbridgehub.data.ThemePrefs
 import com.ridmark.agentbridgehub.ui.theme.AgentBridgeHubTheme
 
@@ -310,6 +311,11 @@ private fun HubRoot() {
                             onOpenGroup = { openGroupId = it }
                         )
 
+                        section == "backup" -> BackupScreen(
+                            database = database,
+                            onBack = { settingsSection = null }
+                        )
+
                         section == "storage" -> StorageScreen(
                             database = database,
                             onBack = { settingsSection = null },
@@ -349,6 +355,7 @@ private fun HubRoot() {
                             onOpenBridges = { settingsSection = "bridges" },
                             onOpenVoice = { settingsSection = "voice" },
                             onOpenStorage = { settingsSection = "storage" },
+                            onOpenBackup = { settingsSection = "backup" },
                             onOpenLogs = { settingsSection = "logs" },
                             onOpenTools = { settingsSection = "tools" },
                             onOpenWorkspace = { settingsSection = "workspace" },

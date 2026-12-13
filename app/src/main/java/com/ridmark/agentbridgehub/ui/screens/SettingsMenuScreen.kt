@@ -46,6 +46,7 @@ fun SettingsMenuScreen(
     onOpenBridges: () -> Unit,
     onOpenVoice: () -> Unit,
     onOpenStorage: () -> Unit,
+    onOpenBackup: () -> Unit,
     onOpenLogs: () -> Unit,
     onOpenTools: () -> Unit,
     onOpenWorkspace: () -> Unit,
@@ -280,6 +281,15 @@ fun SettingsMenuScreen(
                 subtitle = themeModeTitle(themeMode) + themeModeHint(themeMode),
                 trailing = "›",
                 onClick = { themeDialog = true }
+            )
+        }
+
+        item {
+            MenuRow(
+                title = "Резервная копия",
+                subtitle = "снимок хаба: база, настройки, файлы и навыки — и восстановление из него",
+                trailing = "›",
+                onClick = onOpenBackup
             )
         }
 

@@ -5,5 +5,7 @@
     <files-path name="memory" path="memory/" />
     <!-- The hub file vault: what the attachment picker and POST /files store. -->
     <files-path name="attachments" path="attachments/" />
+    <!-- Backup archives shared through ACTION_SEND from the «Резервная копия» screen. -->
+    <files-path name="backups" path="backups/" />
     <external-files-path name="downloads" path="Download/" />
 </paths>
