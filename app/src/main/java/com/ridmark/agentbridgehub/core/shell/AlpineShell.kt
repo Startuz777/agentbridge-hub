@@ -46,9 +46,16 @@ object AlpineShell {
     /** Где что лежит: filesDir/alpine/{proot,rootfs}. */
     private fun base(context: Context): File = File(context.filesDir, "alpine").apply { mkdirs() }
 
-    // Каталог code_cache некоторых прошивок монтируется исполняемым, а files/ — нет;
-    // если там лежит рабочая копия, берём её.
+    /** proot из APK: jniLibs кладёт бинарь в nativeLibraryDir под именем `libproot.so`. */
+    private fun bundledProot(context: Context): File? =
+        File(context.applicationInfo.nativeLibraryDir ?: "", "libproot.so")
+            .takeIf { it.isFile && it.length() > 0 }
+
+    // Android 10+ запрещает exec из записываемого каталога приложения (W^X), а nativeLibraryDir
+    // монтируется исполняемым — поэтому proot едет внутри APK. Остальные пути оставлены как
+    // запасные для сборок без .so в APK. Признак «кладу в code_cache» — бит запуска.
     fun prootFile(context: Context): File {
+        bundledProot(context)?.let { return it }
         val alt = File(context.codeCacheDir ?: context.cacheDir, "proot")
         if (alt.exists() && alt.canExecute()) return alt
         return File(base(context), "proot")
@@ -78,28 +85,34 @@ object AlpineShell {
         onDone: (Boolean, String) -> Unit
     ) {
         runCatching {
-            progress("proot: скачивание…")
-            val proot = prootFile(context)
-            val prootTmp = File(proot.absolutePath + ".tmp")
-            download(PROOT_URL, prootTmp, onProgress = progress)
-            if (proot.exists()) proot.delete()
-            if (!prootTmp.renameTo(proot)) error("не удалось переименовать proot")
-            proot.setExecutable(true, false)
-            // На части прошивок Java-setExecutable не даёт биту запуска в приватном каталоге —
-            // добиваем системным chmod и проверяем результат до запуска.
-            if (!proot.canExecute()) {
-                runCatching {
-                    ProcessBuilder("/system/bin/chmod", "755", proot.absolutePath)
-                        .redirectErrorStream(true).start().waitFor()
+            // proot из APK уже исполняемый: скачивание и chmod не нужны (и невозможны — W^X).
+            val bundled = bundledProot(context)
+            if (bundled != null) {
+                progress("proot: из APK (${bundled.length() / 1024} КБ)")
+                HubLog.info("shell", "proot из APK: ${bundled.absolutePath}")
+            } else {
+                progress("proot: скачивание…")
+                val proot = File(base(context), "proot")
+                val prootTmp = File(proot.absolutePath + ".tmp")
+                download(PROOT_URL, prootTmp, onProgress = progress)
+                if (proot.exists()) proot.delete()
+                if (!prootTmp.renameTo(proot)) error("не удалось переименовать proot")
+                proot.setExecutable(true, false)
+                // На части прошивок Java-setExecutable не даёт биту запуска в приватном каталоге —
+                // добиваем системным chmod и проверяем результат до запуска.
+                if (!proot.canExecute()) {
+                    runCatching {
+                        ProcessBuilder("/system/bin/chmod", "755", proot.absolutePath)
+                            .redirectErrorStream(true).start().waitFor()
+                    }
                 }
-            }
-            if (proot.canExecute().not()) {
-                // Если запуск из files/ запрещён (noexec), помогаем себе каталогом code cache:
-                // он монтируется исполняемым.
-                val alt = File(context.codeCacheDir ?: context.cacheDir, "proot")
-                proot.copyTo(alt, overwrite = true)
-                alt.setExecutable(true, false)
-                if (!alt.canExecute()) error("proot нельзя запустить из приватного каталога приложения")
+                if (proot.canExecute().not()) {
+                    // Последняя попытка: code_cache на части прошивок монтируется исполняемым.
+                    val alt = File(context.codeCacheDir ?: context.cacheDir, "proot")
+                    proot.copyTo(alt, overwrite = true)
+                    alt.setExecutable(true, false)
+                    if (!alt.canExecute()) error("proot нельзя запустить из приватного каталога приложения")
+                }
             }
 
             progress("Alpine: скачивание rootfs…")

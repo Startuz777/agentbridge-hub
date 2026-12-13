@@ -71,6 +71,13 @@ android {
     }
 
     packaging {
+        jniLibs {
+            // proot лежит в APK как libproot.so: Android 10+ запрещает exec из записываемого
+            // каталога приложения, а nativeLibraryDir — разрешён. Для этого нужна распаковка.
+            useLegacyPackaging = true
+            // Это не библиотека, а исполняемый файл: strip его не трогаем.
+            keepDebugSymbols += "**/libproot.so"
+        }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
             pickFirsts += "/META-INF/license/LICENSE.webbit.txt"
