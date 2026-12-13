@@ -48,6 +48,8 @@ import java.time.Instant
  *            journal starts empty, which is the truth: no tool had been invoked before it existed.
  * Version 16 (Ф3 board): the `tasks` table gained `title`, `assignee`, `priority`, `dueAt`.
  * Version 17 (Ф4.1): added the `task_events` history table.
+ * Version 18 (Ф4.3): added the `task_reports` table — отчёт как объект с версией, вложениями и
+ *            состоянием проверки. Added in place by [MIGRATION_17_18].
  */
 @Database(
     entities = [
@@ -68,9 +70,10 @@ import java.time.Instant
         BridgeConfig::class,
         AppSettings::class,
         ToolCallLog::class,
-        TaskEvent::class
+        TaskEvent::class,
+        TaskReport::class
     ],
-    version = 17,
+    version = 18,
     exportSchema = false
 )
 @TypeConverters(InstantConverter::class)
@@ -81,6 +84,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun taskDao(): TaskDao
 
     abstract fun taskEventDao(): TaskEventDao
+    abstract fun taskReportDao(): TaskReportDao
     abstract fun messageDao(): MessageDao
     abstract fun agentKeyDao(): AgentKeyDao
     abstract fun keyEventDao(): KeyEventDao
@@ -118,7 +122,8 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_13_14,
                     MIGRATION_14_15,
                     MIGRATION_15_16,
-                    MIGRATION_16_17
+                    MIGRATION_16_17,
+                    MIGRATION_17_18
                 )
                 // NOTE: no fallbackToDestructiveMigration on purpose. It silently wiped the whole
                 // database once, when a migration existed but was not registered above: Room found
@@ -328,6 +333,25 @@ abstract class AppDatabase : RoomDatabase() {
          * Schema 16 -> 17 (Ф4.1): task history. A separate table keeps the task row cheap and lets
          * the board show who moved a card and when, including transitions written by agents.
          */
+        val MIGRATION_17_18: Migration = object : Migration(17, 18) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `task_reports` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`reportId` TEXT NOT NULL, `taskId` TEXT NOT NULL, `agentId` TEXT NOT NULL, " +
+                        "`text` TEXT NOT NULL, `attachments` TEXT NOT NULL DEFAULT '', " +
+                        "`version` INTEGER NOT NULL DEFAULT 1, " +
+                        "`status` TEXT NOT NULL DEFAULT 'SUBMITTED', " +
+                        "`createdAt` INTEGER NOT NULL, `reviewedAt` INTEGER, " +
+                        "`reviewedBy` TEXT NOT NULL DEFAULT '', " +
+                        "`reviewNote` TEXT NOT NULL DEFAULT '')"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_task_reports_taskId` ON `task_reports` (`taskId`)"
+                )
+            }
+        }
+
         val MIGRATION_16_17: Migration = object : Migration(16, 17) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL(
@@ -459,6 +483,54 @@ interface TaskEventDao {
 
     @Query("DELETE FROM task_events")
     suspend fun clearAll()
+}
+
+
+/**
+ * DAO отчётов по задачам (Ф4.3).
+ *
+ * Версии не перезаписываются: новая сдача добавляет строку с `version + 1`, проверка меняет
+ * только состояние уже сданной версии. Поэтому «нужны правки» и последующая приёмка видны как
+ * две отметки на одном отчёте, а не как потерянный текст.
+ */
+@Dao
+interface TaskReportDao {
+    @Insert
+    suspend fun insert(report: TaskReport): Long
+
+    @Query("SELECT * FROM task_reports WHERE taskId = :taskId ORDER BY version DESC LIMIT :limit")
+    suspend fun forTask(taskId: String, limit: Int = 20): List<TaskReport>
+
+    @Query("SELECT * FROM task_reports WHERE reportId = :reportId LIMIT 1")
+    suspend fun byReportId(reportId: String): TaskReport?
+
+    @Query("SELECT * FROM task_reports WHERE taskId = :taskId ORDER BY version DESC LIMIT 1")
+    suspend fun latest(taskId: String): TaskReport?
+
+    @Query("SELECT * FROM task_reports ORDER BY createdAt DESC LIMIT :limit")
+    suspend fun recent(limit: Int = 50): List<TaskReport>
+
+    /** Сколько отчётов агент сдал с момента [since] — защита от спама. */
+    @Query("SELECT COUNT(*) FROM task_reports WHERE agentId = :agentId AND createdAt >= :since")
+    suspend fun countSince(agentId: String, since: java.time.Instant): Int
+
+    @Query("SELECT MAX(version) FROM task_reports WHERE taskId = :taskId")
+    suspend fun maxVersion(taskId: String): Int?
+
+    @Query(
+        "UPDATE task_reports SET status = :status, reviewedAt = :at, reviewedBy = :by, " +
+            "reviewNote = :note WHERE reportId = :reportId"
+    )
+    suspend fun markReviewed(
+        reportId: String,
+        status: String,
+        at: java.time.Instant,
+        by: String,
+        note: String
+    ): Int
+
+    @Query("DELETE FROM task_reports")
+    suspend fun clearAll(): Int
 }
 
 @Dao

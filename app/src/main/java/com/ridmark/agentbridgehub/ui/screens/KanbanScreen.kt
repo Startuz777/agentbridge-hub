@@ -41,6 +41,7 @@ import com.ridmark.agentbridgehub.core.tasks.TaskService
 import com.ridmark.agentbridgehub.core.tasks.TaskStatuses
 import com.ridmark.agentbridgehub.data.Task
 import com.ridmark.agentbridgehub.data.TaskEvent
+import com.ridmark.agentbridgehub.data.TaskReport
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -375,6 +376,10 @@ private fun TaskCard(
 ) {
     var expanded by remember { mutableStateOf(false) }
     val status = TaskStatuses.canonical(task.status)
+    // Последний отчёт — объект, а не строка чата: карточка показывает версию, вердикт и текст.
+    val report by produceState<TaskReport?>(initialValue = null, task.taskId, task.updatedAt) {
+        value = runCatching { TaskService.latestReport(task.taskId) }.getOrNull()
+    }
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }
@@ -434,6 +439,29 @@ private fun TaskCard(
                     if (status != TaskStatuses.FAILED) {
                         TextButton(onClick = { onMove(TaskStatuses.FAILED) }) { Text("сбой") }
                     }
+                }
+                report?.let { r ->
+                    Text(
+                        buildString {
+                            append("отчёт v").append(r.version).append(" · ")
+                            append(
+                                when (r.status) {
+                                    "ACCEPTED" -> "принят"
+                                    "CHANGES" -> "нужны правки"
+                                    else -> "на проверке"
+                                }
+                            )
+                            append(" · ").append(r.agentId)
+                            if (r.attachments.isNotBlank()) append(" · файлы: ").append(r.attachments)
+                        },
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Text(
+                        r.text.take(300),
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
                 }
                 TaskHistory(task.taskId)
             }

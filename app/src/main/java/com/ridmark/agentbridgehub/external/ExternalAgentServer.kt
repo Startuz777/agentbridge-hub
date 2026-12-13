@@ -211,6 +211,10 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
                 post("/tasks") { call.v1CreateTask() }
                 post("/tasks/{id}/move") { call.v1MoveTask(call.parameters["id"] ?: "") }
                 get("/tasks/{id}/history") { call.v1TaskHistory(call.parameters["id"] ?: "") }
+                // Отчёты как объекты (Ф4.3): версия, вложения, вердикт проверки.
+                get("/tasks/{id}/reports") { call.v1TaskReports(call.parameters["id"] ?: "") }
+                post("/tasks/{id}/report") { call.v1SubmitReport(call.parameters["id"] ?: "") }
+                post("/reports/{id}/review") { call.v1ReviewReport(call.parameters["id"] ?: "") }
                 // Skills (Ф4) and hub settings (Ф4): readable by an agent, writes need the app.
                 get("/skills") { call.v1Skills() }
                 get("/skills/{id}") { call.v1SkillBody(call.parameters["id"] ?: "") }
@@ -403,6 +407,122 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
             }
         }
         respondText(payload.toString(), ContentType.Application.Json)
+    }
+
+    /** Поля отчёта — одни и те же в списке и в ответе на сдачу. */
+    private fun kotlinx.serialization.json.JsonObjectBuilder.reportFields(
+        r: com.ridmark.agentbridgehub.data.TaskReport
+    ) {
+        put("reportId", r.reportId)
+        put("taskId", r.taskId)
+        put("agentId", r.agentId)
+        put("version", r.version)
+        put("status", r.status)
+        put("text", r.text)
+        put("attachments", r.attachments)
+        put("createdAt", r.createdAt.toString())
+        r.reviewedAt?.let { put("reviewedAt", it.toString()) }
+        if (r.reviewedBy.isNotBlank()) put("reviewedBy", r.reviewedBy)
+        if (r.reviewNote.isNotBlank()) put("reviewNote", r.reviewNote)
+    }
+
+    /** `GET /api/v1/tasks/{id}/reports?hubKey=…` — отчёты задачи, новые версии первыми. */
+    private suspend fun ApplicationCall.v1TaskReports(taskId: String) {
+        if (!hubKeyAllowed()) return
+        val limit = (request.queryParameters["limit"]?.toIntOrNull() ?: 20).coerceIn(1, 100)
+        val rows = com.ridmark.agentbridgehub.core.tasks.TaskService.reports(taskId, limit)
+        val payload = buildJsonObject {
+            put("taskId", taskId)
+            put("count", rows.size)
+            putJsonArray("reports") {
+                rows.forEach { r -> addJsonObject { reportFields(r) } }
+            }
+        }
+        respondText(payload.toString(), ContentType.Application.Json)
+    }
+
+    /**
+     * `POST /api/v1/tasks/{id}/report` with `{"text":"…","attachments":["fileId"]}`.
+     *
+     * Отчёт приходит от оператора API (`api`), поэтому пределы размера и частоты те же, что у
+     * инструмента: внешний агент не сможет завалить карточку отчётами.
+     */
+    private suspend fun ApplicationCall.v1SubmitReport(taskId: String) {
+        if (!hubKeyAllowed()) return
+        val body = try {
+            receiveText()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ""
+        }
+        val text = jsonText(body, "text").orEmpty()
+        val files = jsonStrings(body, "attachments")
+        com.ridmark.agentbridgehub.core.tasks.TaskService
+            .submitReport(taskId, "api", text, files).fold(
+                onSuccess = { submitted ->
+                    respondText(
+                        buildJsonObject {
+                            put("ok", true)
+                            put("taskId", taskId)
+                            put("status", submitted.task.status)
+                            addJsonObject { reportFields(submitted.report) }
+                        }.toString(),
+                        ContentType.Application.Json
+                    )
+                },
+                onFailure = { e ->
+                    respondText(
+                        HubJson.error("report_rejected", e.message ?: "unknown"),
+                        ContentType.Application.Json,
+                        HttpStatusCode.BadRequest
+                    )
+                }
+            )
+    }
+
+    /** `POST /api/v1/reports/{id}/review` with `{"accept":true,"note":"…"}`. */
+    private suspend fun ApplicationCall.v1ReviewReport(reportId: String) {
+        if (!hubKeyAllowed()) return
+        val report = com.ridmark.agentbridgehub.core.tasks.TaskService.reportById(reportId)
+        if (report == null) {
+            respondText(
+                HubJson.error("report_not_found", "no report \"$reportId\""),
+                ContentType.Application.Json,
+                HttpStatusCode.NotFound
+            )
+            return
+        }
+        val body = try {
+            receiveText()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ""
+        }
+        val accept = jsonRawField(body, "accept")?.trim('"')?.toBooleanStrictOrNull() ?: false
+        val note = jsonText(body, "note").orEmpty()
+        com.ridmark.agentbridgehub.core.tasks.TaskService
+            .review(report.taskId, "api", accept, note).fold(
+                onSuccess = { t ->
+                    respondText(
+                        buildJsonObject {
+                            put("ok", true)
+                            put("reportId", reportId)
+                            put("taskId", t.taskId)
+                            put("status", t.status)
+                        }.toString(),
+                        ContentType.Application.Json
+                    )
+                },
+                onFailure = { e ->
+                    respondText(
+                        HubJson.error("review_rejected", e.message ?: "unknown"),
+                        ContentType.Application.Json,
+                        HttpStatusCode.BadRequest
+                    )
+                }
+            )
     }
 
     /** `GET /api/v1/skills?hubKey=…` — what the hub knows and which agents it is attached to. */

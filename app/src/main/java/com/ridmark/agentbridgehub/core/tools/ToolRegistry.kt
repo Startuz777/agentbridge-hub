@@ -357,6 +357,21 @@ object ToolRegistry {
             parameters = objectSchema(listOf("taskId", "text")) {
                 putJsonObject("taskId") { put("type", "string") }
                 putJsonObject("text") { put("type", "string"); put("description", "что сделано") }
+                putJsonObject("attachments") {
+                    put("type", "array")
+                    put("description", "id файлов хаба (до 10)")
+                    putJsonArray("items") { add("string") }
+                }
+            },
+            risk = ToolRisk.LOW,
+            category = "tasks"
+        ),
+        ToolSpec(
+            name = "task.reports",
+            description = "Отчёты по задаче: версии, текст, вложения и состояние проверки",
+            parameters = objectSchema(listOf("taskId")) {
+                putJsonObject("taskId") { put("type", "string") }
+                putJsonObject("limit") { put("type", "integer") }
             },
             risk = ToolRisk.LOW,
             category = "tasks"
@@ -710,9 +725,29 @@ object ToolRegistry {
             "task.report" -> {
                 val taskId = string(args, "taskId") ?: ""
                 val text = string(args, "text") ?: ""
-                com.ridmark.agentbridgehub.core.tasks.TaskService.report(taskId, context.actor, text).fold(
-                    onSuccess = { t -> ToolOutcome.ok("$taskId: отчёт сдан", t.status) },
-                    onFailure = { e -> ToolOutcome.fail(e.message ?: "отчёт не принят") }
+                val files = stringList(args, "attachments")
+                com.ridmark.agentbridgehub.core.tasks.TaskService
+                    .submitReport(taskId, context.actor, text, files).fold(
+                        onSuccess = { r ->
+                            ToolOutcome.ok(
+                                "$taskId: отчёт ${r.report.reportId} v${r.report.version} сдан",
+                                r.report.reportId
+                            )
+                        },
+                        onFailure = { e -> ToolOutcome.fail(e.message ?: "отчёт не принят") }
+                    )
+            }
+            "task.reports" -> {
+                val taskId = string(args, "taskId") ?: ""
+                val limit = (long(args, "limit") ?: 10L).toInt().coerceIn(1, 50)
+                val rows = com.ridmark.agentbridgehub.core.tasks.TaskService.reports(taskId, limit)
+                ToolOutcome.ok(
+                    "отчётов: ${rows.size}",
+                    rows.joinToString("\n") {
+                        "${it.reportId} v${it.version} · ${it.agentId} · ${it.status}" +
+                            (if (it.attachments.isNotBlank()) " · файлы: ${it.attachments}" else "") +
+                            " · " + it.text.take(160)
+                    }.ifBlank { "(пусто)" }
                 )
             }
             "task.review" -> {

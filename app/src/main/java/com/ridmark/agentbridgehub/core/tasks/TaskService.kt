@@ -7,6 +7,8 @@ import com.ridmark.agentbridgehub.data.TaskEventDao
 import com.ridmark.agentbridgehub.data.TaskDao
 import com.ridmark.agentbridgehub.data.TaskLock
 import com.ridmark.agentbridgehub.data.TaskLockDao
+import com.ridmark.agentbridgehub.data.TaskReport
+import com.ridmark.agentbridgehub.data.TaskReportDao
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import java.time.Duration
@@ -35,6 +37,12 @@ object TaskService {
     private val tasks: TaskDao get() = db.taskDao()
     private val events: TaskEventDao get() = db.taskEventDao()
     private val locks: TaskLockDao get() = db.taskLockDao()
+    private val reportDao: TaskReportDao get() = db.taskReportDao()
+
+    /** Пределы отчёта: один отчёт не должен превращаться в файл на мегабайт. */
+    const val REPORT_MAX_CHARS = 4_000
+    const val REPORT_MAX_PER_HOUR = 60
+    const val REPORT_MAX_ATTACHMENTS = 10
 
     /** Роль актора: у человека и API её нет, у агента — из его карточки. */
     suspend fun roleOf(actor: String): String? =
@@ -243,16 +251,80 @@ object TaskService {
     }
 
     /**
-     * Сдать отчёт: задача уходит в `REPORT`.
+     * Сдать отчёт: задача уходит в `REPORT`, отчёт становится объектом с версией (Ф4.3).
      *
-     * Текст отчёта хранит отдельный объект (`TaskReport`, Ф4.3); здесь — только переход и запись
-     * в историю, чтобы карточка и история не расходились.
+     * Права проверяет [tryMove]; здесь добавляются пределы размера и частоты, чтобы внешний
+     * агент не мог завалить карточку сотней отчётов в минуту.
      */
-    suspend fun report(taskId: String, actor: String, note: String): Result<Task> {
+    suspend fun report(
+        taskId: String,
+        actor: String,
+        note: String,
+        attachments: List<String> = emptyList()
+    ): Result<Task> = submitReport(taskId, actor, note, attachments).map { it.task }
+
+    /** Отчёт как объект: строка в `task_reports` плюс переход задачи в `REPORT`. */
+    suspend fun submitReport(
+        taskId: String,
+        actor: String,
+        note: String,
+        attachments: List<String> = emptyList()
+    ): Result<SubmittedReport> {
         val task = byId(taskId) ?: return Result.failure(IllegalStateException("нет задачи $taskId"))
-        val text = note.trim().ifBlank { "отчёт без текста" }
-        return tryMove(task, TaskStatuses.REPORT, actor, note = "отчёт: " + text.take(200))
+        val text = note.trim()
+        if (text.length > REPORT_MAX_CHARS) {
+            return Result.failure(
+                IllegalStateException("отчёт длиннее $REPORT_MAX_CHARS символов (${text.length})")
+            )
+        }
+        val since = Instant.now().minus(Duration.ofHours(1))
+        val burst = runCatching { reportDao.countSince(actor, since) }.getOrDefault(0)
+        if (burst >= REPORT_MAX_PER_HOUR) {
+            return Result.failure(
+                IllegalStateException("слишком много отчётов: $burst за час, предел $REPORT_MAX_PER_HOUR")
+            )
+        }
+        val files = attachments.map { it.trim() }.filter { it.isNotBlank() }
+        if (files.size > REPORT_MAX_ATTACHMENTS) {
+            return Result.failure(
+                IllegalStateException("вложений больше $REPORT_MAX_ATTACHMENTS")
+            )
+        }
+        val moved = tryMove(
+            task,
+            TaskStatuses.REPORT,
+            actor,
+            note = "отчёт: " + (text.ifBlank { "без текста" }).take(200)
+        )
+        if (moved.isFailure) return Result.failure(moved.exceptionOrNull() ?: IllegalStateException("отказ"))
+        val version = (runCatching { reportDao.maxVersion(taskId) }.getOrNull() ?: 0) + 1
+        val row = TaskReport(
+            reportId = "rep-" + UUID.randomUUID().toString().replace("-", "").take(8),
+            taskId = taskId,
+            agentId = actor,
+            text = text.ifBlank { "(без текста)" },
+            attachments = files.joinToString(","),
+            version = version,
+            status = "SUBMITTED"
+        )
+        val id = reportDao.insert(row)
+        return Result.success(SubmittedReport(task = moved.getOrThrow(), report = row.copy(id = id)))
     }
+
+    /** Сданный отчёт вместе с задачей после перехода — чтобы инструмент ответил и тем, и тем. */
+    data class SubmittedReport(val task: Task, val report: TaskReport)
+
+    /** Отчёты задачи, новые версии первыми. */
+    suspend fun reports(taskId: String, limit: Int = 20): List<TaskReport> =
+        runCatching { reportDao.forTask(taskId, limit) }.getOrDefault(emptyList())
+
+    /** Один отчёт по публичному id — приёмка приходит именно на него. */
+    suspend fun reportById(reportId: String): TaskReport? =
+        runCatching { reportDao.byReportId(reportId) }.getOrNull()
+
+    /** Последний отчёт — его показывает карточка на доске. */
+    suspend fun latestReport(taskId: String): TaskReport? =
+        runCatching { reportDao.latest(taskId) }.getOrNull()
 
     /** Принять отчёт (`DONE`) или вернуть на правки (`IN_PROGRESS`) — право у координатора. */
     suspend fun review(taskId: String, actor: String, accept: Boolean, note: String = ""): Result<Task> {
@@ -260,12 +332,25 @@ object TaskService {
         val deny = TaskRights.denyReview(roleOf(actor), actor)
         if (deny != null) return Result.failure(IllegalStateException(deny))
         val target = if (accept) TaskStatuses.DONE else TaskStatuses.IN_PROGRESS
-        return tryMove(
-            task,
-            target,
-            actor,
-            note = note.ifBlank { if (accept) "отчёт принят" else "нужны правки" }
-        )
+        val verdict = note.ifBlank { if (accept) "отчёт принят" else "нужны правки" }
+        val moved = tryMove(task, target, actor, note = verdict)
+        if (moved.isSuccess) {
+            // Проверка отмечается на последнем отчёте, а не отдельной записью: карточка и
+            // история показывают один и тот же факт.
+            val latest = latestReport(taskId)
+            if (latest != null) {
+                runCatching {
+                    reportDao.markReviewed(
+                        latest.reportId,
+                        if (accept) "ACCEPTED" else "CHANGES",
+                        Instant.now(),
+                        actor,
+                        note.ifBlank { if (accept) "принят" else "нужны правки" }
+                    )
+                }
+            }
+        }
+        return moved
     }
 
     suspend fun history(taskId: String, limit: Int = 30): List<TaskEvent> = events.forTask(taskId, limit)
