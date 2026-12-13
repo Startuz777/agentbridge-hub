@@ -228,6 +228,7 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
                 // Агенты через API (Ф5): список и создание; ключ показывается один раз.
                 get("/agents") { call.v1Agents() }
                 post("/agents") { call.v1CreateAgent() }
+                delete("/agents/{id}") { call.v1DeleteAgent(call.parameters["id"] ?: "") }
             }
 
             route("/agent/{key}") {
@@ -501,6 +502,63 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
             }.toString(),
             ContentType.Application.Json,
             HttpStatusCode.Created
+        )
+    }
+
+    /**
+     * `DELETE /api/v1/agents/{id}?hubKey=…` — убрать агента так же, как это делает экран «Агенты».
+     *
+     * Что уходит вместе с записью агента: его ключ из хранилища, приватная память, членство в
+     * комнатах, его задача, переписка и журнал ключевых событий. Совсем как удаление из UI —
+     * маршрут не должен уметь больше, чем человек за экраном.
+     */
+    private suspend fun ApplicationCall.v1DeleteAgent(agentId: String) {
+        if (!hubKeyAllowed()) return
+        val bridge = requireBridge()
+        if (bridge == null) {
+            respondText(
+                HubJson.error("bridge_unavailable", "hub is not ready"),
+                ContentType.Application.Json,
+                HttpStatusCode.ServiceUnavailable
+            )
+            return
+        }
+        val id = agentId.trim()
+        if (id.isBlank()) {
+            respondText(
+                HubJson.error("invalid_agent", "нужен идентификатор агента: /api/v1/agents/{id}"),
+                ContentType.Application.Json,
+                HttpStatusCode.BadRequest
+            )
+            return
+        }
+        val removed = try {
+            bridge.deleteAgent(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            respondText(
+                HubJson.error("agent_not_deleted", e.message ?: "unknown"),
+                ContentType.Application.Json,
+                HttpStatusCode.BadRequest
+            )
+            return
+        }
+        if (!removed) {
+            respondText(
+                HubJson.error("agent_not_found", "агент «$id» не найден"),
+                ContentType.Application.Json,
+                HttpStatusCode.NotFound
+            )
+            return
+        }
+        respondText(
+            buildJsonObject {
+                put("ok", true)
+                put("deleted", id)
+            }.toString(),
+            ContentType.Application.Json,
+            HttpStatusCode.OK
         )
     }
 
@@ -1345,6 +1403,7 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
             val method = request.local.method.value
             val scopedOut = path.startsWith("/api/v1/config") ||
                 path.startsWith("/config") ||
+                path.startsWith("/api/v1/agents") && method != "GET" ||
                 path.startsWith("/api/v1/files") || path.startsWith("/files") ||
                 path.startsWith("/api/v1/bridges") || path.startsWith("/bridges") ||
                 path.startsWith("/api/v1/decisions") && method != "GET" ||

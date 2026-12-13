@@ -120,6 +120,10 @@ fun ChatScreen(
     // agent is talking in, not only on the journal screen.
     val pendingApprovals by ApprovalGate.pending.collectAsState()
     var statusIsError by remember { mutableStateOf(false) }
+    // Поиск по переписке: фильтр по тексту сообщения и по имени автора. Имя автора хранится
+    // не в сообщении, а в агенте/участнике, поэтому поиск идёт и по резолвленному имени.
+    var searchOpen by rememberSaveable { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
 
     // STT: the system recognizer is asked to dictate one message into the composer. No
     // RECORD_AUDIO permission is needed in this app — the recognizer owns the microphone.
@@ -497,6 +501,18 @@ fun ChatScreen(
                 }
                 HubTextButton(
                     contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    onClick = {
+                        searchOpen = !searchOpen
+                        if (!searchOpen) searchQuery = ""
+                    }
+                ) {
+                    Text(
+                        text = if (searchOpen) "Поиск ✕" else "Поиск",
+                        style = MaterialTheme.typography.labelSmall
+                    )
+                }
+                HubTextButton(
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                     onClick = { confirmClear = true }
                 ) {
                     Text(
@@ -511,11 +527,64 @@ fun ChatScreen(
             }
         }
 
+        // Поиск по переписке: поле показывается по кнопке «Поиск» в строке счётчика, чтобы не
+        // отнимать высоту у самой ленты. Имена авторов берём оттуда же, откуда подписи пузырей.
+        val senderNames: Map<String, String> = remember(members, agents) {
+            (members.map { it.agentId to it.displayName } + agents.map { it.agentId to it.displayName })
+                .filter { it.second.isNotBlank() }
+                .toMap()
+        }
+        val query = searchQuery.trim()
+        val visible: List<Message> = remember(messages, query, senderNames) {
+            if (query.isBlank()) {
+                messages
+            } else {
+                messages.filter { m ->
+                    m.content.contains(query, ignoreCase = true) ||
+                        m.sender.contains(query, ignoreCase = true) ||
+                        (senderNames[m.sender]?.contains(query, ignoreCase = true) == true)
+                }
+            }
+        }
+        if (searchOpen) {
+            OutlinedTextField(
+                value = searchQuery,
+                onValueChange = { searchQuery = it },
+                singleLine = true,
+                label = { Text("поиск по тексту и автору") },
+                trailingIcon = {
+                    if (searchQuery.isNotEmpty()) {
+                        HubTextButton(onClick = { searchQuery = "" }) {
+                            Text("✕", style = MaterialTheme.typography.labelSmall)
+                        }
+                    }
+                },
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 4.dp)
+            )
+        }
+        if (query.isNotBlank()) {
+            Text(
+                text = "Найдено: ${visible.size} из ${messages.size}" +
+                    (if (visible.isEmpty()) " · измените запрос или закройте поиск" else ""),
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp)
+            )
+            // Результаты поиска начинаются сверху: держать прокрутку на хвосте ленты здесь
+            // бессмысленно — первое найденное сообщение иначе остаётся за экраном.
+            LaunchedEffect(query) {
+                runCatching { listState.scrollToItem(0) }
+            }
+        }
+
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
-            if (messages.isEmpty()) {
+            if (visible.isEmpty()) {
                 Column(modifier = Modifier.fillMaxSize().padding(16.dp)) {
                     EmptyRow(
                         when {
+                            query.isNotBlank() ->
+                                "По запросу «$query» ничего не найдено в этой переписке " +
+                                    "(${messages.size} сообщений)."
                             room != null ->
                                 "В комнате «${groups.firstOrNull { it.groupId == room }?.name ?: room}» " +
                                     "пока нет сообщений. Напишите первым — это вернёт слово агентам."
@@ -536,10 +605,10 @@ fun ChatScreen(
                 ) {
                     // Решение имеет смысл только для последнего сообщения агента: раньше пара
                     // «Одобрить/Отклонить» висела под каждым ответом и забивала ленту.
-                    val lastAgentMessageId = messages.lastOrNull {
+                    val lastAgentMessageId = visible.lastOrNull {
                         it.sender != "hub"
                     }?.id
-                    items(messages, key = { it.id }) { message ->
+                    items(visible, key = { it.id }) { message ->
                         val speakAction: () -> Unit = {
                             if (!com.ridmark.agentbridgehub.voice.VoiceEngine.speak(message.content)) {
                                 statusIsError = true
