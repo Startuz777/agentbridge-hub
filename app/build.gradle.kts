@@ -57,8 +57,8 @@ android {
         applicationId = "com.ridmark.agentbridgehub"
         minSdk = 26
         targetSdk = 37
-        versionCode = 115
-        versionName = "1.0.114"
+        versionCode = 116
+        versionName = "1.0.115"
     }
 
     compileOptions {
