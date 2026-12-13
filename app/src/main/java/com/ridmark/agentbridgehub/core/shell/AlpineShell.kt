@@ -51,9 +51,14 @@ object AlpineShell {
     fun rootfsDir(context: Context): File = File(base(context), "rootfs")
 
     /** Установлена ли оболочка целиком (бинарь + корень). */
+    // /bin/sh в Alpine — симлинк на /bin/busybox, а File.exists() идёт ПО ссылке, то есть
+    // в корень Android, где /bin/busybox нет. Поэтому проверяем саму ссылку, не разыменовывая.
     fun isReady(context: Context): Boolean =
         prootFile(context).let { it.isFile && it.length() > 0 } &&
-            File(rootfsDir(context), "bin/sh").exists()
+            java.nio.file.Files.exists(
+                File(rootfsDir(context), "bin/sh").toPath(),
+                java.nio.file.LinkOption.NOFOLLOW_LINKS
+            )
 
     /**
      * Ставит оболочку: скачивает proot и minirootfs и распаковывает корень.
@@ -86,7 +91,7 @@ object AlpineShell {
             tgz.delete()
             HubLog.info("shell", "Распаковка rootfs: $stats")
 
-            if (!isReady(context)) error("после распаковки нет /bin/sh в rootfs")
+            if (!isReady(context)) error("после распаковки нет /bin/sh в rootfs ($stats)")
             val version = File(root, "etc/alpine-release").takeIf { it.isFile }
                 ?.readText()?.trim().orEmpty()
             HubLog.info("shell", "Alpine установлен: ${version.ifBlank { "?" }}")
@@ -258,6 +263,7 @@ object TarGz {
         var dirs = 0
         var links = 0
         var failedLinks = 0
+        val trace = StringBuilder()
         GZIPInputStream(archive.inputStream().buffered(64 * 1024)).use { gz ->
             val header = ByteArray(512)
             while (true) {
@@ -272,6 +278,7 @@ object TarGz {
                 val linkName = readString(header, 157, 100)
 
                 val target = safeResolve(root, fullName)
+                if (trace.length < 600) trace.append(type).append(' ').append(fullName).append(':').append(size).append(" | ")
                 if (target == null) {
                     skip(gz, size)
                     continue
@@ -309,7 +316,8 @@ object TarGz {
             }
         }
         return "файлов $files, каталогов $dirs, ссылок $links" +
-            if (failedLinks > 0) " (не создано ссылок: $failedLinks)" else ""
+            if (failedLinks > 0) " (не создано ссылок: $failedLinks)" else "" +
+            " · первые: $trace"
     }
 
     private fun readFully(gz: GZIPInputStream, buf: ByteArray, len: Int): Boolean {
