@@ -108,6 +108,7 @@ fun TerminalScreen(onBack: () -> Unit) {
                             .append(res.dir).append("]\n\n")
                     }
                 } else {
+                    val res = LocalShell.run(ctx, cmd)
                     cwd = res.dir
                     buildString {
                         append("$ ").append(cmd).append('\n')

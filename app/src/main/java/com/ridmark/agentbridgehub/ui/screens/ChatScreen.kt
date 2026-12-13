@@ -224,9 +224,11 @@ fun ChatScreen(
         if (sentRoomSeq <= 0L) emptyList()
         else sentRoomIds.mapIndexed { i, id ->
             val name = sentRoomNames.getOrNull(i)?.takeIf { it.isNotBlank() } ?: id
-            val reply = messages.lastOrNull { it.sender == id && it.timestamp > sentRoomAt }
+            val reply = messages.lastOrNull {
+                it.sender == id && it.timestamp.toEpochMilli() > sentRoomAt
+            }
             if (reply != null) {
-                "$name — ответил в ${HubDelivery.clock(reply.timestamp)}"
+                "$name — ответил в ${HubDelivery.clock(reply.timestamp.toEpochMilli())}"
             } else {
                 "$name — ${HubDelivery.describeShort(id, sentRoomSeq)}"
             }
