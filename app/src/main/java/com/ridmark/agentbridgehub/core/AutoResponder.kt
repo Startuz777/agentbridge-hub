@@ -9,8 +9,7 @@ import com.ridmark.agentbridgehub.data.Message
 import com.ridmark.agentbridgehub.network.ChatMessage
 import com.ridmark.agentbridgehub.network.ChatRequest
 import com.ridmark.agentbridgehub.network.HttpClientFactory
-import com.ridmark.agentbridgehub.network.OpenAiCompatibleClient
-import com.ridmark.agentbridgehub.network.ProviderConfig
+import com.ridmark.agentbridgehub.network.LlmClient
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -232,20 +231,20 @@ object AutoResponder {
         apiKey: String,
         maxTokens: Int = MAX_TOKENS,
         temperature: Double = LlmStore.DEFAULT_TEMPERATURE,
-        reasoning: String = ""
+        reasoning: String = "",
+        protocol: String = "openai"
     ): String {
         if (baseUrl.isBlank()) throw IllegalStateException("не задан адрес провайдера")
         if (model.isBlank()) throw IllegalStateException("не задана модель")
         val client = HttpClientFactory.create()
         return try {
-            val response = OpenAiCompatibleClient(
-                ProviderConfig(
-                    providerId = "openai-compatible",
-                    baseUrl = baseUrl,
-                    apiKey = apiKey,
-                    authType = "bearer"
-                ),
-                client
+            val response = LlmClient.create(
+                providerId = "probe",
+                baseUrl = baseUrl,
+                apiKey = apiKey,
+                authType = "bearer",
+                httpClient = client,
+                protocol = protocol
             ).chat(
                 ChatRequest(
                     model = model,
@@ -277,18 +276,17 @@ object AutoResponder {
     }
 
     /** Same list, for a provider the user is still editing (not saved or active yet). */
-    suspend fun listModels(baseUrl: String, apiKey: String): List<String> {
+    suspend fun listModels(baseUrl: String, apiKey: String, protocol: String = "openai"): List<String> {
         if (baseUrl.isBlank()) throw IllegalStateException("не задан адрес провайдера")
         val client = HttpClientFactory.create()
         return try {
-            OpenAiCompatibleClient(
-                ProviderConfig(
-                    providerId = "openai-compatible",
-                    baseUrl = baseUrl,
-                    apiKey = apiKey,
-                    authType = "bearer"
-                ),
-                client
+            LlmClient.create(
+                providerId = "probe",
+                baseUrl = baseUrl,
+                apiKey = apiKey,
+                authType = "bearer",
+                httpClient = client,
+                protocol = protocol
             )
                 .listModels()
                 .map { it.id }
@@ -360,7 +358,7 @@ object AutoResponder {
     ): Answer {
         val client = HttpClientFactory.create()
         return try {
-            val api = OpenAiCompatibleClient(config.asProviderConfig(), client)
+            val api = LlmClient.create(config, client)
             if (ToolsPrefs.enabled() && ToolRegistry.specs.isNotEmpty()) {
                 // Ф1: the agent may act. The loop is bounded, journals every call and stops on
                 // «СТОП ВСЁ»; a provider that rejects tools fails here and is retried without them
@@ -475,10 +473,4 @@ object AutoResponder {
         if (message?.reasoning.isNullOrBlank()) ""
         else " — модель израсходовала лимит токенов на размышления; выберите модель без reasoning"
 
-    private fun LlmStore.Config.asProviderConfig() = ProviderConfig(
-        providerId = "openai-compatible",
-        baseUrl = baseUrl,
-        apiKey = apiKey,
-        authType = "bearer"
-    )
 }

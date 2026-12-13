@@ -362,7 +362,7 @@ object SystemBridges {
         par2: String = "",
         allowUnlisted: Boolean = false
     ): Outcome = when (kind.lowercase()) {
-        KIND_TERMUX -> runTermux(command, args, allowUnlisted)
+        KIND_TERMUX -> runTermux(command, args, allowUnlisted = allowUnlisted)
         KIND_TASKER -> runTasker(task.ifBlank { command }, par1, par2)
         KIND_SHIZUKU -> runShizuku(command, allowUnlisted)
         else -> Outcome(400, "неизвестный мост «$kind»: ожидается termux, tasker или shizuku")

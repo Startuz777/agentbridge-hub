@@ -17,9 +17,9 @@ import java.util.UUID
  * are created, and whether a key is required follows from the address: a model on this phone is
  * reached at `127.0.0.1` and normally has no auth at all.
  *
- * Only **OpenAI-compatible** chat completions are wired: that single protocol covers every type
- * offered here and anything else that speaks `/chat/completions`. Types that need a different
- * protocol (Anthropic, Gemini) are deliberately absent rather than present and broken.
+ * Ф1 wired all three protocol families the app promises: OpenAI-compatible `/chat/completions`,
+ * Anthropic `/v1/messages` and Google `:generateContent` (see [com.ridmark.agentbridgehub.network.LlmProtocol]).
+ * The wire is chosen from the preset, never guessed from the address.
  */
 object LlmStore {
 
@@ -28,28 +28,46 @@ object LlmStore {
         val title: String,
         val baseUrl: String,
         val defaultModel: String,
-        val hint: String
+        val hint: String,
+        val protocol: com.ridmark.agentbridgehub.network.LlmProtocol
     ) {
         // A :free model on purpose: an OpenRouter key without credits answers 402 on every paid
         // model, which is exactly the trap a fresh install would fall into.
         OPENROUTER(
             "OpenRouter", "https://openrouter.ai/api/v1",
             "nvidia/nemotron-3-ultra-550b-a55b:free",
-            "Ключ из личного кабинета OpenRouter. Без кредитов работают только модели с «:free»."
+            "Ключ из личного кабинета OpenRouter. Без кредитов работают только модели с «:free».",
+            com.ridmark.agentbridgehub.network.LlmProtocol.OPENAI
         ),
-        OPENAI("OpenAI", "https://api.openai.com/v1", "gpt-4o-mini", "Ключ платный."),
+        OPENAI(
+            "OpenAI", "https://api.openai.com/v1", "gpt-4o-mini", "Ключ платный.",
+            com.ridmark.agentbridgehub.network.LlmProtocol.OPENAI
+        ),
         DEEPSEEK(
             "DeepSeek", "https://api.deepseek.com/v1", "deepseek-chat",
-            "OpenAI-совместимый API."
+            "OpenAI-совместимый API.",
+            com.ridmark.agentbridgehub.network.LlmProtocol.OPENAI
         ),
         GROQ(
             "Groq", "https://api.groq.com/openai/v1", "llama-3.3-70b-versatile",
-            "Быстрые модели, часть — бесплатно."
+            "Быстрые модели, часть — бесплатно.",
+            com.ridmark.agentbridgehub.network.LlmProtocol.OPENAI
         ),
         CUSTOM(
             "Свой адрес", "", "",
             "Любой OpenAI-совместимый сервер: облако, ноутбук в той же сети или модель, " +
-                "запущенная на этом телефоне (например http://127.0.0.1:11434/v1)."
+                "запущенная на этом телефоне (например http://127.0.0.1:11434/v1).",
+            com.ridmark.agentbridgehub.network.LlmProtocol.OPENAI
+        ),
+        ANTHROPIC(
+            "Anthropic", "https://api.anthropic.com/v1", "claude-3-5-haiku-latest",
+            "Ключ Anthropic. Протокол Messages: инструменты, история и роли — нативно.",
+            com.ridmark.agentbridgehub.network.LlmProtocol.ANTHROPIC
+        ),
+        GOOGLE(
+            "Google Gemini", "https://generativelanguage.googleapis.com/v1beta", "gemini-2.0-flash",
+            "Ключ Google AI Studio. Протокол Gemini: functionCall/functionResponse.",
+            com.ridmark.agentbridgehub.network.LlmProtocol.GOOGLE
         );
 
         companion object {
@@ -91,6 +109,8 @@ object LlmStore {
         /** `""` = whatever the model does by default; otherwise `low`/`medium`/`high`. */
         val reasoning: String = ""
     ) {
+        /** Wire protocol of the provider, derived from its preset — never stored separately. */
+        val protocol: com.ridmark.agentbridgehub.network.LlmProtocol get() = preset.protocol
         /** True when the address points at this device, so no key is required. */
         val isLocal: Boolean get() = isLoopback(baseUrl.trim().ifBlank { preset.baseUrl })
     }
@@ -103,7 +123,9 @@ object LlmStore {
         val systemPrompt: String,
         val maxTokens: Int,
         val temperature: Double,
-        val reasoning: String
+        val reasoning: String,
+        /** Wire protocol id (`openai` / `anthropic` / `google`); absent means `openai`. */
+        val protocol: String = "openai"
     )
 
     /**
@@ -380,7 +402,8 @@ object LlmStore {
             systemPrompt = systemPrompt(),
             maxTokens = provider.maxTokens,
             temperature = provider.temperature,
-            reasoning = provider.reasoning
+            reasoning = provider.reasoning,
+            protocol = provider.preset.protocol.id
         )
     }
 

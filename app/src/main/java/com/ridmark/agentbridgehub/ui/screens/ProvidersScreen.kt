@@ -134,8 +134,8 @@ private fun providerSubtitle(provider: LlmStore.Provider): String {
 /**
  * Type picker shown when a provider is added.
  *
- * Every entry speaks the same OpenAI-compatible protocol — the app has one client, so offering a
- * type it cannot talk to would only produce a broken provider.
+ * Every entry states its protocol (OpenAI-compatible, Anthropic, Gemini) — the client is chosen
+ * from it, so a provider can never be sent a wire it cannot read.
  */
 @Composable
 private fun AddProviderDialog(
@@ -425,7 +425,8 @@ fun ProviderScreen(providerId: String, onBack: () -> Unit) {
                                     apiKey = effectiveKey.trim(),
                                     maxTokens = editedProvider.maxTokens,
                                     temperature = editedProvider.temperature,
-                                    reasoning = editedProvider.reasoning
+                                    reasoning = editedProvider.reasoning,
+                                    protocol = editedProvider.preset.protocol.id
                                 )
                             }.fold(
                                 onSuccess = { "Провайдер ответил: $it" },
@@ -518,6 +519,7 @@ fun ProviderScreen(providerId: String, onBack: () -> Unit) {
         ModelPickerDialog(
             baseUrl = LlmStore.effectiveBaseUrl(draft),
             apiKey = effectiveKey.trim(),
+            protocol = draft.preset.protocol.id,
             onDismiss = { pickerOpen = false },
             onPick = { modelId ->
                 pickerOpen = false
@@ -545,6 +547,7 @@ private fun reasoningLabel(level: String): String = when (level) {
 private fun ModelPickerDialog(
     baseUrl: String,
     apiKey: String,
+    protocol: String,
     onDismiss: () -> Unit,
     onPick: (String) -> Unit
 ) {
@@ -558,7 +561,7 @@ private fun ModelPickerDialog(
         loading = true
         error = null
         scope.launch {
-            runCatching { AutoResponder.listModels(baseUrl, apiKey) }
+            runCatching { AutoResponder.listModels(baseUrl, apiKey, protocol) }
                 .onSuccess { models = it }
                 .onFailure { error = it.message ?: it.javaClass.simpleName }
             loading = false
