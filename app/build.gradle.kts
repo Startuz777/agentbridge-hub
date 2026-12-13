@@ -77,6 +77,7 @@ android {
             useLegacyPackaging = true
             // Это не библиотека, а исполняемый файл: strip его не трогаем.
             keepDebugSymbols += "**/libproot.so"
+            keepDebugSymbols += "**/libprobe.so"
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
