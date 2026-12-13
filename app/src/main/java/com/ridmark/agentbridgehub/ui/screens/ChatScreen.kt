@@ -176,6 +176,15 @@ fun ChatScreen(
     // A failure belongs to the target it happened for: drop it when the user switches.
     LaunchedEffect(selectedAgent, selectedRoom) { AutoResponder.reset() }
 
+    // «…агент отвечает…» must not outlive the answer: once the responder is idle again the
+    // reply is already in the list, so the line is replaced by a plain confirmation.
+    LaunchedEffect(responderState) {
+        if (responderState is AutoResponder.State.Idle) {
+            val line = statusLine
+            if (line != null && line.contains("агент отвечает")) statusLine = "Ответ получен."
+        }
+    }
+
     // A message typed for an agent that no longer exists used to live on after its deletion and
     // produced a raw 404 with an English hint about /agent/…/card. Drop the stale selection
     // instead, so the chat falls back to the whole-thread view.
