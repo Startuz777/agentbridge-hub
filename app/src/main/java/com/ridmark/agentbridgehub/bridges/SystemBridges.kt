@@ -64,7 +64,8 @@ object SystemBridges {
         appContext = context.applicationContext
     }
 
-    private fun context(): Context? =
+    /** Контекст приложения для тех, кто копирует файлы к установке (Ф2: android.packages). */
+    fun context(): Context? =
         appContext ?: AgentBridgeHubApplication.getInstance()?.applicationContext
 
     private fun prefs(): android.content.SharedPreferences? =
