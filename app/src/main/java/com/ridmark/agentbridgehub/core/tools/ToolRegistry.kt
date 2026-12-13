@@ -1,6 +1,7 @@
 package com.ridmark.agentbridgehub.core.tools
 
 import com.ridmark.agentbridgehub.bridges.SystemBridges
+import com.ridmark.agentbridgehub.core.shell.LocalShell
 import com.ridmark.agentbridgehub.core.OrchestratorBridge
 import com.ridmark.agentbridgehub.core.ToolCallJournal
 import com.ridmark.agentbridgehub.core.hub.HubConfig
@@ -92,9 +93,10 @@ object ToolRegistry {
         ),
         ToolSpec(
             name = "shell.exec",
-            description = "Выполнить команду терминала. backend=termux (обычные команды, " +
-                "рабочая папка Termux) или shizuku (Android shell от имени shell). Команды вне " +
-                "белого списка требуют подтверждения человека.",
+            description = "Выполнить команду терминала. backend: auto/local — встроенная оболочка " +
+                "в рабочей папке хаба (работает всегда), termux — рабочая папка Termux, " +
+                "shizuku — Android shell от имени shell. Команды вне белого списка требуют " +
+                "подтверждения человека.",
             parameters = objectSchema(listOf("command")) {
                 putJsonObject("command") { put("type", "string"); put("description", "команда без аргументов") }
                 putJsonObject("args") {
@@ -104,7 +106,7 @@ object ToolRegistry {
                 }
                 putJsonObject("backend") {
                     put("type", "string")
-                    put("enum", JsonArray(listOf(JsonPrimitive("termux"), JsonPrimitive("shizuku"))))
+                    put("enum", JsonArray(listOf(JsonPrimitive("auto"), JsonPrimitive("local"), JsonPrimitive("termux"), JsonPrimitive("shizuku"))))
                 }
             },
             risk = ToolRisk.HIGH,
@@ -1044,9 +1046,21 @@ object ToolRegistry {
     private suspend fun shellExec(context: ToolContext, args: JsonObject): ToolOutcome {
         val command = string(args, "command")?.trim().orEmpty()
         if (command.isEmpty()) return ToolOutcome.fail("пустая команда")
-        val backend = (string(args, "backend") ?: "termux").lowercase()
-        if (backend != "termux" && backend != "shizuku") {
-            return ToolOutcome.fail("backend должен быть termux или shizuku")
+        val backend = (string(args, "backend") ?: "auto").lowercase()
+        if (backend !in setOf("auto", "local", "termux", "shizuku")) {
+            return ToolOutcome.fail("backend: auto, local, termux или shizuku")
+        }
+        // auto: сначала встроенная оболочка — она есть всегда, без Termux и Shizuku.
+        if (backend == "auto" || backend == "local") {
+            val appCtx = com.ridmark.agentbridgehub.core.Backup.context()
+                ?: return ToolOutcome.fail("нет доступа к контексту приложения")
+            val run = LocalShell.run(appCtx, command)
+            val out = run.output.ifBlank { "(пустой вывод)" }
+            return if (run.code == 0) {
+                ToolOutcome.ok("встроенная: $command → код 0", out)
+            } else {
+                ToolOutcome.fail("код ${run.code}: $out")
+            }
         }
         val list = stringList(args, "args")
         val outcome = SystemBridges.execute(

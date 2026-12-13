@@ -27,11 +27,13 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.ridmark.agentbridgehub.ui.components.HubTextButton
 import com.ridmark.agentbridgehub.bridges.SystemBridges
+import com.ridmark.agentbridgehub.core.shell.LocalShell
 import com.ridmark.agentbridgehub.core.tools.BackgroundShell
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.Dispatchers
@@ -49,7 +51,11 @@ import kotlinx.coroutines.withContext
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TerminalScreen(onBack: () -> Unit) {
-    var backend by remember { mutableStateOf("shizuku") }
+    // Встроенная оболочка — по умолчанию: ей не нужны ни Shizuku, ни Termux, а рабочая
+    // папка сохраняется между командами.
+    var backend by remember { mutableStateOf("local") }
+    var cwd by remember { mutableStateOf("") }
+    val ctx = LocalContext.current
     var line by remember { mutableStateOf("") }
     var output by remember { mutableStateOf("") }
     var running by remember { mutableStateOf(false) }
@@ -72,18 +78,28 @@ fun TerminalScreen(onBack: () -> Unit) {
         history = (listOf(cmd) + history).take(20)
         output = if (output.isBlank()) "…" else output
         scope.launch {
-            val outcome = withContext(Dispatchers.IO) {
-                if (backend == "termux") {
-                    SystemBridges.runTermux(cmd, emptyList(), allowUnlisted = true)
+            val receipt = withContext(Dispatchers.IO) {
+                if (backend == "termux" || backend == "shizuku") {
+                    val outcome = if (backend == "termux") {
+                        SystemBridges.runTermux(cmd, emptyList(), allowUnlisted = true)
+                    } else {
+                        SystemBridges.runShizuku(cmd, allowUnlisted = true)
+                    }
+                    buildString {
+                        append("$ ").append(cmd).append('\n')
+                        append(outcome.message.ifBlank { "(пусто)" })
+                        append("\n[код ").append(outcome.code).append(" · ").append(backend).append("]\n\n")
+                    }
                 } else {
-                    SystemBridges.runShizuku(cmd, allowUnlisted = true)
+                    val res = LocalShell.run(ctx, cmd)
+                    cwd = res.dir
+                    buildString {
+                        append("$ ").append(cmd).append('\n')
+                        append(res.output.ifBlank { "(пусто)" })
+                        append("\n[код ").append(res.code).append(" · встроенная · ")
+                            .append(res.dir).append("]\n\n")
+                    }
                 }
-            }
-            val receipt = buildString {
-                append("$ ").append(cmd).append('\n')
-                append(outcome.message.ifBlank { "(пусто)" })
-                append("\n[код ").append(outcome.code).append(" · ")
-                append(if (backend == "termux") "termux" else "shizuku").append("]\n\n")
             }
             output = (receipt + output).take(20_000)
             running = false
@@ -98,6 +114,9 @@ fun TerminalScreen(onBack: () -> Unit) {
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 HubTextButton(onClick = { output = "" }) { Text("Очистить") }
+                HubTextButton(onClick = { backend = "local" }) {
+                    Text(if (backend == "local") "• Встроенная" else "Встроенная")
+                }
                 HubTextButton(onClick = { backend = "shizuku" }) {
                     Text(if (backend == "shizuku") "• Shizuku (shell)" else "Shizuku (shell)")
                 }
