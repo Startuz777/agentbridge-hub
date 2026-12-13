@@ -410,20 +410,21 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
     }
 
     /** Поля отчёта — одни и те же в списке и в ответе на сдачу. */
-    private fun kotlinx.serialization.json.JsonObjectBuilder.reportFields(
+    private fun putReportFields(
+        b: kotlinx.serialization.json.JsonObjectBuilder,
         r: com.ridmark.agentbridgehub.data.TaskReport
     ) {
-        put("reportId", r.reportId)
-        put("taskId", r.taskId)
-        put("agentId", r.agentId)
-        put("version", r.version)
-        put("status", r.status)
-        put("text", r.text)
-        put("attachments", r.attachments)
-        put("createdAt", r.createdAt.toString())
-        r.reviewedAt?.let { put("reviewedAt", it.toString()) }
-        if (r.reviewedBy.isNotBlank()) put("reviewedBy", r.reviewedBy)
-        if (r.reviewNote.isNotBlank()) put("reviewNote", r.reviewNote)
+        b.put("reportId", r.reportId)
+        b.put("taskId", r.taskId)
+        b.put("agentId", r.agentId)
+        b.put("version", r.version)
+        b.put("status", r.status)
+        b.put("text", r.text)
+        b.put("attachments", r.attachments)
+        b.put("createdAt", r.createdAt.toString())
+        r.reviewedAt?.let { b.put("reviewedAt", it.toString()) }
+        if (r.reviewedBy.isNotBlank()) b.put("reviewedBy", r.reviewedBy)
+        if (r.reviewNote.isNotBlank()) b.put("reviewNote", r.reviewNote)
     }
 
     /** `GET /api/v1/tasks/{id}/reports?hubKey=…` — отчёты задачи, новые версии первыми. */
@@ -435,7 +436,7 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
             put("taskId", taskId)
             put("count", rows.size)
             putJsonArray("reports") {
-                rows.forEach { r -> addJsonObject { reportFields(r) } }
+                rows.forEach { r -> addJsonObject { putReportFields(this, r) } }
             }
         }
         respondText(payload.toString(), ContentType.Application.Json)
@@ -466,7 +467,7 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
                             put("ok", true)
                             put("taskId", taskId)
                             put("status", submitted.task.status)
-                            addJsonObject { reportFields(submitted.report) }
+                            addJsonObject { putReportFields(this, submitted.report) }
                         }.toString(),
                         ContentType.Application.Json
                     )

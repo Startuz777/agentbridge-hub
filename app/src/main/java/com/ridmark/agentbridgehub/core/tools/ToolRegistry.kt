@@ -359,8 +359,7 @@ object ToolRegistry {
                 putJsonObject("text") { put("type", "string"); put("description", "что сделано") }
                 putJsonObject("attachments") {
                     put("type", "array")
-                    put("description", "id файлов хаба (до 10)")
-                    putJsonArray("items") { add("string") }
+                    put("description", "id файлов хаба (до 10), массив строк")
                 }
             },
             risk = ToolRisk.LOW,

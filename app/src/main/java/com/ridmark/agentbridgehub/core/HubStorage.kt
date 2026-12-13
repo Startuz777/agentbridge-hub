@@ -48,7 +48,8 @@ object HubStorage {
         removed += db.taskLockDao().clearAll()
         removed += db.toolCallDao().clearAll()
         removed += db.taskReportDao().clearAll()
-        removed += db.taskEventDao().clearAll()
+        // `TaskEventDao.clearAll()` returns Unit, so it is called for its effect, not added.
+        db.taskEventDao().clearAll()
         removed += db.agentKeyDao().clearAll()
         // Hub keys (hubkey_<agentId>), providers, model groups and responder settings all live in
         // the same encrypted preferences store, so one clear drops them together.
