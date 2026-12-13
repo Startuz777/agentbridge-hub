@@ -1033,7 +1033,7 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
             "hub_config_get", "hub_config_set", "skills_write", "skills_attach",
             "shell_exec", "android_ui_dump", "android_ui_tap", "android_ui_type",
             "android_ui_swipe", "android_ui_back", "android_app_launch", "android_app_stop",
-            "android_open"
+            "android_open", "android_intent", "android_packages", "tasker_run"
         )
         if (keyOwner?.scope == "agent" && canonical in agentDenied) {
             respondText(

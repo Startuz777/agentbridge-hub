@@ -83,6 +83,120 @@ object AndroidTools {
         else ToolOutcome.fail("не удалось остановить $pkg: ${outcome.message}")
     }
 
+    /**
+     * Собирает явный intent (Ф2): action и data проверяются регуляркой, extras передаются строками.
+     * Ничего не склеивается в `sh -c` — всё уходит отдельными `--es`/`-d` аргументами.
+     */
+    fun intent(
+        action: String,
+        data: String = "",
+        mime: String = "",
+        pkg: String = "",
+        extras: Map<String, String> = emptyMap(),
+        component: String = ""
+    ): ToolOutcome {
+        val act = action.trim()
+        if (!Regex("^[A-Za-z][A-Za-z0-9_.]*(\\.[A-Za-z0-9_]+)+$").matches(act) || act.length > 120) {
+            return ToolOutcome.fail("некорректный action «$action»")
+        }
+        if (data.isNotBlank() && !Regex("^[A-Za-z][A-Za-z0-9+.-]*:[^\\s\"'`$\\\\]*$").matches(data.trim())) {
+            return ToolOutcome.fail("некорректные data «$data»")
+        }
+        if (mime.isNotBlank() && !Regex("^[A-Za-z0-9.+*_-]+/[A-Za-z0-9.+*_-]+$").matches(mime.trim())) {
+            return ToolOutcome.fail("некорректный mime «$mime»")
+        }
+        if (pkg.isNotBlank() && !validPackage(pkg)) return ToolOutcome.fail("некорректный пакет «$pkg»")
+        if (component.isNotBlank() && !validPackage(component.substringBefore('/'))) {
+            return ToolOutcome.fail("некорректный компонент «$component»")
+        }
+        val parts = StringBuilder("am start -a ").append(act)
+        if (component.isNotBlank()) parts.append(" -n ").append(component.trim())
+        if (data.isNotBlank()) parts.append(" -d ").append(quote(data.trim()))
+        if (mime.isNotBlank()) parts.append(" -t ").append(quote(mime.trim()))
+        if (pkg.isNotBlank()) parts.append(" -p ").append(pkg)
+        for ((key, value) in extras.entries.take(10)) {
+            if (!Regex("^[A-Za-z][A-Za-z0-9_.]{0,40}$").matches(key)) {
+                return ToolOutcome.fail("некорректное имя extra «$key»")
+            }
+            parts.append(" --es ").append(quote(key)).append(' ').append(quote(value.take(500)))
+        }
+        val outcome = SystemBridges.execute(
+            kind = SystemBridges.KIND_SHIZUKU,
+            command = parts.toString(),
+            allowUnlisted = true
+        )
+        return if (outcome.code in 200..299) ToolOutcome.ok("intent отправлен: $act")
+        else ToolOutcome.fail("intent не принят: ${outcome.message}")
+    }
+
+    /** Кавычки для одного аргумента `sh`: одинарные, внутренние одинарные экранируются. */
+    private fun quote(text: String): String = "'" + text.replace("'", "'\\''") + "'"
+
+    /**
+     * Пакеты через Shizuku (Ф2): установка APK из рабочей папки хаба, удаление, список.
+     * Путь к файлу обязан лежать в рабочей папке — иначе модель могла бы поставить что угодно.
+     */
+    fun packages(action: String, pkg: String = "", path: String = "", user: Boolean = true): ToolOutcome {
+        val what = action.trim().lowercase()
+        val outcome = when (what) {
+            "list" -> SystemBridges.execute(
+                kind = SystemBridges.KIND_SHIZUKU,
+                command = if (user) "pm list packages -3" else "pm list packages",
+                allowUnlisted = true
+            )
+            "uninstall" -> {
+                if (!validPackage(pkg)) return ToolOutcome.fail("некорректный пакет «$pkg»")
+                SystemBridges.execute(
+                    kind = SystemBridges.KIND_SHIZUKU,
+                    command = "pm uninstall $pkg",
+                    allowUnlisted = true
+                )
+            }
+            "install" -> {
+                val file = com.ridmark.agentbridgehub.core.tools.Workspace.resolve(path)
+                    ?: return ToolOutcome.fail("файл «$path» не найден в рабочей папке")
+                if (!file.name.endsWith(".apk")) return ToolOutcome.fail("установка только .apk")
+                val staged = stageForInstall(file)
+                    ?: return ToolOutcome.fail("не удалось подготовить APK к установке")
+                SystemBridges.execute(
+                    kind = SystemBridges.KIND_SHIZUKU,
+                    command = "pm install -r $staged",
+                    allowUnlisted = true
+                )
+            }
+            else -> return ToolOutcome.fail("action: install | uninstall | list")
+        }
+        return if (outcome.code in 200..299) {
+            val text = outcome.message.ifBlank { "готово" }
+            ToolOutcome.ok("пакеты: $what", text.take(4000))
+        } else {
+            ToolOutcome.fail("пакеты: $what — ${outcome.message}")
+        }
+    }
+
+    /** APK из приватной папки приложения копируется в /data/local/tmp — `pm` читает только там. */
+    private fun stageForInstall(file: java.io.File): String? = runCatching {
+        val target = "/data/local/tmp/hub-install.apk"
+        val bytes = file.readBytes()
+        if (bytes.size > 200 * 1024 * 1024) return null
+        val ctx = com.ridmark.agentbridgehub.bridges.SystemBridges.context() ?: return null
+        val staged = java.io.File(ctx.cacheDir, "hub-install.apk")
+        staged.writeBytes(bytes)
+        val copy = SystemBridges.execute(
+            kind = SystemBridges.KIND_SHIZUKU,
+            command = "cat ${staged.absolutePath} > $target && chmod 644 $target",
+            allowUnlisted = true
+        )
+        if (copy.code in 200..299) target else null
+    }.getOrNull()
+
+    /** Запуск задачи Tasker (Ф2): надёжный провод через broadcast, без UI-автоматизации. */
+    fun taskerRun(task: String, par1: String = "", par2: String = ""): ToolOutcome {
+        val outcome = SystemBridges.runTasker(task, par1, par2)
+        return if (outcome.code in 200..299) ToolOutcome.ok("Tasker: ${outcome.message}")
+        else ToolOutcome.fail("Tasker: ${outcome.message}")
+    }
+
     fun open(uri: String): ToolOutcome {
         val safe = uri.trim()
         // A URI is passed through `sh -c`, so quotes, spaces and `$` are refused outright:

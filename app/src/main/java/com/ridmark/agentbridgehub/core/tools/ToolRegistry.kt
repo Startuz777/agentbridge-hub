@@ -289,6 +289,56 @@ object ToolRegistry {
             category = "android"
         ),
         ToolSpec(
+            name = "android.intent",
+            description = "Отправить явный intent: action обязателен, data/mime/пакет/компонент и до 10 " +
+                "строковых extras — по желанию. Модель не может подставить свою команду: всё уходит " +
+                "отдельными аргументами `am start`.",
+            parameters = objectSchema(listOf("action")) {
+                put("action", stringSchema("android.intent.action.VIEW"))
+                put("data", stringSchema("URI данных"))
+                put("mime", stringSchema("MIME-тип, например text/plain"))
+                put("package", stringSchema("ограничить пакетом"))
+                put("component", stringSchema("компонент пакет/класс"))
+                putJsonObject("extras") {
+                    put("type", "object")
+                    put("description", "строковые extras: имя → значение (до 10)")
+                }
+            },
+            risk = ToolRisk.HIGH,
+            category = "android"
+        ),
+        ToolSpec(
+            name = "android.packages",
+            description = "Пакеты устройства через Shizuku: install (APK из рабочей папки хаба), " +
+                "uninstall и list. Установка меняет состояние телефона — нужно подтверждение человека.",
+            parameters = objectSchema(listOf("action")) {
+                putJsonObject("action") {
+                    put("type", "string")
+                    put("enum", JsonArray(listOf(JsonPrimitive("install"), JsonPrimitive("uninstall"), JsonPrimitive("list"))))
+                }
+                put("package", stringSchema("имя пакета для uninstall"))
+                put("path", stringSchema("путь к .apk в рабочей папке для install"))
+                putJsonObject("user") {
+                    put("type", "boolean")
+                    put("description", "для list: только сторонние приложения (по умолчанию да)")
+                }
+            },
+            risk = ToolRisk.HIGH,
+            category = "android"
+        ),
+        ToolSpec(
+            name = "tasker.run",
+            description = "Запустить задачу Tasker по имени (broadcast, без UI). Tasker не даёт " +
+                "подтверждения — успех означает только «отправлено».",
+            parameters = objectSchema(listOf("task")) {
+                put("task", stringSchema("имя задачи в Tasker"))
+                put("par1", stringSchema("параметр %par1"))
+                put("par2", stringSchema("параметр %par2"))
+            },
+            risk = ToolRisk.MEDIUM,
+            category = "android"
+        ),
+        ToolSpec(
             name = "memory.write",
             description = "Дописать запись в свою тетрадь памяти агента",
             parameters = objectSchema(listOf("content")) {
@@ -870,6 +920,25 @@ object ToolRegistry {
             "android.app.launch" -> AndroidTools.launch(string(args, "package") ?: "")
             "android.app.stop" -> AndroidTools.stop(string(args, "package") ?: "")
             "android.open" -> AndroidTools.open(string(args, "uri") ?: "")
+            "android.intent" -> AndroidTools.intent(
+                action = string(args, "action") ?: "",
+                data = string(args, "data") ?: "",
+                mime = string(args, "mime") ?: "",
+                pkg = string(args, "package") ?: "",
+                extras = stringMap(args, "extras"),
+                component = string(args, "component") ?: ""
+            )
+            "android.packages" -> AndroidTools.packages(
+                action = string(args, "action") ?: "",
+                pkg = string(args, "package") ?: "",
+                path = string(args, "path") ?: "",
+                user = bool(args, "user") ?: true
+            )
+            "tasker.run" -> AndroidTools.taskerRun(
+                task = string(args, "task") ?: "",
+                par1 = string(args, "par1") ?: "",
+                par2 = string(args, "par2") ?: ""
+            )
             else -> ToolOutcome.fail("инструмент «${spec.name}» объявлен, но не подключён")
         }
     }
@@ -1010,6 +1079,15 @@ object ToolRegistry {
 
     private fun string(args: JsonObject, key: String): String? =
         (args[key] as? JsonPrimitive)?.contentOrNull
+
+    /** Объект extras для `android.intent`: только строковые значения, ключи ограничены по длине. */
+    private fun stringMap(args: JsonObject, key: String): Map<String, String> {
+        val obj = args[key] as? JsonObject ?: return emptyMap()
+        return obj.entries.mapNotNull { (k, v) ->
+            val text = (v as? JsonPrimitive)?.contentOrNull ?: return@mapNotNull null
+            k.take(40) to text.take(500)
+        }.toMap()
+    }
 
     private fun long(args: JsonObject, key: String): Long? =
         (args[key] as? JsonPrimitive)?.contentOrNull?.toLongOrNull()
