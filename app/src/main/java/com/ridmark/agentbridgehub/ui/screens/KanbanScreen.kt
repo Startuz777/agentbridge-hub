@@ -164,7 +164,8 @@ fun KanbanScreen(onBack: () -> Unit) {
                         }
                     }
                     items(bucket.size, key = { i -> "${column.status}-${bucket[i].id}" }) { index ->
-                        TaskCard(bucket[index], moveCard)
+                        val task = bucket[index]
+                        TaskCard(task) { next -> moveCard(task, next) }
                     }
                 }
                 val others = tasks.filter { task -> BOARD.none { it.matches(task) } }
@@ -186,7 +187,8 @@ fun KanbanScreen(onBack: () -> Unit) {
                         }
                     }
                     items(others.size, key = { i -> "${OTHER_COLUMN.status}-${others[i].id}" }) { index ->
-                        TaskCard(others[index], moveCard)
+                        val task = others[index]
+                        TaskCard(task) { next -> moveCard(task, next) }
                     }
                 }
             }
