@@ -87,6 +87,15 @@ object AutoResponder {
 
     val state: StateFlow<State> = _state.asStateFlow()
 
+    /**
+     * What the agent is doing *right now* inside a turn — «вызывает fs.write», «выполняет
+     * shell.exec». Cleared in `finally`, so a stale line can never survive the turn.
+     */
+    data class Activity(val agentId: String, val text: String)
+
+    /** Live tool progress of the answering agent, or `null` when no tool is running. */
+    val activity = MutableStateFlow<Activity?>(null)
+
     /** Clears a previous failure / stale spinner (e.g. when the user switches agent). */
     fun reset() {
         _state.value = State.Idle

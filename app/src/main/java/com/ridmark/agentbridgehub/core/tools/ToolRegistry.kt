@@ -181,6 +181,7 @@ object ToolRegistry {
     fun wireSpecs(): List<com.ridmark.agentbridgehub.network.ToolSpecWire> =
         specs.map { spec ->
             com.ridmark.agentbridgehub.network.ToolSpecWire(
+                type = "function",
                 function = com.ridmark.agentbridgehub.network.FunctionSpec(
                     name = spec.name,
                     description = spec.description,

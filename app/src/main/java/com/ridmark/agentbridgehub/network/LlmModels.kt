@@ -40,7 +40,12 @@ data class ChatMessage(
 @Serializable
 data class ToolCall(
     val id: String = "",
-    val type: String = "function",
+    /**
+     * Always `"function"`. It has **no default on purpose**: the serializer omits defaulted fields,
+     * and strict gateways (NVIDIA's, for one) reject a tool entry without `type`
+     * («missing field `type`») — the exact failure a live run produced.
+     */
+    val type: String,
     val function: FunctionCall = FunctionCall()
 )
 
@@ -54,7 +59,8 @@ data class FunctionCall(
 /** Declaration of one tool sent to the provider (`tools[]`). */
 @Serializable
 data class ToolSpecWire(
-    val type: String = "function",
+    /** Same reason as [ToolCall.type]: always encoded, never defaulted away. */
+    val type: String,
     val function: FunctionSpec
 )
 
