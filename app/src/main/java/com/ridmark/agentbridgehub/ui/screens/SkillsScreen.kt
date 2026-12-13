@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -74,11 +75,9 @@ fun SkillsScreen(onBack: () -> Unit) {
     androidx.compose.runtime.LaunchedEffect(Unit) { reload() }
 
     Column(Modifier.fillMaxSize().padding(12.dp)) {
+        // Заголовок и «‹» — в шапке приложения; здесь осталось только действие раздела.
         Row(verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) {
-                Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
-            }
-            Text("Навыки", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            Spacer(Modifier.weight(1f))
             HubTextButton(onClick = { creating = true }) { Text("＋ Навык") }
         }
         Text(

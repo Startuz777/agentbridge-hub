@@ -62,15 +62,7 @@ fun ToolJournalScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
 
-    Scaffold(topBar = { TopAppBar(
-                title = { Text("Журнал инструментов") },
-                navigationIcon = {
-                    // Кнопка «назад» видна всегда, а не только в конце прокрутки.
-                    IconButton(onClick = onBack) {
-                        Text("‹", style = MaterialTheme.typography.titleLarge)
-                    }
-                }
-            ) }) { pad ->
+    Scaffold(contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0)) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 12.dp)) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),

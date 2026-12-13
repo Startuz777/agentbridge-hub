@@ -91,17 +91,7 @@ fun WorkspaceScreen(onBack: () -> Unit) {
         }
     }
 
-    Scaffold(topBar = {
-        TopAppBar(
-                title = { Text("Рабочее пространство") },
-                navigationIcon = {
-                    // Кнопка «назад» видна всегда, а не только в конце прокрутки.
-                    IconButton(onClick = onBack) {
-                        Text("‹", style = MaterialTheme.typography.titleLarge)
-                    }
-                }
-            )
-    }) { pad ->
+    Scaffold(contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0)) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 12.dp).imePadding()) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 Text(

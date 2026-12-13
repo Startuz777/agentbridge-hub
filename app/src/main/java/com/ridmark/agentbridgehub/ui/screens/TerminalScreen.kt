@@ -89,22 +89,14 @@ fun TerminalScreen(onBack: () -> Unit) {
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Терминал") },
-                navigationIcon = { IconButton(onClick = onBack) { Text("‹") } },
-                actions = {
-                    HubTextButton(onClick = { output = "" }) { Text("Очистить") }
-                }
-            )
-        }
-    ) { padding ->
+    Scaffold(contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0)) { padding ->
         Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                verticalAlignment = Alignment.CenterVertically
             ) {
+                HubTextButton(onClick = { output = "" }) { Text("Очистить") }
                 HubTextButton(onClick = { backend = "shizuku" }) {
                     Text(if (backend == "shizuku") "• Shizuku (shell)" else "Shizuku (shell)")
                 }

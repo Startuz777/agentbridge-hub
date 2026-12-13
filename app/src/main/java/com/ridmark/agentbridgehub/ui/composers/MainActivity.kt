@@ -43,6 +43,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.core.content.ContextCompat
 import com.ridmark.agentbridgehub.bridges.HubForegroundService
@@ -220,9 +221,19 @@ private fun HubRoot() {
                             contentPadding = PaddingValues(horizontal = 2.dp, vertical = 0.dp)
                         ) { Text("‹", style = MaterialTheme.typography.headlineSmall) }
                     }
+                    // Заголовок шапки — имя открытого раздела: раньше всегда стояло «Настройки».
+                    val headerTitle = when {
+                        tab != HubTab.SETTINGS -> tab.title
+                        openProviderId != null -> "Провайдер"
+                        openGroupId != null -> "Группа моделей"
+                        settingsSection != null -> HubTab.SECTION_TITLES[settingsSection] ?: tab.title
+                        else -> tab.title
+                    }
                     Text(
-                        text = tab.title,
+                        text = headerTitle,
                         style = MaterialTheme.typography.titleLarge,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         color = MaterialTheme.colorScheme.onSurface
                     )
                 }

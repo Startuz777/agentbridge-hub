@@ -76,24 +76,14 @@ fun SchedulesScreen(onBack: () -> Unit) {
             .getOrDefault(emptyList())
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Расписания") },
-                navigationIcon = {
-                    IconButton(onClick = onBack) {
-                        Icon(Icons.Default.ArrowBack, contentDescription = "Назад")
-                    }
-                },
-                actions = {
-                    IconButton(onClick = { creating = true }) {
-                        Icon(Icons.Default.Add, contentDescription = "Добавить")
-                    }
-                }
-            )
-        }
-    ) { padding ->
+    Scaffold(contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0)) { padding ->
         Column(modifier = Modifier.fillMaxSize().padding(padding)) {
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.End
+            ) {
+                HubTextButton(onClick = { creating = true }) { Text("＋ Расписание") }
+            }
             if (message != null) {
                 Text(
                     message!!,

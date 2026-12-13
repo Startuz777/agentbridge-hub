@@ -55,7 +55,6 @@ fun VoiceScreen(onBack: () -> Unit) {
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        item { BackRow(onBack) }
         item {
             Column {
                 Text(

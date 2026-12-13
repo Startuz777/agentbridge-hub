@@ -148,14 +148,8 @@ fun StorageScreen(
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        item { BackRow(onBack) }
         item {
             Column {
-                Text(
-                    text = "Хранилище и очистка",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
                 Text(
                     text = "Что приложение хранит на телефоне и как это убрать.",
                     style = MaterialTheme.typography.bodySmall,

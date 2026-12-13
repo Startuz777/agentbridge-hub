@@ -67,14 +67,8 @@ fun ProvidersScreen(
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        item { BackRow(onBack) }
         item {
             Column {
-                Text(
-                    text = "Провайдеры моделей",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
                 Text(
                     text = "Один из них — активный: именно его модель отвечает за агентов. " +
                         "Адрес, ключ и настройки модели задаются в карточке провайдера.",
@@ -243,7 +237,6 @@ fun ProviderScreen(providerId: String, onBack: () -> Unit) {
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        item { BackRow(onBack) }
         item {
             Column {
                 Text(

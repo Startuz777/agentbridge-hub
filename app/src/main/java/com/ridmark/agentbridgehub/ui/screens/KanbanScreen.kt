@@ -184,16 +184,15 @@ fun KanbanScreen(onBack: () -> Unit) {
         }
     }
 
-    Scaffold(
-        topBar = {
-            TopAppBar(
-                title = { Text("Доска задач") },
-                navigationIcon = { IconButton(onClick = onBack) { Text("‹") } },
-                actions = { HubTextButton(onClick = { creating = true }) { Text("＋ Задача") } }
-            )
-        }
-    ) { padding ->
+    Scaffold(contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0)) { padding ->
         Column(Modifier.fillMaxSize().padding(padding)) {
+            // Кнопка шапки переехала в тело: второй шапки у экрана больше нет.
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.End
+            ) {
+                HubTextButton(onClick = { creating = true }) { Text("＋ Задача") }
+            }
             message?.let {
                 Text(
                     it,

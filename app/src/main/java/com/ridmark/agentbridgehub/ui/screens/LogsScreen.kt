@@ -55,15 +55,9 @@ fun LogsScreen(onBack: () -> Unit) {
     var status by remember { mutableStateOf<String?>(null) }
     val clipboard = LocalClipboardManager.current
 
-    Scaffold(topBar = { TopAppBar(
-                title = { Text("Логи хаба") },
-                navigationIcon = {
-                    // Кнопка «назад» видна всегда, а не только в конце прокрутки.
-                    IconButton(onClick = onBack) {
-                        Text("‹", style = MaterialTheme.typography.titleLarge)
-                    }
-                }
-            ) }) { pad ->
+    // Заголовок и «‹» рисует шапка приложения: своя шапка давала второй заголовок
+    // и вторую кнопку «назад» на одном экране.
+    Scaffold(contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0)) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 12.dp)) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),

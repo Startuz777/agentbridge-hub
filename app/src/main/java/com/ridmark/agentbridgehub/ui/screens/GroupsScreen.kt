@@ -61,14 +61,8 @@ fun GroupsScreen(
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        item { BackRow(onBack) }
         item {
             Column {
-                Text(
-                    text = "Группы моделей",
-                    style = MaterialTheme.typography.titleMedium,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
                 Text(
                     text = "Группа — это несколько аккаунтов (ключей), которые отвечают вместо " +
                         "одного. Аккаунты могут быть от разных провайдеров, а порядок задаёт, кого " +
@@ -148,7 +142,6 @@ fun GroupScreen(groupId: String, onBack: () -> Unit) {
         contentPadding = PaddingValues(12.dp),
         verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
-        item { BackRow(onBack) }
         item {
             Column {
                 Text(

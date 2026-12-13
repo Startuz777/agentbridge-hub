@@ -30,6 +30,26 @@ enum class HubTab(
     SETTINGS("Настройки", Icons.Filled.Settings, "settings", "Настройки");
 
     companion object {
+        /** Человеческие имена разделов настроек: их показывает шапка вместо общего «Настройки». */
+        val SECTION_TITLES: Map<String, String> = mapOf(
+            "providers" to "Провайдеры моделей",
+            "autoreply" to "Авто-ответ агента",
+            "groups" to "Группы моделей",
+            "network" to "Доступ по сети",
+            "backup" to "Резервная копия",
+            "storage" to "Хранилище",
+            "bridges" to "Мосты с системой",
+            "voice" to "Голос и распознавание",
+            "logs" to "Логи хаба",
+            "tools" to "Журнал инструментов",
+            "workspace" to "Рабочее пространство",
+            "kanban" to "Доска задач",
+            "terminal" to "Терминал",
+            "skills" to "Навыки",
+            "schedule" to "Расписания",
+            "about" to "О приложении"
+        )
+
         /** Resolves a route back to a tab; unknown routes fall back to the overview. */
         fun fromRoute(route: String?): HubTab =
             entries.firstOrNull { it.route == route } ?: OVERVIEW

@@ -131,11 +131,8 @@ fun BackupScreen(database: AppDatabase, onBack: () -> Unit) {
         )
     }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Резервная копия") }) }) { pad ->
+    Scaffold(contentWindowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0)) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 12.dp)) {
-            HubTextButton(onClick = onBack, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
-                Text("‹ Назад")
-            }
             Text(
                 "В архив попадает база (агенты, задачи, переписка, журнал), настройки, рабочее " +
                     "пространство, вложения и навыки. Копии хранятся в папке приложения, их можно " +
