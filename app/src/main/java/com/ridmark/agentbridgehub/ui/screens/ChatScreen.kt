@@ -109,8 +109,13 @@ fun ChatScreen(
     val listState = rememberLazyListState()
 
     var input by rememberSaveable { mutableStateOf("") }
+    var sending by remember { mutableStateOf(false) }
+    var statusLine by remember { mutableStateOf<String?>(null) }
+    var statusIsError by remember { mutableStateOf(false) }
+
     // STT: the system recognizer is asked to dictate one message into the composer. No
     // RECORD_AUDIO permission is needed in this app — the recognizer owns the microphone.
+    // Declared after the status state it writes, or Kotlin rejects the reference.
     val speechLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.StartActivityForResult()
     ) { result ->
@@ -126,9 +131,6 @@ fun ChatScreen(
             statusLine = "Распознавание не вернуло текст."
         }
     }
-    var sending by remember { mutableStateOf(false) }
-    var statusLine by remember { mutableStateOf<String?>(null) }
-    var statusIsError by remember { mutableStateOf(false) }
     var confirmClear by remember { mutableStateOf(false) }
     // Commit 32: a room is a second kind of conversation target next to a single agent. The two are
     // mutually exclusive — picking one clears the other.
