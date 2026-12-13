@@ -50,15 +50,25 @@ object Backup {
 
     /** Экспорт в zip; возвращает готовый файл в `filesDir/backups`. */
     fun export(context: Context, db: AppDatabase): Result<File> = runCatching {
-        // Один согласованный файл базы: WAL слит в основной файл.
-        runCatching { db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").close() }
+        // Один согласованный файл базы: WAL слит в основной файл. Cursor нужно ПРОЧИТАТЬ —
+        // без moveToFirst() PRAGMA не выполняется, и в архив уходит устаревшая база (это уже
+        // приводило к «откату» данных после восстановления).
+        val merged = runCatching {
+            db.openHelper.writableDatabase.query("PRAGMA wal_checkpoint(FULL)").use { c ->
+                // Первая колонка — busy: 0 значит «журнал слит полностью».
+                c.moveToFirst() && c.getInt(0) == 0
+            }
+        }.getOrDefault(false)
+        HubLog.info("backup", if (merged) "WAL слит в базу" else "WAL занят — в архив идут -wal/-shm")
         val outDir = File(context.filesDir, BACKUP_DIR).apply { mkdirs() }
         val stamp = System.currentTimeMillis()
         val file = File(outDir, "hub-backup-$stamp.zip")
         ZipOutputStream(file.outputStream().buffered()).use { zip ->
             zip.putNextEntry(ZipEntry(META))
             zip.write(
-                """{"app":"agentbridge-hub","createdAt":$stamp,"db":"$DB_NAME"}""".toByteArray()
+                """{"app":"agentbridge-hub","createdAt":$stamp,"db":"$DB_NAME",""" +
+                    """"counts":{"agents":${countOf(db, "agents")},""" +
+                    """"tasks":${countOf(db, "tasks")},"messages":${countOf(db, "messages")}}}""".toByteArray()
             )
             zip.closeEntry()
             val dbFile = context.getDatabasePath(DB_NAME)
@@ -66,6 +76,11 @@ object Backup {
                 zip.putNextEntry(ZipEntry(DB_NAME))
                 dbFile.inputStream().use { it.copyTo(zip) }
                 zip.closeEntry()
+            }
+            // Если WAL не слился, без этих двух файлов архив описывает вчерашнее состояние.
+            listOf("-wal", "-shm").forEach { suffix ->
+                val side = File(dbFile.path + suffix)
+                if (side.isFile && side.length() > 0) putFile(zip, DB_NAME + suffix, side)
             }
             // Настройки: NetworkPrefs, TurnPrefs, SkillsPrefs, PlannerPrefs, RoomPrefs, VoicePrefs…
             File(context.applicationInfo.dataDir, PREFS_DIR).listFiles()?.forEach { f ->
@@ -120,6 +135,13 @@ object Backup {
         "архив принят ($entries файлов) — перезапустите приложение, чтобы восстановить"
     }
 
+    /** Счётчики строк для meta.json: по ним видно, что архив не пустой. */
+    private fun countOf(db: AppDatabase, table: String): Long = runCatching {
+        db.openHelper.readableDatabase.query("SELECT COUNT(*) FROM $table").use { c ->
+            if (c.moveToFirst()) c.getLong(0) else -1L
+        }
+    }.getOrDefault(-1L)
+
     /** Имя базы для подмены — нужно тестам и журналу. */
     fun databaseName(): String = DB_NAME
 
@@ -145,6 +167,14 @@ object Backup {
             File(dbFile.path + "-wal").delete()
             File(dbFile.path + "-shm").delete()
             src.copyTo(dbFile, overwrite = true)
+            // Журнал из архива ставится после основного файла и только если он там есть.
+            listOf("-wal", "-shm").forEach { suffix ->
+                val side = File(restore, DB_NAME + suffix)
+                if (side.isFile) {
+                    side.copyTo(File(dbFile.path + suffix), overwrite = true)
+                    applied++
+                }
+            }
             applied++
         }
         val prefsRestore = File(restore, PREFS_DIR)
