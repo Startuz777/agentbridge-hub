@@ -243,16 +243,24 @@ class HubForegroundService : Service() {
     private fun createNotificationChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return
         val manager = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        if (manager.getNotificationChannel(CHANNEL_ID) != null) return
-        val channel = NotificationChannel(
-            CHANNEL_ID,
-            "AgentBridge Hub",
-            NotificationManager.IMPORTANCE_LOW
-        ).apply {
-            description = "Статус встроенного хаба (порт $HUB_DEFAULT_PORT)"
-            setShowBadge(false)
+        // Канал переименован в v2: важность канала нельзя понизить задним числом, а жалоба
+        // была именно на баннеры поверх чата. MIN + silent — уведомление живёт в шторке и
+        // показывает статус сервиса, но не всплывает и не издаёт звук.
+        if (manager.getNotificationChannel(CHANNEL_ID) == null) {
+            manager.deleteNotificationChannel(QUIET_CHANNEL_ID_OLD)
+            val channel = NotificationChannel(
+                CHANNEL_ID,
+                "Статус хаба (тихо)",
+                NotificationManager.IMPORTANCE_MIN
+            ).apply {
+                description = "Сервер хаба работает на порту $HUB_DEFAULT_PORT"
+                setShowBadge(false)
+                setSound(null, null)
+                enableVibration(false)
+                lockscreenVisibility = Notification.VISIBILITY_SECRET
+            }
+            manager.createNotificationChannel(channel)
         }
-        manager.createNotificationChannel(channel)
     }
 
     private fun buildNotification(text: String): Notification {
@@ -282,7 +290,8 @@ class HubForegroundService : Service() {
             .setContentIntent(pendingIntent)
             .setOngoing(true)
             .setOnlyAlertOnce(true)
-            .setPriority(NotificationCompat.PRIORITY_LOW)
+            .setSilent(true)
+            .setPriority(NotificationCompat.PRIORITY_MIN)
             // The emergency switch of the brief (§8): stops every agent without opening the app.
             .addAction(0, "СТОП ВСЁ", stopPending)
             .build()
@@ -292,7 +301,8 @@ class HubForegroundService : Service() {
         private const val TAG = "HubForegroundService"
         private const val PLANNER_INTERVAL_MS = 30_000L
 
-        const val CHANNEL_ID = "agentbridge_hub_channel"
+        const val CHANNEL_ID = "agentbridge_hub_channel_v2"
+        private const val QUIET_CHANNEL_ID_OLD = "agentbridge_hub_channel"
         const val NOTIFICATION_ID = 1
         const val EXTRA_PORT = "extra_port"
 

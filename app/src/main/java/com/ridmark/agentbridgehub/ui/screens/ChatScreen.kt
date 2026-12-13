@@ -534,6 +534,11 @@ fun ChatScreen(
                     contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                     verticalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
+                    // Решение имеет смысл только для последнего сообщения агента: раньше пара
+                    // «Одобрить/Отклонить» висела под каждым ответом и забивала ленту.
+                    val lastAgentMessageId = messages.lastOrNull {
+                        it.sender != "hub"
+                    }?.id
                     items(messages, key = { it.id }) { message ->
                         val speakAction: () -> Unit = {
                             if (!com.ridmark.agentbridgehub.voice.VoiceEngine.speak(message.content)) {
@@ -557,7 +562,7 @@ fun ChatScreen(
                             // перепиской «Одобрить/Отклонить» висели всегда и мешали читать ленту.
                             onDecide = if (
                                 decisions[message.id] == null &&
-                                message.timestamp.isAfter(java.time.Instant.now().minusSeconds(600))
+                                message.id == lastAgentMessageId
                             ) review@{ verdict ->
                                 scope.launch {
                                     val result = bridge.recordMessageDecision(
