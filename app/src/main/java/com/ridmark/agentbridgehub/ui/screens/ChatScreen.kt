@@ -395,10 +395,11 @@ fun ChatScreen(
                             scope.launch {
                                 val result = bridge.compactHistory(scopeGroup, scopeTask, null)
                                 statusIsError = !result.isSuccess
-                                statusLine = if (result.isSuccess) {
-                                    "История сжата: старые сообщения отправлены в архив, сводка — в ленте."
-                                } else {
-                                    "Сжать историю не удалось: ${result.code}"
+                                statusLine = when {
+                                    !result.isSuccess -> "Сжать историю не удалось: ${result.code}"
+                                    result.json.contains("\"compacted\":false") ->
+                                        "Сжимать нечего: активных сообщений меньше лимита."
+                                    else -> "История сжата: старые сообщения в архиве, сводка — в ленте."
                                 }
                             }
                         }
