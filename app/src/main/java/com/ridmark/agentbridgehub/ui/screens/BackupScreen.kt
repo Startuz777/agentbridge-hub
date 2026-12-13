@@ -34,6 +34,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
 import com.ridmark.agentbridgehub.core.Backup
+import com.ridmark.agentbridgehub.core.HubLog
 import com.ridmark.agentbridgehub.data.AppDatabase
 import java.io.File
 import java.text.SimpleDateFormat
@@ -153,13 +154,29 @@ fun BackupScreen(database: AppDatabase, onBack: () -> Unit) {
                                 { "Копия не создана: ${it.message}" }
                             )
                             // Живой тест показал: перезапуск LaunchedEffect(version) из корутины
-                            // не приводил к перечитыванию папки. Список обновляем явно, с
-                            // повтором на случай, если запись ещё не видна листингу.
+                            // не приводил к перечитыванию папки. Список обновляем явно; если
+                            // листинг всё ещё не видит только что созданный файл, показываем его
+                            // из результата экспорта — это настоящий файл в filesDir/backups.
                             result.getOrNull()?.let { created ->
-                                val refreshed = withContext(Dispatchers.IO) {
-                                    reloadBackups(context, created.name)
+                                val (refreshed, seen, dirCount) = withContext(Dispatchers.IO) {
+                                    val listed = reloadBackups(context, created.name)
+                                    Triple(
+                                        listed,
+                                        listed.any { it.name == created.name },
+                                        File(context.filesDir, "backups").listFiles()?.size ?: -1
+                                    )
                                 }
-                                backups = refreshed
+                                HubLog.info(
+                                    "backup",
+                                    "экспорт ${created.name}: файл на диске=${created.isFile} " +
+                                        "(${created.length()} Б), записей в каталоге=$dirCount, " +
+                                        "в списке виден=$seen"
+                                )
+                                backups = if (seen) refreshed else {
+                                    HubLog.warn("backup", "новая копия не видна листингу — показываю из результата экспорта")
+                                    (listOf(created) + refreshed).distinctBy { it.name }
+                                        .sortedByDescending { it.lastModified() }
+                                }
                             }
                             pending = Backup.hasPendingImport(context)
                             version++
@@ -230,8 +247,8 @@ private fun reloadBackups(context: Context, expected: String? = null): List<File
     var list = listBackups(context)
     if (expected == null) return list
     var attempt = 0
-    while (list.none { it.name == expected } && attempt < 10) {
-        Thread.sleep(120)
+    while (list.none { it.name == expected } && attempt < 12) {
+        Thread.sleep(250)
         list = listBackups(context)
         attempt++
     }
