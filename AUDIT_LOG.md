@@ -1285,3 +1285,13 @@ v1.0.44 (build 45) — 25 518 620 байт, sha256
 **Не проверено:** пауза комнаты/агента живьём (нет комнаты), журнал решений комнаты, области hubKey (Ф5).
 
 **Ф5 (13.12, вечер).** `92ef5c2` scopes (CI 49124774698 failure — `request.uri`/`httpMethod` у ApplicationRequest нет), `b2c96eb` fix → 49126682124 success; `fd52389` backup; `cee1bc0` API агентов; `385e036`/`503c01a` — маршруты `/agents` и каноническое имя в deny-списке (живой прогон показал 404 и `hub_config_get` у агента). 1.0.110 (build 195). Бэкап: экспорт 22.5 КБ, восстановление после перезапуска — «восстановлено файлов: 14», данные целы. Scope-проверки: config/backup 403, hub_config_get → scope_denied, task_list ok.
+
+## 2026-12-13, вечер — v1.0.105…1.0.113
+
+- `7eab196` Ф2-хвосты: android.intent/packages/tasker.run; `e63f454` context() открыт; `2fc6e71` PID рефлексией; `57522ac` meta.json buildString.
+- `0465412` Ф4.2 ожидание внешних + эскалация (RoomWatch, turn.room_wait_minutes, строка в панели комнаты).
+- `7c709af`/`57522ac` бэкап: WAL реально сливается (Cursor без moveToFirst не выполнял PRAGMA), `-wal`/`-shm` в архиве, счётчики в meta.
+- `1dd3d61`/`de74f3f`: list-действия shell.bg и android.packages проходят в API; `pm list packages --user 0`, разбор строк `package:`.
+- CI: 49132737290 fail (Process.pid), 49134173289 fail (конкатенация тройных кавычек в meta), 49135725040 success (de74f3f).
+- Живьём: восстановление с сохранением счётчиков (1/6/6 → 1/6/6), android_packages list 244 приложения, отказ гейта `high_risk_needs_app` на shell_bg start.
+- Данные: прошлое восстановление (до фикса) вернуло базу образца «1 агент»; тестовые агенты/задачи сессии потеряны. Зафиксировано как следствие дефекта, не как «норма».

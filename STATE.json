@@ -1,6 +1,6 @@
 {
-  "phase": "Ф5 (частично): область прав hubKey, полный бэкап с восстановлением, GET/POST /api/v1/agents; Ф4 закрыта. Осталось: PRoot, комнаты E2E, полировка UI. v1.0.110 (build 195).",
-  "last_commit_goal": "503c01a fix(security): deny-список по каноническому имени — CI 49129395346 success.",
+  "phase": "Ф2 закрыта по инструментам (intent/packages/tasker), Ф3 получила фоновые процессы, Ф4.2 — ожидание внешних с эскалацией. Осталось: PTY, PRoot, комната=проект, E2E комнат, ревокация ключей, Ф6. v1.0.113 (build 201).",
+  "last_commit_goal": "de74f3f fix(android): список пакетов при предупреждении второго профиля — CI 49135725040 success.",
   "completed_modules": [
     "settings.gradle.kts",
     "root build.gradle.kts",
