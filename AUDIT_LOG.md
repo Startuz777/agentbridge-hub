@@ -1243,3 +1243,18 @@ v1.0.44 (build 45) — 25 518 620 байт, sha256
   ответы встроенных агентов в чате (OR28 отвечал: 96 → 212 токенов).
   **Ошибки:** `841d4d2` не собрался (`Shizuku.newProcess` private → рефлексия); пакет Tasker был `…tasker` (это имя разрешения) — исправлено `626ff52`.
   **Не проверено:** наличие задачи `hubTest` в Tasker, вызов мостов через API.
+- 2026-12-13 **Ф0 «Фундамент API и журнал»** (v1.0.91, build 92), коммиты `c577aec` + фикс `f7dee2e`, CI run 49105403376 **success**.
+  Сделано: namespaced `/api/v1` (`/health`, `/projects/{pid}`, `.../tasks`, `.../messages` GET+POST, `.../ack`, `.../memory` GET+POST,
+  `.../files` GET+POST, `.../files/{id}` GET+DELETE, `POST /locks`, `DELETE /locks/{id}`) — плоские маршруты не менялись;
+  журнал инструментов `tool_calls` (БД v15 + MIGRATION_14_15, единый писатель `core/ToolCallJournal`), экран «Настройки → Журнал инструментов»;
+  локи в БД (409 с текущим владельцем, идемпотентное освобождение).
+  **Ошибка:** `c577aec` не собрался — `Unresolved reference 'ToolJournalScreen'` (MainActivity импортирует экраны по именам, импорт забыт) → фикс `f7dee2e`.
+  APK 66 327 404 байт, sha256 `a5dbb33d…1fe9`, подпись v2 SPKI = cert.pem → MATCH, установлен (versionCode 92), /health после установки `agents:5, tasks:5, messages:27` — миграция 14→15 данные не потеряла.
+  Живой прогон (curl из песочницы, агент f0smoke зарегистрирован по `GET /card`): `.../tasks` 200 (5 задач), `/projects/default` 200 `{"agents":6,"tasks":5,"activeTasks":5,"messages":27,"filesHubWide":0}`,
+  чужой проект 404 `project_not_found`, `POST .../messages` 202 seq 40, плоский `POST /agent/f0smoke/messages` 202 seq 41 (совместимость), `GET .../messages` вернул оба,
+  `.../memory` GET 200/POST 202, ack: пустой список 400 `missing_ids`, чужой id 200 `{"marked":0,"missing":1}`,
+  файлы: upload 200 id 4, list 200, download 200 «F0 smoke file», delete 200 `{"deleted":true}`, чужой проект 404;
+  локи: acquire 200 lockId 1, повторно 409 `lock_held` с владельцем, release чужим owner 403 `not_lock_owner`, владельцем 200 `released:true`, повторно 200 `released:false`, без hubKey 401 `invalid_hub_key`.
+  UI: «Настройки → Журнал инструментов» показывает 2 записи (`bridges.termux` ошибка 3 мс, `bridges.shizuku` успех 79 мс, кто: hub, аргументы + результат).
+  **Не проверено:** поведение при истечении TTL лока (ждать 10+ минут не стал), `/api/v1` для комнат (`?room=`), журнал при вызовах через будущий реестр инструментов (Ф1).
+  Тестовый агент `f0smoke` удалён через UI, /health вернулся к `agents:5, tasks:5, messages:27`.
