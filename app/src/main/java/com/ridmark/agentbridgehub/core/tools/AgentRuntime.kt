@@ -59,6 +59,9 @@ object AgentRuntime {
         val history = messages.toMutableList()
         val wire = if (toolsEnabled) ToolRegistry.wireSpecs() else emptyList()
         if (wire.isNotEmpty()) history.add(0, ChatMessage(role = "system", content = TOOL_INSTRUCTION))
+        // Skills (Ф3) are agent-specific: attached instructions go in front of everything else.
+        val skills = com.ridmark.agentbridgehub.core.skills.SkillStore.instructionsFor(context.actor)
+        if (skills.isNotBlank()) history.add(0, ChatMessage(role = "system", content = skills))
         var promptTokens = 0
         var completionTokens = 0
         var totalTokens = 0

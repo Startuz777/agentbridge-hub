@@ -55,6 +55,7 @@ class HubForegroundService : Service() {
     /** The single heartbeat-decay coroutine, so repeated starts do not stack loops. */
     @Volatile
     private var decayJob: Job? = null
+    private var plannerJob: Job? = null
 
     /** The single LAN-address refresh coroutine (see [startLanRefreshLoop]). */
     @Volatile
@@ -135,6 +136,7 @@ class HubForegroundService : Service() {
         if (current != null && current.isRunning) {
             bridge?.let { startOfflineDecayLoop(it) }
             startLanRefreshLoop()
+            startPlannerLoop()
             notifyStatus("Hub на порту $port")
             return
         }
@@ -185,6 +187,24 @@ class HubForegroundService : Service() {
                     // Surface liveness on the dashboard: «Авто-ОФФЛАЙН: отключено N».
                     .onSuccess { flipped -> HubServerRuntime.addAutoOffline(flipped) }
                     .onFailure { Log.w(TAG, "Offline decay failed", it) }
+            }
+        }
+    }
+
+    /**
+     * Внутренний планировщик (Ф3): раз в [PLANNER_INTERVAL_MS] превращает наступившие расписания
+     * агентов в задачи на доске. Работает только пока служба хаба жива — это ожидаемое поведение:
+     * расписание агента без работающего хаба всё равно некому исполнять.
+     */
+    private fun startPlannerLoop() {
+        if (plannerJob?.isActive == true) return
+        plannerJob = serviceScope.launch {
+            while (isActive) {
+                runCatching {
+                    val db = (application as AgentBridgeHubApplication).database()
+                    com.ridmark.agentbridgehub.core.Planner.tick(db)
+                }.onFailure { Log.w(TAG, "Planner tick failed", it) }
+                delay(PLANNER_INTERVAL_MS)
             }
         }
     }
@@ -270,6 +290,7 @@ class HubForegroundService : Service() {
 
     companion object {
         private const val TAG = "HubForegroundService"
+        private const val PLANNER_INTERVAL_MS = 30_000L
 
         const val CHANNEL_ID = "agentbridge_hub_channel"
         const val NOTIFICATION_ID = 1

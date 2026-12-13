@@ -3,6 +3,7 @@ package com.ridmark.agentbridgehub.core.tools
 import com.ridmark.agentbridgehub.bridges.SystemBridges
 import com.ridmark.agentbridgehub.core.OrchestratorBridge
 import com.ridmark.agentbridgehub.core.ToolCallJournal
+import com.ridmark.agentbridgehub.core.hub.HubConfig
 import com.ridmark.agentbridgehub.network.HttpClientFactory
 import io.ktor.client.request.get
 import io.ktor.client.request.post
@@ -22,6 +23,9 @@ import kotlinx.serialization.json.contentOrNull
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.put
 import kotlinx.serialization.json.putJsonArray
+import kotlinx.serialization.json.intOrNull
+import kotlinx.serialization.json.booleanOrNull
+import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.putJsonObject
 import java.time.Instant
 
@@ -293,6 +297,89 @@ object ToolRegistry {
             },
             risk = ToolRisk.LOW,
             category = "memory"
+        ),
+        ToolSpec(
+            name = "skills.list",
+            description = "Список навыков хаба (папки filesDir/skills)",
+            parameters = objectSchema(emptyList()) {},
+            risk = ToolRisk.LOW,
+            category = "skills"
+        ),
+        ToolSpec(
+            name = "skills.read",
+            description = "Прочитать SKILL.md навыка по его id",
+            parameters = objectSchema(listOf("id")) {
+                putJsonObject("id") { put("type", "string") }
+            },
+            risk = ToolRisk.LOW,
+            category = "skills"
+        ),
+        ToolSpec(
+            name = "skills.write",
+            description = "Создать или переписать навык: id и текст инструкции SKILL.md",
+            parameters = objectSchema(listOf("id", "body")) {
+                putJsonObject("id") { put("type", "string"); put("description", "латиницей, без пробелов") }
+                putJsonObject("body") { put("type", "string"); put("description", "markdown-инструкция") }
+            },
+            risk = ToolRisk.MEDIUM,
+            category = "skills"
+        ),
+        ToolSpec(
+            name = "skills.attach",
+            description = "Подключить (on=true) или отключить навык у агента",
+            parameters = objectSchema(listOf("agentId", "id", "on")) {
+                putJsonObject("agentId") { put("type", "string") }
+                putJsonObject("id") { put("type", "string") }
+                putJsonObject("on") { put("type", "boolean") }
+            },
+            risk = ToolRisk.MEDIUM,
+            category = "skills"
+        ),
+        ToolSpec(
+            name = "hub.config.get",
+            description = "Прочитать настройку хаба по id (см. hub.config.set)",
+            parameters = objectSchema(listOf("id")) {
+                putJsonObject("id") { put("type", "string") }
+            },
+            risk = ToolRisk.LOW,
+            category = "hub"
+        ),
+        ToolSpec(
+            name = "hub.config.set",
+            description = "Изменить настройку хаба; опасные ключи подтверждает человек",
+            parameters = objectSchema(listOf("id", "value")) {
+                putJsonObject("id") { put("type", "string") }
+                putJsonObject("value") { put("type", "string") }
+            },
+            risk = ToolRisk.HIGH,
+            category = "hub"
+        ),
+        ToolSpec(
+            name = "schedule.create",
+            description = "Расписание агента: раз в N минут ставить задачу на доску",
+            parameters = objectSchema(listOf("agentId", "prompt", "everyMinutes")) {
+                putJsonObject("agentId") { put("type", "string") }
+                putJsonObject("prompt") { put("type", "string") }
+                putJsonObject("everyMinutes") { put("type", "integer"); put("description", "минимум 5") }
+            },
+            risk = ToolRisk.MEDIUM,
+            category = "planner"
+        ),
+        ToolSpec(
+            name = "schedule.list",
+            description = "Список расписаний агентов с их сроками",
+            parameters = objectSchema(emptyList()) {},
+            risk = ToolRisk.LOW,
+            category = "planner"
+        ),
+        ToolSpec(
+            name = "schedule.delete",
+            description = "Удалить расписание по id",
+            parameters = objectSchema(listOf("id")) {
+                putJsonObject("id") { put("type", "string") }
+            },
+            risk = ToolRisk.MEDIUM,
+            category = "planner"
         )
     )
 
@@ -448,6 +535,61 @@ object ToolRegistry {
                 to = string(args, "to") ?: ""
             )
             "fs.delete" -> Workspace.delete(string(args, "path") ?: "")
+            "skills.list" -> {
+                val list = com.ridmark.agentbridgehub.core.skills.SkillStore.list()
+                ToolOutcome.ok(
+                    "навыков: ${list.size}",
+                    list.joinToString("\n") { "${it.id} — ${it.title} (${it.bytes} б)" }.ifBlank { "(пусто)" }
+                )
+            }
+            "skills.read" -> com.ridmark.agentbridgehub.core.skills.SkillStore.read(string(args, "id") ?: "")
+            "skills.write" -> com.ridmark.agentbridgehub.core.skills.SkillStore.write(
+                string(args, "id") ?: "",
+                string(args, "body") ?: ""
+            )
+            "skills.attach" -> {
+                val agentId = string(args, "agentId") ?: ""
+                val id = string(args, "id") ?: ""
+                val on = args["on"]?.jsonPrimitive?.booleanOrNull ?: true
+                if (agentId.isBlank() || id.isBlank()) {
+                    ToolOutcome.fail("нужны agentId и id")
+                } else {
+                    val current = com.ridmark.agentbridgehub.data.SkillsPrefs.attached(agentId).toMutableSet()
+                    if (on) current.add(id) else current.remove(id)
+                    com.ridmark.agentbridgehub.data.SkillsPrefs.set(agentId, current.toList())
+                    ToolOutcome.ok(
+                        if (on) "навык $id подключён к $agentId" else "навык $id отключён у $agentId",
+                        current.joinToString(",")
+                    )
+                }
+            }
+            "hub.config.get" -> HubConfig.get(string(args, "id") ?: "")
+            "hub.config.set" -> HubConfig.set(string(args, "id") ?: "", string(args, "value") ?: "")
+            "schedule.create" -> {
+                val agentId = string(args, "agentId") ?: ""
+                val prompt = string(args, "prompt") ?: ""
+                val every = (args["everyMinutes"]?.jsonPrimitive?.intOrNull ?: 0)
+                if (agentId.isBlank() || prompt.isBlank()) {
+                    ToolOutcome.fail("нужны agentId и prompt")
+                } else {
+                    val sched = com.ridmark.agentbridgehub.data.PlannerPrefs.add(agentId, prompt, every)
+                    ToolOutcome.ok(
+                        "расписание ${sched.id}: каждые ${sched.everyMinutes} мин",
+                        sched.id
+                    )
+                }
+            }
+            "schedule.list" -> {
+                val list = com.ridmark.agentbridgehub.data.PlannerPrefs.all()
+                ToolOutcome.ok(
+                    "расписаний: ${list.size}",
+                    list.joinToString("\n") {
+                        "${it.id} · ${it.agentId} · каждые ${it.everyMinutes} мин · дальше ${it.nextRunAt}"
+                    }.ifBlank { "(пусто)" }
+                )
+            }
+            "schedule.delete" -> com.ridmark.agentbridgehub.data.PlannerPrefs.remove(string(args, "id") ?: "")
+                .let { if (it) ToolOutcome.ok("расписание удалено", "ok") else ToolOutcome.fail("нет такого расписания") }
             "fs.search" -> Workspace.search(
                 needle = string(args, "pattern") ?: "",
                 path = string(args, "path") ?: "",
