@@ -379,7 +379,7 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
         if (!hubKeyAllowed()) return
         val limit = (request.queryParameters["limit"]?.toIntOrNull() ?: 50).coerceIn(1, 500)
         respondText(
-            com.ridmark.agentbridgehub.core.ToolCallJournal.recent(limit),
+            com.ridmark.agentbridgehub.core.ToolCallJournal.recentJson(limit),
             ContentType.Application.Json
         )
     }

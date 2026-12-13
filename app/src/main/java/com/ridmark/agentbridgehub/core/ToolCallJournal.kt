@@ -5,6 +5,8 @@ import com.ridmark.agentbridgehub.data.AppDatabase
 import com.ridmark.agentbridgehub.data.ToolCallLog
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
+import kotlinx.serialization.json.buildJsonObject
+import kotlinx.serialization.json.put
 import java.time.Instant
 
 /**
@@ -40,7 +42,7 @@ object ToolCallJournal {
     private var db: AppDatabase? = null
 
     /** Last [limit] calls as JSON — `GET /api/v1/tools/journal`, newest first. */
-    suspend fun recent(limit: Int = 50): String {
+    suspend fun recentJson(limit: Int = 50): String {
         val handle = db ?: return "[]"
         val rows = handle.toolCallDao().recent(limit)
         return rows.joinToString(", ", "[", "]") { row ->
