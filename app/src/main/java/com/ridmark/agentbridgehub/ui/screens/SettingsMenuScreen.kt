@@ -23,6 +23,7 @@ import androidx.compose.ui.unit.dp
 import com.ridmark.agentbridgehub.BuildConfig
 import com.ridmark.agentbridgehub.core.HubServerStatus
 import com.ridmark.agentbridgehub.data.LlmStore
+import com.ridmark.agentbridgehub.bridges.SystemBridges
 import com.ridmark.agentbridgehub.data.ThemePrefs
 import com.ridmark.agentbridgehub.ui.components.MenuRow
 
@@ -40,6 +41,7 @@ fun SettingsMenuScreen(
     onOpenProviders: () -> Unit,
     onOpenGroups: () -> Unit,
     onOpenAutoReply: () -> Unit,
+    onOpenBridges: () -> Unit,
     onOpenStorage: () -> Unit,
     onOpenLogs: () -> Unit,
     onOpenAbout: () -> Unit
@@ -126,6 +128,15 @@ fun SettingsMenuScreen(
 
         item {
             MenuRow(
+                title = "Мосты с системой",
+                subtitle = bridgesSubtitle(),
+                trailing = "›",
+                onClick = onOpenBridges
+            )
+        }
+
+        item {
+            MenuRow(
                 title = "Логи хаба",
                 subtitle = "что происходило с сервером, агентами и ответами",
                 trailing = "›",
@@ -173,6 +184,22 @@ private fun autoReplySubtitle(): String {
             val model = provider?.let { LlmStore.effectiveModel(it) } ?: "провайдер не выбран"
             (if (LlmStore.enabled()) "включён · " else "выключен · ") + model
         }
+    }
+}
+
+/** One line about the system bridges: whether they are on and what is installed. */
+private fun bridgesSubtitle(): String {
+    if (!SystemBridges.enabled()) return "выключены — агенты не могут вызывать Termux, Tasker, Shizuku"
+    val status = SystemBridges.status()
+    val present = buildList {
+        if (status.termuxInstalled) add("Termux")
+        if (status.taskerInstalled) add("Tasker")
+        if (status.shizukuInstalled) add("Shizuku")
+    }
+    return if (present.isEmpty()) {
+        "включены, но на телефоне нет ни Termux, ни Tasker, ни Shizuku"
+    } else {
+        "включены · на телефоне: " + present.joinToString(", ")
     }
 }
 

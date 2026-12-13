@@ -49,7 +49,8 @@ object FileVault {
     fun resolve(file: AttachedFile): File? {
         val base = vaultDir() ?: return null
         val f = File(file.filePath)
-        return if (f.canonicalFile.startsWith(base.canonicalFile + File.separator)) f else null
+        // `File + String` does not exist in Kotlin: compare the canonical *paths* instead.
+        return if (f.canonicalPath.startsWith(base.canonicalPath + File.separator)) f else null
     }
 
     /** Strips everything but a compact, safe file name. Never returns an empty string. */

@@ -11,6 +11,7 @@ import com.ridmark.agentbridgehub.core.OrchestratorBridge
 import io.ktor.http.ContentType
 import io.ktor.http.HttpHeaders
 import io.ktor.http.HttpStatusCode
+import com.ridmark.agentbridgehub.bridges.SystemBridges
 import com.ridmark.agentbridgehub.core.FileVault
 import com.ridmark.agentbridgehub.core.HubLog
 import io.ktor.server.application.Application
@@ -154,6 +155,9 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
             post("/files") { call.uploadFile() }
             get("/files/{id}") { call.downloadFile(call.parameters["id"] ?: "") }
             delete("/files/{id}") { call.removeFile(call.parameters["id"] ?: "") }
+            // System bridges: what the phone reports, and one dispatch of an allowlisted action.
+            get("/bridges") { call.bridgesStatus() }
+            post("/bridges/execute") { call.bridgesExecute() }
 
             route("/agent/{key}") {
                 get("/card") { call.card(port) }
@@ -168,6 +172,8 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
                 post("/files") { call.uploadFile() }
                 get("/files/{id}") { call.downloadFile(call.parameters["id"] ?: "") }
                 delete("/files/{id}") { call.removeFile(call.parameters["id"] ?: "") }
+                get("/bridges") { call.bridgesStatus() }
+                post("/bridges/execute") { call.bridgesExecute() }
             }
         }
     }
@@ -478,7 +484,8 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
             return
         }
         val bytes = try {
-            request.receiveStream().use { it.readBytes() }
+            // receiveStream is an ApplicationCall extension, not an ApplicationRequest one.
+            receiveStream().use { it.readBytes() }
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -565,7 +572,110 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
         respondHub(bridge.deleteFile(fileId))
     }
 
+
+    // ---------------------------------------------------------------- bridges
+
+    /** `GET /bridges?hubKey=…` — honest state of Termux, Tasker and Shizuku on this phone. */
+    private suspend fun ApplicationCall.bridgesStatus() {
+        if (!hubKeyAllowed()) return
+        val status = SystemBridges.status()
+        val json = buildString {
+            append('{')
+            append("\"enabled\":").append(status.enabled).append(',')
+            append("\"termux\":{")
+            append("\"installed\":").append(status.termuxInstalled).append(',')
+            append("\"permission\":").append(status.termuxPermission).append(',')
+            append("\"allowed\":").append(status.termuxAllowed)
+            append("},")
+            append("\"tasker\":{")
+            append("\"installed\":").append(status.taskerInstalled).append(',')
+            append("\"allowed\":").append(status.taskerAllowed)
+            append("},")
+            append("\"shizuku\":{")
+            append("\"installed\":").append(status.shizukuInstalled).append(',')
+            append("\"running\":").append(status.shizukuRunning).append(',')
+            append("\"allowed\":").append(status.shizukuAllowed)
+            append("},")
+            append("\"allowlist\":[")
+            status.allowlist.forEachIndexed { i, cmd ->
+                if (i > 0) append(',')
+                append(HubJson.esc(cmd))
+            }
+            append("]}")
+        }
+        respondText(json, ContentType.Application.Json, HttpStatusCode.OK)
+    }
+
+    /**
+     * `POST /bridges/execute?hubKey=…` with `{"bridge":"termux","command":"uname","args":["-a"]}`,
+     * `{"bridge":"tasker","task":"Имя задачи","par1":"…","par2":"…"}` or
+     * `{"bridge":"shizuku","command":"pm list packages"}`.
+     *
+     * The answer is a real verdict, never a promise: `202` means "handed to the other app",
+     * `501` means the bridge cannot do it here, `403` means the operator did not allow it.
+     */
+    private suspend fun ApplicationCall.bridgesExecute() {
+        if (!hubKeyAllowed()) return
+        val body: String = try {
+            receiveText()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ""
+        }
+        val outcome = SystemBridges.execute(
+            kind = jsonText(body, "bridge") ?: "",
+            command = jsonText(body, "command") ?: jsonText(body, "task") ?: "",
+            args = jsonStrings(body, "args"),
+            task = jsonText(body, "task") ?: "",
+            par1 = jsonText(body, "par1") ?: "",
+            par2 = jsonText(body, "par2") ?: ""
+        )
+        val ok = outcome.code in 200..299
+        val json = "{\"ok\":$ok,\"code\":${outcome.code},\"message\":${HubJson.esc(outcome.message)}}"
+        respondText(json, ContentType.Application.Json, HttpStatusCode.fromValue(outcome.code))
+    }
+
+    /** One string field of a flat JSON object; `null` when absent or not a string. */
+    private fun jsonText(body: String, field: String): String? {
+        val match = Regex("\"" + Regex.escape(field) + "\"\\s*:\\s*\"((?:\\\\.|[^\"\\\\])*)\"").find(body)
+            ?: return null
+        return unescapeJson(match.groupValues[1])
+    }
+
+    /** An array of strings under [field], empty when absent. */
+    private fun jsonStrings(body: String, field: String): List<String> {
+        val match = Regex("\"" + Regex.escape(field) + "\"\\s*:\\s*\\[([^\\]]*)\\]").find(body)
+            ?: return emptyList()
+        return Regex("\"((?:\\\\.|[^\"\\\\])*)\"").findAll(match.groupValues[1])
+            .map { unescapeJson(it.groupValues[1]) }
+            .toList()
+    }
+
+    private fun unescapeJson(raw: String): String = buildString {
+        var i = 0
+        while (i < raw.length) {
+            val ch = raw[i]
+            if (ch == '\\' && i + 1 < raw.length) {
+                when (val next = raw[i + 1]) {
+                    'n' -> append('\n')
+                    'r' -> append('\r')
+                    't' -> append('\t')
+                    'b' -> append('\b')
+                    '"' -> append('"')
+                    '\\' -> append('\\')
+                    else -> append(next)
+                }
+                i += 2
+            } else {
+                append(ch)
+                i++
+            }
+        }
+    }
+
     // ----------------------------------------------------------------- helpers
+
 
 
     /** `200`/`202`/`4xx` + JSON body. */

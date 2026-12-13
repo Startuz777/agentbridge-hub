@@ -37,6 +37,8 @@ class AgentBridgeHubApplication : Application() {
         // The shared file vault (filesDir/attachments) must know where it lives before any
         // upload from the server or the UI can arrive.
         com.ridmark.agentbridgehub.core.FileVault.init(this)
+        // Termux/Tasker/Shizuku bridges: all three are off by default until the user enables them.
+        com.ridmark.agentbridgehub.bridges.SystemBridges.init(this)
         HubLog.info("app", "запуск приложения")
         Log.d(TAG, "Application onCreate")
     }

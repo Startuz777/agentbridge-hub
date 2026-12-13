@@ -55,6 +55,7 @@ import com.ridmark.agentbridgehub.ui.screens.GroupScreen
 import com.ridmark.agentbridgehub.ui.screens.GroupsScreen
 import com.ridmark.agentbridgehub.ui.screens.ProviderScreen
 import com.ridmark.agentbridgehub.ui.screens.ProvidersScreen
+import com.ridmark.agentbridgehub.ui.screens.BridgesScreen
 import com.ridmark.agentbridgehub.ui.screens.SettingsMenuScreen
 import com.ridmark.agentbridgehub.ui.screens.LogsScreen
 import com.ridmark.agentbridgehub.ui.screens.StorageScreen
@@ -314,6 +315,8 @@ private fun HubRoot() {
                             }
                         )
 
+                        section == "bridges" -> BridgesScreen(onBack = { settingsSection = null })
+
                         section == "logs" -> LogsScreen(onBack = { settingsSection = null })
 
                         section == "about" -> AboutScreen(onBack = { settingsSection = null })
@@ -323,6 +326,7 @@ private fun HubRoot() {
                             onOpenProviders = { settingsSection = "providers" },
                             onOpenGroups = { settingsSection = "groups" },
                             onOpenAutoReply = { settingsSection = "autoreply" },
+                            onOpenBridges = { settingsSection = "bridges" },
                             onOpenStorage = { settingsSection = "storage" },
                             onOpenLogs = { settingsSection = "logs" },
                             onOpenAbout = { settingsSection = "about" }
