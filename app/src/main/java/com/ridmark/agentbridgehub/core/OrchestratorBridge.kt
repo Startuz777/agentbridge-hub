@@ -1450,6 +1450,95 @@ class OrchestratorBridge(private val db: AppDatabase) {
     }
 
 
+
+    // --------------------------------------------------------------- compaction
+
+    /**
+     * Folds the old part of one conversation into a single summary row.
+     *
+     * What the brief (§10) asked for: `SUMMARY` messages plus an `is_archived` flag. The summary is
+     * written by the hub itself (no model call, so it costs nothing and cannot fail on a provider),
+     * and every folded row gets `isArchived = 1` — kept in the journal, invisible to the chat and
+     * to the model. Nothing is ever deleted by this action.
+     */
+    suspend fun compactHistory(groupId: String?, taskId: String?, keepRaw: String?): HubResult {
+        val scopeTask = when {
+            !groupId.isNullOrBlank() -> roomTaskId(groupId)
+            !taskId.isNullOrBlank() -> taskId
+            else -> return HubResult.badRequest(
+                HubJson.error("bad_scope", "pass groupId (room) or taskId")
+            )
+        }
+        val keep = keepRaw?.toIntOrNull()?.coerceIn(COMPACT_KEEP_MIN, COMPACT_KEEP_MAX)
+            ?: COMPACT_KEEP_MESSAGES
+        val active = runCatching { db.messageDao().getActiveAsc(scopeTask, COMPACT_SCAN_LIMIT) }
+            .getOrElse { return HubResult.unavailable(HubJson.error("storage_failure", it.message ?: "read failed")) }
+        if (active.size <= keep + 1) {
+            return HubResult.ok(
+                "{\"compacted\":false,\"reason\":\"too_short\",\"active\":" + active.size +
+                    ",\"keep\":" + keep + "}"
+            )
+        }
+        val folded = active.dropLast(keep)
+        val cutoff = folded.last().id
+        val now = Instant.now()
+        val summary = buildString {
+            append("📝 Сводка истории (архив): ").append(folded.size).append(" сообщ.\n")
+            append("Последние ").append(keep).append(" сообщений оставлены как есть.\n")
+            folded.forEach { message ->
+                val who = when {
+                    message.sender == HUB_SENDER -> "хаб"
+                    message.sender == "user" -> "человек"
+                    else -> message.sender
+                }
+                val line = message.content.replace('\n', ' ').trim()
+                append("- ").append(who).append(": ").append(line.take(SUMMARY_LINE_CHARS))
+                append('\n')
+            }
+        }.trim()
+        val summaryId = try {
+            db.messageDao().upsert(
+                Message(
+                    projectId = DEFAULT_PROJECT,
+                    taskId = scopeTask,
+                    content = summary,
+                    sender = HUB_SENDER,
+                    timestamp = now,
+                    groupId = groupId ?: ""
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return HubResult.unavailable(HubJson.error("storage_failure", e.message ?: e.javaClass.simpleName))
+        }
+        val archived = try {
+            db.messageDao().archiveUpTo(scopeTask, cutoff)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            0
+        }
+        HubLog.info("hub", "Сжатие истории $scopeTask: сводка #$summaryId, в архив $archived")
+        return HubResult.ok(
+            "{\"compacted\":true,\"archived\":" + archived + ",\"keep\":" + keep +
+                ",\"summaryMessageId\":" + summaryId + "}"
+        )
+    }
+
+    /** `GET /compact` is not a thing; this is what the chat shows before compacting. */
+    suspend fun compactionStats(groupId: String?, taskId: String?): Pair<Int, Int> {
+        val scopeTask = when {
+            !groupId.isNullOrBlank() -> roomTaskId(groupId)
+            !taskId.isNullOrBlank() -> taskId
+            else -> return 0 to 0
+        }
+        val active = runCatching { db.messageDao().getActiveAsc(scopeTask, COMPACT_SCAN_LIMIT) }
+            .getOrDefault(emptyList())
+        val archived = runCatching { db.messageDao().archivedCount(scopeTask) }.getOrDefault(0)
+        return active.size to archived
+    }
+
     // --------------------------------------------------------------- decisions
 
     /**
@@ -1669,6 +1758,13 @@ class OrchestratorBridge(private val db: AppDatabase) {
         const val EVENT_UNBLOCKED = "UNBLOCKED"
 
         const val MAX_HISTORY = 100
+
+        /** Compaction: default/maximum messages kept live, scan window, summary line budget. */
+        const val COMPACT_KEEP_MESSAGES = 20
+        const val COMPACT_KEEP_MIN = 2
+        const val COMPACT_KEEP_MAX = 100
+        const val COMPACT_SCAN_LIMIT = 2000
+        const val SUMMARY_LINE_CHARS = 160
 
         /** Page size of the decision list (`GET /decisions`). */
         const val DECISION_LIST_LIMIT = 50

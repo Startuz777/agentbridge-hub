@@ -63,7 +63,7 @@ import java.time.Instant
         BridgeConfig::class,
         AppSettings::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = false
 )
 @TypeConverters(InstantConverter::class)
@@ -101,7 +101,8 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_7_8,
                     MIGRATION_8_9,
                     MIGRATION_9_10,
-                    MIGRATION_10_11
+                    MIGRATION_10_11,
+                    MIGRATION_11_12
                 )
                 // NOTE: no fallbackToDestructiveMigration on purpose. It silently wiped the whole
                 // database once, when a migration existed but was not registered above: Room found
@@ -270,6 +271,18 @@ abstract class AppDatabase : RoomDatabase() {
          * exactly as before (it polls the hub itself) instead of suddenly being answered by a cloud
          * model. The operator switches an agent to `BUILTIN` explicitly.
          */
+        /**
+         * Schema 11 -> 12: context compaction.
+         *
+         * `isArchived = 0` keeps every existing message visible, so an update changes nothing
+         * until the operator (or `/compact`) folds old rows into a summary.
+         */
+        val MIGRATION_11_12: Migration = object : Migration(11, 12) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE messages ADD COLUMN isArchived INTEGER NOT NULL DEFAULT 0")
+            }
+        }
+
         val MIGRATION_10_11: Migration = object : Migration(10, 11) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE agents ADD COLUMN engine TEXT NOT NULL DEFAULT 'EXTERNAL'")
@@ -371,8 +384,25 @@ interface MessageDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(message: Message): Long
 
-    @Query("SELECT * FROM messages WHERE taskId = :taskId ORDER BY timestamp DESC LIMIT :limit")
+    @Query(
+        "SELECT * FROM messages WHERE taskId = :taskId AND isArchived = 0 " +
+            "ORDER BY timestamp DESC LIMIT :limit"
+    )
     suspend fun getByTaskId(taskId: String, limit: Int = 100): List<Message>
+
+    /** Folds every non-archived row of the task up to [upToId] into the archive. */
+    @Query("UPDATE messages SET isArchived = 1 WHERE taskId = :taskId AND id <= :upToId AND isArchived = 0")
+    suspend fun archiveUpTo(taskId: String, upToId: Long): Int
+
+    @Query("SELECT COUNT(*) FROM messages WHERE taskId = :taskId AND isArchived = 1")
+    suspend fun archivedCount(taskId: String): Int
+
+    /** Oldest-first live rows of one task — what compaction reads before folding them. */
+    @Query(
+        "SELECT * FROM messages WHERE taskId = :taskId AND isArchived = 0 " +
+            "ORDER BY timestamp ASC, id ASC LIMIT :limit"
+    )
+    suspend fun getActiveAsc(taskId: String, limit: Int): List<Message>
 
     @Query("DELETE FROM messages WHERE taskId = :taskId AND id < :keepFromId")
     suspend fun trimOldMessages(taskId: String, keepFromId: Long): Int
@@ -397,7 +427,10 @@ interface MessageDao {
      * Room re-runs the query on every insert, so a message written by the hub (UI) or by the
      * agent (`POST /agent/{key}/messages`) shows up in the chat without any refresh call.
      */
-    @Query("SELECT * FROM messages WHERE taskId = :taskId ORDER BY timestamp ASC, id ASC LIMIT :limit")
+    @Query(
+        "SELECT * FROM messages WHERE taskId = :taskId AND isArchived = 0 " +
+            "ORDER BY timestamp ASC, id ASC LIMIT :limit"
+    )
     fun getByTaskIdFlow(taskId: String, limit: Int = 500): Flow<List<Message>>
 
     /** Same, but across every agent — used by the "все агенты" chat filter. */
@@ -414,11 +447,17 @@ interface MessageDao {
     // so its `taskId` is only an identifier (`room-<groupId>`) and never a `tasks` row.
 
     /** Newest [limit] messages of a room, newest first. */
-    @Query("SELECT * FROM messages WHERE groupId = :groupId ORDER BY timestamp DESC, id DESC LIMIT :limit")
+    @Query(
+        "SELECT * FROM messages WHERE groupId = :groupId AND isArchived = 0 " +
+            "ORDER BY timestamp DESC, id DESC LIMIT :limit"
+    )
     suspend fun getByGroupId(groupId: String, limit: Int = 100): List<Message>
 
     /** Live room feed, oldest first — the shape a chat screen renders. */
-    @Query("SELECT * FROM messages WHERE groupId = :groupId ORDER BY timestamp ASC, id ASC LIMIT :limit")
+    @Query(
+        "SELECT * FROM messages WHERE groupId = :groupId AND isArchived = 0 " +
+            "ORDER BY timestamp ASC, id ASC LIMIT :limit"
+    )
     fun getByGroupIdFlow(groupId: String, limit: Int = 500): Flow<List<Message>>
 
     /**

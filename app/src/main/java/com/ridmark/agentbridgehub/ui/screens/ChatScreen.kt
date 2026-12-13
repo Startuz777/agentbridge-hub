@@ -364,6 +364,27 @@ fun ChatScreen(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                if (room != null || !selectedAgent.isNullOrBlank()) {
+                    TextButton(
+                        onClick = {
+                            // `room` is the group id of the opened room (or null).
+                            val scopeGroup = room
+                            val scopeTask = selectedAgent?.takeIf { it.isNotBlank() }
+                                ?.let { OrchestratorBridge.taskIdFor(it) }
+                            scope.launch {
+                                val result = bridge.compactHistory(scopeGroup, scopeTask, null)
+                                statusIsError = !result.isSuccess
+                                statusLine = if (result.isSuccess) {
+                                    "История сжата: старые сообщения отправлены в архив, сводка — в ленте."
+                                } else {
+                                    "Сжать историю не удалось: ${result.code}"
+                                }
+                            }
+                        }
+                    ) {
+                        Text("Сжать", style = MaterialTheme.typography.labelMedium)
+                    }
+                }
                 Spacer(modifier = Modifier.weight(1f))
                 TextButton(onClick = { confirmClear = true }) {
                     Text(

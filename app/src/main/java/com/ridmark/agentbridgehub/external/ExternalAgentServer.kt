@@ -167,6 +167,8 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
             // §15: the human's verdict on one message, written to DECISIONS.md.
             get("/decisions") { call.decisionsList() }
             post("/decisions") { call.decisionRecord() }
+            // §10: fold old messages into a summary, keep the journal (isArchived = 1).
+            post("/compact") { call.compactHistory() }
 
             route("/agent/{key}") {
                 get("/card") { call.card(port) }
@@ -185,6 +187,7 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
                 post("/bridges/execute") { call.bridgesExecute() }
                 get("/decisions") { call.decisionsList() }
                 post("/decisions") { call.decisionRecord() }
+                post("/compact") { call.compactHistory() }
             }
         }
     }
@@ -729,7 +732,37 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
         )
     }
 
+
+    // ------------------------------------------------------------- compaction
+
+    /**
+     * `POST /compact?hubKey=…` with `{"groupId":"grp-…"}` or `{"taskId":"task-…","keep":20}`.
+     *
+     * Returns `{"compacted":true,"archived":N,"keep":K,"summaryMessageId":M}` or
+     * `{"compacted":false,"reason":"too_short",…}`. Nothing is deleted: folded rows only get
+     * `isArchived = 1`.
+     */
+    private suspend fun ApplicationCall.compactHistory() {
+        if (!hubKeyAllowed()) return
+        val bridge = requireBridge() ?: return
+        val body: String = try {
+            receiveText()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ""
+        }
+        respondHub(
+            bridge.compactHistory(
+                groupId = jsonText(body, "groupId"),
+                taskId = jsonText(body, "taskId"),
+                keepRaw = jsonText(body, "keep")
+            )
+        )
+    }
+
     // ----------------------------------------------------------------- helpers
+
 
 
 

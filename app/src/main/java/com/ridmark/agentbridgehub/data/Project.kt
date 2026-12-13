@@ -65,7 +65,15 @@ data class Message(
      */
     val promptTokens: Int = 0,
     val completionTokens: Int = 0,
-    val totalTokens: Int = 0
+    val totalTokens: Int = 0,
+    /**
+     * True once the message was folded into a «Сводка истории» row (see
+     * [com.ridmark.agentbridgehub.core.OrchestratorBridge.compactHistory]).
+     *
+     * Archived rows are never deleted: the journal stays complete, the chat and the model just
+     * stop reading them. This is the `is_archived` column the brief asked for.
+     */
+    val isArchived: Boolean = false
 )
 
 /**
