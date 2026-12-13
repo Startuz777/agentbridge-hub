@@ -1490,3 +1490,24 @@ MainActivity.kt:278 Unresolved reference 'groupId'      (x2)
 - Exec через Shizuku не подключён (только определение состояния и отказ 501); Termux требует разрешения `RUN_COMMAND` на стороне Termux, Tasker — установленного Tasker.
 - `/api/v1/projects/…` из спеки не реализован — контракт остаётся упрощённым (`/agent/{key}/…`).
 - В тестовых данных остались две «проверочные» строки в `DECISIONS.md` (#12 комментарий API, #14 одобрение через UI) — это тест, не просьба пользователя.
+
+## Commit 46 — остаток исходного ТЗ (2026-12-13, v1.0.77 → 1.0.83)
+
+Закрыты пункты `PROJECT_SPEC.md`, которых не было в коде (проверено не по памяти, а по файлам):
+
+| Что | Файлы | Коммит |
+|---|---|---|
+| Файлы хаба §10: 4 маршрута `/files`, `FileDao`, SAF-пикер, FileProvider `attachments/` | `core/FileVault.kt`, `data/AppDatabase.kt` | `2316a76`, `e5fa592` |
+| Мосты §9: `GET /bridges`, `POST /bridges/execute`, экран «Мосты с системой» (Termux/Tasker/Shizuku) | `bridges/SystemBridges.kt`, `ui/screens/BridgesScreen.kt` | `554963a` |
+| Режим биндинга (LAN / только телефон) | `data/NetworkPrefs.kt`, `external/ExternalAgentServer.kt` | `554963a` |
+| «СТОП ВСЁ» в уведомлении сервиса | `bridges/HubForegroundService.kt` | `554963a` |
+| Решения §15: `DECISIONS.md` + `GET/POST /decisions` (+`?trail=true`), кнопки «Одобрить/Отклонить» | `core/DecisionManager.kt`, `ChatScreen.kt` | `09a61d1`, `e3489df` |
+| Компакция §10: `isArchived` + БД v12, «📝 Сводка истории», `POST /compact`, «Сжать» | `data/Project.kt`, `data/AppDatabase.kt`, `core/OrchestratorBridge.kt` | `7387904` |
+| Настраиваемый лимит ходов (1–4) | `data/TurnPrefs.kt` | `5f2c92e` |
+| Голос §10: STT «🎤» + TTS «🔊» | `voice/VoiceEngine.kt`, `ChatScreen.kt` | `9a04360`, `2496a76` |
+| Правдивый текст «Сжать» (`compacted:false`) | `ChatScreen.kt` | `a114d49` |
+
+Живая проверка 1.0.83 (build 84, CI run 49073909180, sha256 `ea264883…d0ea`, подпись MATCH):
+`/compact` → `{"compacted":false,"reason":"too_short","active":2}`; кнопка «Сжать» → «Сжимать нечего: активных сообщений меньше лимита»; «🎤» и «🔊» на месте; `/health` = `agents:3, tasks:3, messages:15`.
+
+**Не сделано:** OCR (ML Kit), exec через Shizuku (нужна shizuku-api), `/api/v1/projects/...` из §5, индикатор «прочитано», экспорт/импорт бэкапа.
