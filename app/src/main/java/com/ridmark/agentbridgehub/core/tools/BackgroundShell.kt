@@ -64,7 +64,7 @@ object BackgroundShell {
             builder.environment()["HOME"] = root.absolutePath
             builder.environment()["TMPDIR"] = File(root, ".tmp").apply { mkdirs() }.absolutePath
             val process = builder.start()
-            val job = Job(id, cmd, process.pid(), System.currentTimeMillis(), log, process)
+            val job = Job(id, cmd, pidOf(process), System.currentTimeMillis(), log, process)
             // Вывод перекачивается в файл отдельным потоком: без этого `pm`/скрипт с большим
             // выводом блокируется на заполненном буфере.
             Thread({
@@ -92,6 +92,14 @@ object BackgroundShell {
             job
         }
     }
+
+    /**
+     * PID процесса. `Process.pid()` есть не на всех уровнях API, поэтому берём его рефлексией и
+     * честно отдаём 0, если платформа метода не даёт — идентификатор процесса остаётся [Job.id].
+     */
+    private fun pidOf(process: Process): Long = runCatching {
+        (process.javaClass.getMethod("pid").invoke(process) as? Long) ?: 0L
+    }.getOrDefault(0L)
 
     fun all(): List<Job> = jobs.values.sortedBy { it.startedAt }
 
