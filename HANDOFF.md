@@ -5,12 +5,14 @@
 ## Что закрыто в этой итерации
 Файлы (`FileVault`, `/files`), мосты (`SystemBridges`, `/bridges`), режим биндинга (`NetworkPrefs`), «СТОП ВСЁ» в уведомлении, решения (`DECISIONS.md`, `/decisions`), компакция (`isArchived`, БД v12, `/compact`), лимит ходов (`TurnPrefs`), голос (`VoiceEngine`).
 
-## Что осталось по PROJECT_SPEC.md
-1. **OCR** (ML Kit) — распознавание текста на картинках, `extracted_text`.
-2. **exec через Shizuku** — нужна библиотека `dev.rikka.shizuku:api`, сейчас мост только детектит.
-3. **`/api/v1/projects/{pid}/...`** (§5) — сейчас плоский контракт + `/agent/{key}`.
-4. **Индикатор «прочитано»** — сейчас «забрано/в очереди».
-5. **Экспорт/импорт бэкапа** — только `backup_rules.xml`.
+## Что осталось
+
+1. **exec через Shizuku** — подключить `dev.rikka.shizuku:api`, запрос разрешения, `/bridges/execute` для `shizuku`
+   (сейчас 501 «только обнаружение»).
+2. **`/api/v1/projects/{pid}/…`** — совместимые алиасы поверх плоских маршрутов (§5), если нужен внешний SDK-контракт.
+3. **Backup export/import** — zip с `VACUUM INTO` снимком БД + `filesDir/memory` + `attachments`, импорт требует перезапуска.
+4. **Настройки OCR/TTS** — переключатель авто-OCR, режим TTS «авто-сводка» (сейчас только кнопка «🔊»).
+5. **Мост Tasker** — сейчас broadcast отправляется, приём не подтверждён (501 при отсутствии Tasker).
 
 ## Правила (обязательные)
 - CI не ждать в цикле: `minis-scheduled create --after 4m`, проверять по срабатыванию.

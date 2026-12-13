@@ -1,6 +1,6 @@
 {
-  "phase": "Steps 46-49 — v1.0.80 (build 81): hub file vault (/files API + storage UI), system bridges (Termux/Tasker/Shizuku detect + /bridges/execute + settings screen), LAN/loopback bind mode, STOP ALL in notification, decisions with DECISIONS.md (/decisions API + chat approve/reject).",
-  "last_commit_goal": "feat(decisions): ?trail=true returns DECISIONS.md (e3489df, CI #145 success); remaining spec gaps: OCR, STT/TTS, compaction, configurable turn cap, Shizuku exec, /api/v1",
+  "phase": "Steps 50-52 — v1.0.86 (build 86): OCR через ML Kit для картинок хранилища (DB v13, extractedText/ocrDone, GET /files/{id}?text=true, кнопка «Текст»), «прочитано» через POST /ack с persisted readAt (DB v14, бейдж «✓✓ прочитано»), фикс ответа /ack и дубля маршрута.",
+  "last_commit_goal": "fix(ack): report the stored readAt, drop a duplicated route line (761be92, CI 49075826407 success). Open spec gaps: Shizuku exec, /api/v1/projects/..., backup export/import, auto-OCR toggle, TTS auto-summary mode.",
   "completed_modules": [
     "settings.gradle.kts",
     "root build.gradle.kts",
@@ -89,5 +89,11 @@
     "versionCode": 84,
     "versionName": "1.0.83",
     "health": "agents:3, tasks:3, messages:15"
-  }
+  },
+  "version_name": "1.0.86",
+  "version_code": 86,
+  "head_commit": "761be92",
+  "ci_run": 49075826407,
+  "apk_sha256": "adae70f5d51c2ea5c88b872b1d3dcb4d0b3c0bedbd01148282b873b2a2b4f7a9",
+  "updated": "2026-12-13"
 }
