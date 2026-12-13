@@ -1557,3 +1557,27 @@ Kotlin разобрал labeled lambda в позиции `else` как блок 
 
 **Не проверено:** авто-озвучка (`auto`) на реальном новом ответе встроенного агента — отвечающий режим сейчас
 «внешний агент», поэтому новых ответов агента не было.
+
+## Commit 48 — v1.0.89/1.0.90: рабочие мосты и ответы агентов
+
+| Что | Где | Коммит |
+|---|---|---|
+| Shizuku API V23 (`dev.rikka.shizuku:api/provider 13.1.5`), provider в манифесте, разрешение из UI, реальный `sh -c` (метод `newProcess` — рефлексией, он package-private) | `build.gradle.kts`, `AndroidManifest.xml`, `bridges/ShizukuApi.kt`, `bridges/SystemBridges.kt` | `841d4d2`, `c120750` |
+| Termux: `PendingIntent`-квитанция `RUN_COMMAND` → реальные stdout/stderr/exit | `bridges/TermuxResultReceiver.kt`, `SystemBridges.kt` | `841d4d2` |
+| Tasker: проверка разрешения + правильный пакет `net.dinglisch.android.taskerm` | `SystemBridges.kt`, `AndroidManifest.xml` | `841d4d2`, `626ff52` |
+| Экран «Мосты»: кнопки «Разрешить Termux/Tasker/Shizuku», строки разрешений, тесты Termux и Shizuku в фоне | `ui/screens/BridgesScreen.kt` | `841d4d2` |
+| Встроенный агент отвечает всегда (раньше молчал при глобальном режиме «внешний агент»); комната с встроенными участниками запускает раунд | `ui/screens/ChatScreen.kt` | `841d4d2` |
+| Реактивный режим TTS (`StateFlow`), убраны дубли ключей в `STATE.json` | `data/VoicePrefs.kt`, `STATE.json` | `841d4d2` |
+
+**CI:** `841d4d2` упал (`Shizuku.newProcess` private) → `c120750` success (run 49091970145, v1.0.89),
+`626ff52` success (run 49093176472, v1.0.90 build 91).
+**APK 1.0.90:** `/var/minis/attachments/AgentBridgeHub-1.0.90-626ff52.apk`, 66 294 636 байт,
+sha256 `517a23816733399d686df2b4af813124307315f6a943ac9f5d62cf3e17a87bb9`, подпись MATCH.
+
+**Живьём (versionCode 91):** `/health` `agents:5, tasks:5, messages:21`.
+- Termux: разрешение RUN_COMMAND выдано, «Проверить Termux (uname -a)» → `Linux localhost 6.1.157-android14-11 #1 SMP …` (реальная квитанция).
+- Shizuku: разрешение выдано, «Проверить Shizuku (id)» → `uid=2000(shell) gid=2000(shell) groups=2000(…)`.
+- Tasker: «Установлен: да», задача `hubTest` отправлена, ответ моста — «подтверждения нет» (Tasker не даёт квитанций).
+- Чат: OR28 ответил на два сообщения — «Привет! Чем могу помочь?» и «Связь стабильна. Система работает нормально.» (токены 96 → 212).
+
+**Не проверено:** существование задачи `hubTest` внутри Tasker (мост не может это узнать); работа мостов из `/bridges/execute` через API (проверено только из UI); разрешения выданы на этом устройстве вручную.
