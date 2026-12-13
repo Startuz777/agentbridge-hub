@@ -43,6 +43,8 @@ class AgentBridgeHubApplication : Application() {
         com.ridmark.agentbridgehub.data.NetworkPrefs.init(this)
         // Decisions are appended to filesDir/memory/DECISIONS.md by every DecisionManager.
         com.ridmark.agentbridgehub.core.DecisionManager.init(this)
+        // Turn cap («сколько реплик агентов подряд»): default matches the old constant 2.
+        com.ridmark.agentbridgehub.data.TurnPrefs.init(this)
         HubLog.info("app", "запуск приложения")
         Log.d(TAG, "Application onCreate")
     }

@@ -982,7 +982,8 @@ private fun wordLine(floor: OrchestratorBridge.RoomFloorSnapshot?, stopped: Bool
     floor.waitingForHuman ->
         "Слово: ждёт ответа человека (${floor.agentReplies} реплик агентов подряд)"
     floor.agentReplies == 0 -> "Слово: у человека — агенты ещё не отвечали"
-    else -> "Слово: у агентов — ${floor.agentReplies} из ${Floor.MAX_AGENT_REPLIES} реплик подряд" +
+    else -> "Слово: у агентов — ${floor.agentReplies} из " +
+        "${com.ridmark.agentbridgehub.data.TurnPrefs.maxAgentReplies()} реплик подряд" +
         if (floor.lastAgent.isNotBlank()) ", последний: ${floor.lastAgent}" else ""
 }
 

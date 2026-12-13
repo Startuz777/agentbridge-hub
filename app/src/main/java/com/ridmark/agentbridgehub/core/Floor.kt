@@ -23,6 +23,7 @@ object Floor {
      * that both hold a permanent word would otherwise ping-pong forever (A, B, A, B — never twice
      * in a row each), which is exactly the loop the limit exists to stop.
      */
+    /** Default of the turn cap; the live value comes from [com.ridmark.agentbridgehub.data.TurnPrefs]. */
     const val MAX_AGENT_REPLIES = 2
 
     /** The agent may speak. */

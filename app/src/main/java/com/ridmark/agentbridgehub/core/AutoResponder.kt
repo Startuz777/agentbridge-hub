@@ -147,7 +147,8 @@ object AutoResponder {
             try {
                 val roomName = bridge.groupName(groupId)
                 var replies = 0
-                while (replies < Floor.MAX_AGENT_REPLIES) {
+                val turnCap = com.ridmark.agentbridgehub.data.TurnPrefs.maxAgentReplies()
+                while (replies < turnCap) {
                     val floor = bridge.roomFloorSnapshot(groupId)
                     if (floor.stopped) break
                     val speaker = floor.members.firstOrNull { it.speak } ?: break

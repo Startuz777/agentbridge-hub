@@ -27,6 +27,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.ridmark.agentbridgehub.core.HubServerStatus
 import com.ridmark.agentbridgehub.data.LlmStore
+import com.ridmark.agentbridgehub.data.TurnPrefs
 import com.ridmark.agentbridgehub.ui.components.BackRow
 import com.ridmark.agentbridgehub.ui.components.InfoCard
 import com.ridmark.agentbridgehub.ui.components.VSpace
@@ -135,6 +136,39 @@ fun AutoReplyScreen(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+
+        item {
+            InfoCard {
+                Text(
+                    text = "Реплик агентов подряд",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                VSpace(4.dp)
+                Text(
+                    text = "Сколько реплик агентов подряд комната принимает, прежде чем слово " +
+                        "переходит к человеку. Меньше — раньше вмешательство, больше — длиннее " +
+                        "автономная цепочка. Действует сразу.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                VSpace(6.dp)
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    var turnCap by remember { mutableStateOf(TurnPrefs.maxAgentReplies()) }
+                    (TurnPrefs.MIN_REPLIES..TurnPrefs.MAX_REPLIES).forEach { value ->
+                        FilterChip(
+                            selected = turnCap == value,
+                            onClick = {
+                                TurnPrefs.setMaxAgentReplies(value)
+                                turnCap = value
+                                notice = "Лимит реплик подряд: $value"
+                            },
+                            label = { Text(value.toString()) }
+                        )
+                    }
+                }
             }
         }
 

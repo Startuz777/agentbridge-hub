@@ -121,7 +121,8 @@ object TurnManager {
         val next = current.copy(
             agentReplies = replies,
             lastAgent = agentId,
-            waitingForHuman = current.waitingForHuman || replies >= Floor.MAX_AGENT_REPLIES
+            waitingForHuman = current.waitingForHuman ||
+                replies >= com.ridmark.agentbridgehub.data.TurnPrefs.maxAgentReplies()
         )
         roomTurns[roomId] = next
         return next
