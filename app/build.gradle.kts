@@ -56,7 +56,13 @@ android {
     defaultConfig {
         applicationId = "com.ridmark.agentbridgehub"
         minSdk = 26
-        targetSdk = 37
+        // targetSdk 28 — осознанно: Android 10+ запрещает приложениям с targetSdk >= 29
+        // исполнять файлы из своего каталога данных (SELinux app_data_file:file execute),
+        // а встроенной оболочке нужно запускать /bin/sh распакованного Alpine. Кроме того,
+        // proot в домене untrusted_app (targetSdk 37) убивается SIGSYS на set_robust_list
+        // (замерено пробой, syscall 99) — по той же причине Termux держит targetSdk 28.
+        // Приложение распространяется APK-файлом, требований Play Store нет.
+        targetSdk = 28
         versionCode = 141
         versionName = "1.0.140"
     }
