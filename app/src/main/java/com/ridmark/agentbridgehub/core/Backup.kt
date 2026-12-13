@@ -65,11 +65,15 @@ object Backup {
         val file = File(outDir, "hub-backup-$stamp.zip")
         ZipOutputStream(file.outputStream().buffered()).use { zip ->
             zip.putNextEntry(ZipEntry(META))
-            zip.write(
-                """{"app":"agentbridge-hub","createdAt":$stamp,"db":"$DB_NAME",""" +
-                    """"counts":{"agents":${countOf(db, "agents")},""" +
-                    """"tasks":${countOf(db, "tasks")},"messages":${countOf(db, "messages")}}}""".toByteArray()
-            )
+            val meta = buildString {
+                append("{\"app\":\"agentbridge-hub\",\"createdAt\":").append(stamp)
+                append(",\"db\":\"").append(DB_NAME).append("\",\"counts\":{")
+                append("\"agents\":").append(countOf(db, "agents")).append(',')
+                append("\"tasks\":").append(countOf(db, "tasks")).append(',')
+                append("\"messages\":").append(countOf(db, "messages"))
+                append("}}")
+            }
+            zip.write(meta.toByteArray())
             zip.closeEntry()
             val dbFile = context.getDatabasePath(DB_NAME)
             if (dbFile.exists()) {
