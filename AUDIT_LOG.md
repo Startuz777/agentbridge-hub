@@ -1271,3 +1271,15 @@ v1.0.44 (build 45) — 25 518 620 байт, sha256
   логи хаба: `WARN tools · agent-a89857fe86a8: модель не вызвала ни один инструмент (предложено 18); ответ текстом`; 1.0.98 — «Ответ получен.» вместо «агент отвечает…».
   **Главные ошибки:** `companion` внутри standalone object; вызов `TaskCard(task, moveCard)` вместо `TaskCard(task) { … }`; статусы задач не совпадали с колонками (RUNNING vs ACTIVE) — лечится алиасами.
   **Не проверено:** пустая папка живьём (нет `fs.delete` в реестре), облачный провайдер с tool-calling (nemotron free отвечает текстом без вызова инструментов).
+
+## Commit 51 — Ф4 «оркестрация» (2026-12-13)
+
+**Сделано:** жизненный цикл задач (`TaskStatuses`/`TaskRights`/`TaskService.tryMove`), захват задачи (`task_locks`, TTL 2 ч), отчёты как объекты (`task_reports`, БД 18), инструменты `task.accept/assign/report/reports/review`, API отчётов, доска по жизненному циклу с кнопками возможных шагов и текстом последнего отчёта, пауза комнаты и агента (`RoomPrefs` + `Floor.WHY_PAUSED` + панель комнаты), счётчик токенов и живое действие участника, `actor=agent-…` у `/tools/run`.
+
+**CI:** `22e3212` success (49120887410); `9fdbae6` failure (49121437948 — `Unit` из `TaskEventDao.clearAll()`, `JsonArrayBuilder.add(String)`, member-extension в `addJsonObject`); `3d209d1` failure (49121935916 — `addJsonObject` объявлен только на `JsonArrayBuilder`, внутри `buildJsonObject` не применим); `b114202` success (49122345682); `e58ead5` success (49123046975); `f7fabcb` success (49123564560); `51237b5` success (49124239809). Авто-bump → 1.0.105 (build 106).
+
+**Живьём:** цикл `ASSIGNED→ACCEPTED→REPORT→DONE` через API; отчёт `rep-72bae2df v1` принят человеком (`ACCEPTED`), история с акторами; отказ чужому агенту («задача назначена …, а не вам») и исполнителю на приёмке; две версии отчёта (`v1 CHANGES` → `v2 SUBMITTED`); доска в приложении показывает «отчёт v1 · принят · api · файлы: f-none», колонки Ожидают/В работе/Отчёт/Готово/Ошибки.
+
+**Урок:** объявления вида `fun JsonObjectBuilder.xxx()` внутри класса не вызываются из вложенных ресиверов `buildJsonObject`/`addJsonObject` — писать обычную функцию с builder-параметром; `addJsonObject` существует только на `JsonArrayBuilder`.
+
+**Не проверено:** пауза комнаты/агента живьём (нет комнаты), журнал решений комнаты, области hubKey (Ф5).
