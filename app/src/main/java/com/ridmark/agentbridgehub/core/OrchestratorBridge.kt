@@ -326,6 +326,13 @@ class OrchestratorBridge(private val db: AppDatabase) {
     // -------------------------------------------------------------- key journal
 
     /** Newest journal entries of one agent (max [limit]), newest first. */
+    /** Полный архив данных (Ф5): база, настройки, рабочее пространство, навыки. */
+    suspend fun backupArchive(): java.io.File {
+        val ctx = com.ridmark.agentbridgehub.core.Backup.context()
+            ?: throw IllegalStateException("нет контекста приложения для бэкапа")
+        return com.ridmark.agentbridgehub.core.Backup.export(ctx, db).getOrThrow()
+    }
+
     /** Агент, которому выдан предъявленный ключ; null — ключ не привязан (Ф5). */
     suspend fun agentByKey(rawKey: String): AgentKey? = runCatching {
         if (rawKey.isBlank()) null

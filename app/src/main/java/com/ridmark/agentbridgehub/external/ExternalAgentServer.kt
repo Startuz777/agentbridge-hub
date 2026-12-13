@@ -215,6 +215,9 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
                 get("/tasks/{id}/reports") { call.v1TaskReports(call.parameters["id"] ?: "") }
                 post("/tasks/{id}/report") { call.v1SubmitReport(call.parameters["id"] ?: "") }
                 post("/reports/{id}/review") { call.v1ReviewReport(call.parameters["id"] ?: "") }
+                // Бэкап (Ф5): архив данных целиком; восстановление применяется после перезапуска.
+                get("/backup") { call.v1BackupDownload() }
+                post("/backup") { call.v1BackupRestore() }
                 // Skills (Ф4) and hub settings (Ф4): readable by an agent, writes need the app.
                 get("/skills") { call.v1Skills() }
                 get("/skills/{id}") { call.v1SkillBody(call.parameters["id"] ?: "") }
@@ -407,6 +410,93 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
             }
         }
         respondText(payload.toString(), ContentType.Application.Json)
+    }
+
+    /** `GET /api/v1/backup?hubKey=…` — zip с базой, настройками и рабочим пространством. */
+    private suspend fun ApplicationCall.v1BackupDownload() {
+        if (!hubKeyAllowed()) return
+        val bridge = requireBridge()
+        if (bridge == null) {
+            respondText(
+                HubJson.error("bridge_unavailable", "hub is not ready"),
+                ContentType.Application.Json,
+                HttpStatusCode.ServiceUnavailable
+            )
+            return
+        }
+        val file = try {
+            bridge.backupArchive()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            respondText(
+                HubJson.error("backup_failed", e.message ?: "unknown"),
+                ContentType.Application.Json,
+                HttpStatusCode.InternalServerError
+            )
+            return
+        }
+        respondBytes(
+            file.readBytes(),
+            ContentType.Application.OctetStream,
+            HttpStatusCode.OK
+        )
+    }
+
+    /**
+     * `POST /api/v1/backup?hubKey=…` — принять zip и разложить его на следующем запуске.
+     *
+     * Подменять базу под работающим Room нельзя, поэтому архив распаковывается в `restore/` и
+     * ответ честно просит перезапуск, а не притворяется, что данные уже на месте.
+     */
+    private suspend fun ApplicationCall.v1BackupRestore() {
+        if (!hubKeyAllowed()) return
+        val ctx = com.ridmark.agentbridgehub.core.Backup.context()
+        if (ctx == null) {
+            respondText(
+                HubJson.error("no_context", "backup context is not initialised"),
+                ContentType.Application.Json,
+                HttpStatusCode.ServiceUnavailable
+            )
+            return
+        }
+        val bytes = try {
+            receiveStream().readBytes()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ByteArray(0)
+        }
+        if (bytes.isEmpty()) {
+            respondText(
+                HubJson.error("empty_backup", "тело запроса пустое — нужен zip"),
+                ContentType.Application.Json,
+                HttpStatusCode.BadRequest
+            )
+            return
+        }
+        val tmp = java.io.File.createTempFile("restore", ".zip", ctx.cacheDir)
+        tmp.writeBytes(bytes)
+        com.ridmark.agentbridgehub.core.Backup.stageImport(ctx, tmp).fold(
+            onSuccess = { text ->
+                respondText(
+                    buildJsonObject {
+                        put("ok", true)
+                        put("staged", text)
+                        put("restart", "перезапустите приложение: данные применятся на старте")
+                    }.toString(),
+                    ContentType.Application.Json
+                )
+            },
+            onFailure = { e ->
+                respondText(
+                    HubJson.error("restore_rejected", e.message ?: "unknown"),
+                    ContentType.Application.Json,
+                    HttpStatusCode.BadRequest
+                )
+            }
+        )
+        tmp.delete()
     }
 
     /** Поля отчёта — одни и те же в списке и в ответе на сдачу. */
@@ -1166,6 +1256,7 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
                 path.startsWith("/api/v1/decisions") && method != "GET" ||
                 path.startsWith("/decisions") && method != "GET" ||
                 path.startsWith("/api/v1/skills") && method != "GET" ||
+                path.startsWith("/api/v1/backup") ||
                 path.startsWith("/skills") && method != "GET"
             if (scopedOut) {
                 respondText(

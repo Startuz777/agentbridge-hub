@@ -54,6 +54,12 @@ class AgentBridgeHubApplication : Application() {
         com.ridmark.agentbridgehub.data.SkillsPrefs.init(this)
         com.ridmark.agentbridgehub.data.PlannerPrefs.init(this)
         com.ridmark.agentbridgehub.data.RoomPrefs.init(this)
+        com.ridmark.agentbridgehub.core.Backup.init(this)
+        // Восстановление из архива применяется до открытия базы — иначе Room поднимется на
+        // старом файле и подмена произойдёт «на живую».
+        runCatching { com.ridmark.agentbridgehub.core.Backup.applyPendingImport(this) }
+            .onSuccess { if (it != null) com.ridmark.agentbridgehub.core.HubLog.info("backup", it) }
+            .onFailure { com.ridmark.agentbridgehub.core.HubLog.warn("backup", "восстановление не применено: ${'$'}{it.message}") }
         com.ridmark.agentbridgehub.core.skills.SkillStore.init(this)
         // Tool invocation journal (Ф0): one helper writes every row, the settings screen reads them.
         com.ridmark.agentbridgehub.core.ToolCallJournal.init(this)
