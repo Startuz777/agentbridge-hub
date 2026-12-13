@@ -692,7 +692,15 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
     private suspend fun ApplicationCall.decisionsList() {
         if (!hubKeyAllowed()) return
         val bridge = requireBridge() ?: return
-        respondHub(bridge.decisionsJson(request.queryParameters["limit"]))
+        val result = bridge.decisionsJson(request.queryParameters["limit"])
+        if (request.queryParameters["trail"] != "true" || !result.isSuccess) {
+            respondHub(result)
+            return
+        }
+        // `?trail=true` appends the file itself: the session map is a cache, the file is the truth.
+        val trail = bridge.decisionTrail()
+        val json = result.json.dropLast(1) + ",\"trail\":" + HubJson.esc(trail) + "}"
+        respondText(json, ContentType.Application.Json, HttpStatusCode.fromValue(result.code))
     }
 
     /**
