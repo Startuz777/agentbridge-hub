@@ -299,6 +299,50 @@ object ToolRegistry {
             category = "memory"
         ),
         ToolSpec(
+            name = "task.list",
+            description = "Задачи хаба: id, заголовок, статус, исполнитель, срок",
+            parameters = objectSchema(emptyList()) {
+                putJsonObject("status") { put("type", "string"); put("description", "фильтр: pending/active/done/failed") }
+                putJsonObject("limit") { put("type", "integer") }
+            },
+            risk = ToolRisk.LOW,
+            category = "tasks"
+        ),
+        ToolSpec(
+            name = "task.create",
+            description = "Создать задачу на доске хаба",
+            parameters = objectSchema(listOf("title")) {
+                putJsonObject("title") { put("type", "string") }
+                putJsonObject("assignee") { put("type", "string"); put("description", "agentId или «человек»") }
+                putJsonObject("priority") { put("type", "string"); put("description", "low | normal | high") }
+                putJsonObject("dueAt") { put("type", "string"); put("description", "ГГГГ-ММ-ДД") }
+                putJsonObject("status") { put("type", "string"); put("description", "стартовая колонка, по умолчанию pending") }
+            },
+            risk = ToolRisk.LOW,
+            category = "tasks"
+        ),
+        ToolSpec(
+            name = "task.move",
+            description = "Перевести задачу в другой статус (pending/active/done/failed)",
+            parameters = objectSchema(listOf("taskId", "status")) {
+                putJsonObject("taskId") { put("type", "string") }
+                putJsonObject("status") { put("type", "string") }
+                putJsonObject("note") { put("type", "string"); put("description", "зачем перевели") }
+            },
+            risk = ToolRisk.LOW,
+            category = "tasks"
+        ),
+        ToolSpec(
+            name = "task.history",
+            description = "История переходов задачи: кто, когда, из какого статуса в какой",
+            parameters = objectSchema(listOf("taskId")) {
+                putJsonObject("taskId") { put("type", "string") }
+                putJsonObject("limit") { put("type", "integer") }
+            },
+            risk = ToolRisk.LOW,
+            category = "tasks"
+        ),
+        ToolSpec(
             name = "skills.list",
             description = "Список навыков хаба (папки filesDir/skills)",
             parameters = objectSchema(emptyList()) {},
@@ -535,6 +579,73 @@ object ToolRegistry {
                 to = string(args, "to") ?: ""
             )
             "fs.delete" -> Workspace.delete(string(args, "path") ?: "")
+            "task.list" -> {
+                val want = (string(args, "status") ?: "").uppercase()
+                val limit = (long(args, "limit") ?: 50L).toInt().coerceIn(1, 100)
+                val rows = com.ridmark.agentbridgehub.core.tasks.TaskService.all(limit)
+                    .filter { want.isBlank() || it.status.uppercase() == want }
+                ToolOutcome.ok(
+                    "задач: ${rows.size}",
+                    rows.joinToString("\n") {
+                        "${it.taskId} · ${it.status.lowercase()} · ${it.title.ifBlank { "—" }} · " +
+                            "${it.assignee.ifBlank { "не назначен" }}"
+                    }.ifBlank { "(пусто)" }
+                )
+            }
+            "task.create" -> {
+                val title = string(args, "title") ?: ""
+                val dueDay = string(args, "dueAt") ?: ""
+                val dueMillis = runCatching {
+                    java.time.LocalDate.parse(dueDay)
+                        .atTime(23, 59)
+                        .atZone(java.time.ZoneId.systemDefault())
+                        .toInstant()
+                        .toEpochMilli()
+                }.getOrNull()
+                runCatching {
+                    com.ridmark.agentbridgehub.core.tasks.TaskService.create(
+                        projectId = "default",
+                        title = title,
+                        assignee = string(args, "assignee") ?: "",
+                        priority = string(args, "priority") ?: "normal",
+                        dueAt = dueMillis,
+                        actor = context.actor,
+                        status = string(args, "status") ?: "PENDING"
+                    )
+                }.fold(
+                    onSuccess = { t -> ToolOutcome.ok("задача создана: ${t.taskId}", t.taskId) },
+                    onFailure = { e -> ToolOutcome.fail("не создано: ${e.message}") }
+                )
+            }
+            "task.move" -> {
+                val taskId = string(args, "taskId") ?: ""
+                val status = string(args, "status") ?: ""
+                val task = com.ridmark.agentbridgehub.core.tasks.TaskService.byId(taskId)
+                when {
+                    task == null -> ToolOutcome.fail("нет задачи $taskId")
+                    status.isBlank() -> ToolOutcome.fail("нужен status")
+                    else -> {
+                        val moved = com.ridmark.agentbridgehub.core.tasks.TaskService.move(
+                            task = task,
+                            toStatus = status,
+                            actor = context.actor,
+                            note = string(args, "note") ?: ""
+                        )
+                        ToolOutcome.ok("$taskId → ${moved.status.lowercase()}", moved.status)
+                    }
+                }
+            }
+            "task.history" -> {
+                val taskId = string(args, "taskId") ?: ""
+                val limit = (long(args, "limit") ?: 20L).toInt().coerceIn(1, 100)
+                val rows = com.ridmark.agentbridgehub.core.tasks.TaskService.history(taskId, limit)
+                ToolOutcome.ok(
+                    "событий: ${rows.size}",
+                    rows.joinToString("\n") {
+                        "${it.at} · ${it.actor}: ${it.fromStatus ?: "—"} → ${it.toStatus ?: "—"} ${it.note}".trim()
+                    }.ifBlank { "(пусто)" }
+                )
+            }
             "skills.list" -> {
                 val list = com.ridmark.agentbridgehub.core.skills.SkillStore.list()
                 ToolOutcome.ok(

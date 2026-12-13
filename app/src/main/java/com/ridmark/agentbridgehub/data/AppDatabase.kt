@@ -46,6 +46,8 @@ import java.time.Instant
  * Version 15 (Ф0): added the `tool_calls` journal table (who, what, arguments, outcome, error,
  *            duration, time). Added in place by [MIGRATION_14_15] — no data is dropped and the
  *            journal starts empty, which is the truth: no tool had been invoked before it existed.
+ * Version 16 (Ф3 board): the `tasks` table gained `title`, `assignee`, `priority`, `dueAt`.
+ * Version 17 (Ф4.1): added the `task_events` history table.
  */
 @Database(
     entities = [
@@ -65,9 +67,10 @@ import java.time.Instant
         TaskLock::class,
         BridgeConfig::class,
         AppSettings::class,
-        ToolCallLog::class
+        ToolCallLog::class,
+        TaskEvent::class
     ],
-    version = 16,
+    version = 17,
     exportSchema = false
 )
 @TypeConverters(InstantConverter::class)
@@ -76,6 +79,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun keyDao(): KeyDao
     abstract fun providerConfigDao(): ProviderConfigDao
     abstract fun taskDao(): TaskDao
+
+    abstract fun taskEventDao(): TaskEventDao
     abstract fun messageDao(): MessageDao
     abstract fun agentKeyDao(): AgentKeyDao
     abstract fun keyEventDao(): KeyEventDao
@@ -112,7 +117,8 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_12_13,
                     MIGRATION_13_14,
                     MIGRATION_14_15,
-                    MIGRATION_15_16
+                    MIGRATION_15_16,
+                    MIGRATION_16_17
                 )
                 // NOTE: no fallbackToDestructiveMigration on purpose. It silently wiped the whole
                 // database once, when a migration existed but was not registered above: Room found
@@ -318,6 +324,21 @@ abstract class AppDatabase : RoomDatabase() {
          * NULL-free defaults keep the existing rows valid without a data rewrite; `dueAt` stays
          * nullable because «без срока» is a real state, not a missing value.
          */
+        /**
+         * Schema 16 -> 17 (Ф4.1): task history. A separate table keeps the task row cheap and lets
+         * the board show who moved a card and when, including transitions written by agents.
+         */
+        val MIGRATION_16_17: Migration = object : Migration(16, 17) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `task_events` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`taskId` TEXT NOT NULL, `at` INTEGER NOT NULL, `actor` TEXT NOT NULL, " +
+                        "`fromStatus` TEXT, `toStatus` TEXT, `note` TEXT NOT NULL)"
+                )
+                db.execSQL("CREATE INDEX IF NOT EXISTS `index_task_events_taskId` ON `task_events` (`taskId`)")
+            }
+        }
+
         val MIGRATION_15_16: Migration = object : Migration(15, 16) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE tasks ADD COLUMN title TEXT NOT NULL DEFAULT ''")
@@ -423,6 +444,23 @@ interface ProviderConfigDao {
 /**
  * DAO for Task entities.
  */
+
+/** Task history (Ф4.1): an append-only trail of status moves that both UI and agents read. */
+@Dao
+interface TaskEventDao {
+    @Insert
+    suspend fun insert(event: TaskEvent): Long
+
+    @Query("SELECT * FROM task_events WHERE taskId = :taskId ORDER BY at DESC LIMIT :limit")
+    suspend fun forTask(taskId: String, limit: Int = 50): List<TaskEvent>
+
+    @Query("SELECT * FROM task_events ORDER BY at DESC LIMIT :limit")
+    suspend fun recent(limit: Int = 100): List<TaskEvent>
+
+    @Query("DELETE FROM task_events")
+    suspend fun clearAll()
+}
+
 @Dao
 interface TaskDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)

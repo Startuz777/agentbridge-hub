@@ -348,3 +348,18 @@ data class AppSettings(
     val settingValue: String,
     val updatedAt: Instant = Instant.now()
 )
+
+/**
+ * История переходов задачи (Ф4.1): кто, когда и из какого статуса в какой перевёл.
+ * Пишется сервисом задач, а не UI, поэтому одинаково видна и человеку, и агенту.
+ */
+@Entity(tableName = "task_events", indices = [Index("taskId")])
+data class TaskEvent(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val taskId: String,
+    val at: Instant,
+    val actor: String,
+    val fromStatus: String?,
+    val toStatus: String?,
+    val note: String = ""
+)

@@ -23,6 +23,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -67,6 +68,11 @@ fun WorkspaceScreen(onBack: () -> Unit) {
         entries = listed.entries
         status = listed.error
     }
+
+    // Files written by the agent's fs.* tools land from the service thread; the workspace bumps
+    // Workspace.revision on every mutation, so the open screen follows along instead of going stale.
+    val revision by Workspace.revision.collectAsState()
+    LaunchedEffect(revision) { refresh = refresh + 1 }
 
     LaunchedEffect(Unit) { reload("") }
 

@@ -29,6 +29,19 @@ object Workspace {
     @Volatile
     private var root: File? = null
 
+    /**
+     * Bumped on every mutating call so an open «Рабочее пространство» screen can refresh itself.
+     * Without this the list stayed stale until the screen was reopened — the tools write from the
+     * service thread, and nothing told the UI that a file had appeared.
+     */
+    private val changes = kotlinx.coroutines.flow.MutableStateFlow(0)
+
+    val revision: kotlinx.coroutines.flow.StateFlow<Int> = changes
+
+    private fun bump() {
+        changes.value = changes.value + 1
+    }
+
     fun init(context: Context) {
         root = File(context.filesDir, "workspace").apply { mkdirs() }
     }
@@ -88,6 +101,7 @@ object Workspace {
         return try {
             file.parentFile?.mkdirs()
             if (append) file.appendBytes(bytes) else file.writeBytes(bytes)
+            bump()
             ToolOutcome.ok(
                 if (append) "дописано ${bytes.size} байт в $path" else "записано ${bytes.size} байт в $path",
                 "ok: $path (${file.length()} байт)"
@@ -119,6 +133,7 @@ object Workspace {
             else ToolOutcome.fail("там уже файл: $path")
         }
         return if (dir.mkdirs() || dir.isDirectory) {
+            bump()
             ToolOutcome.ok("папка создана: $path", "ok: $path")
         } else {
             ToolOutcome.fail("не удалось создать папку: $path")
@@ -139,6 +154,7 @@ object Workspace {
         val removed = if (target.isDirectory) target.walkTopDown().count() else 1
         val kind = if (target.isDirectory) "папка" else "файл"
         return if (target.deleteRecursively()) {
+            bump()
             ToolOutcome.ok("удалено: $path ($kind, $removed)", "ok: $path")
         } else {
             ToolOutcome.fail("не удалось удалить: $path")
@@ -154,6 +170,7 @@ object Workspace {
         target.parentFile?.mkdirs()
         val destination = if (target.isDirectory) File(target, source.name) else target
         return if (source.renameTo(destination)) {
+            bump()
             ToolOutcome.ok("перемещено: $from → $to", "ok: $to")
         } else {
             ToolOutcome.fail("не удалось переместить: $from → $to")

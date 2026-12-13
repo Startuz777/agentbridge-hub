@@ -26,6 +26,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.produceState
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -36,12 +37,13 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ridmark.agentbridgehub.data.AgentKey
+import com.ridmark.agentbridgehub.core.tasks.TaskService
 import com.ridmark.agentbridgehub.data.Task
+import com.ridmark.agentbridgehub.data.TaskEvent
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.UUID
 import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.launch
 
@@ -130,42 +132,44 @@ fun KanbanScreen(onBack: () -> Unit) {
     var editing by remember { mutableStateOf<Task?>(null) }
     var creating by remember { mutableStateOf(false) }
 
-    fun saveNew(title: String, assignee: String, priority: String, dueAt: Long?) {
+    fun saveNew(title: String, startStatus: String, assignee: String, priority: String, dueAt: Long?) {
         scope.launch {
-            val dao = db?.taskDao()
-            if (dao == null) {
-                message = "База недоступна"
-                return@launch
+            try {
+                // TaskService is the single writer: it puts the card in the right column and
+                // records a history row, so the trail is complete for humans and agents alike.
+                val row = TaskService.create(
+                    projectId = "default",
+                    title = title.ifBlank { "Задача" },
+                    assignee = assignee,
+                    priority = priority,
+                    dueAt = dueAt,
+                    actor = "человек",
+                    status = startStatus
+                )
+                message = "Задача создана: ${row.title}"
+            } catch (e: Exception) {
+                message = "Не удалось создать задачу: ${e.message}"
             }
-            val now = Instant.now()
-            val taskId = "task-" + UUID.randomUUID().toString().replace("-", "").take(12)
-            val row = Task(
-                projectId = "default",
-                taskId = taskId,
-                seqNum = 0L,
-                status = "PENDING",
-                title = title.ifBlank { "Задача" },
-                assignee = assignee,
-                priority = priority,
-                dueAt = dueAt,
-                createdAt = now,
-                updatedAt = now,
-                metadata = "{\"source\":\"board\"}"
-            )
-            val changed = dao.upsert(row)
-            message = if (changed > 0) "Задача создана: ${row.title}" else "Не удалось создать задачу"
         }
     }
 
     fun saveEdit(task: Task, title: String, assignee: String, priority: String, dueAt: Long?) {
         scope.launch {
-            val dao = db?.taskDao()
-            if (dao == null) {
-                message = "База недоступна"
-                return@launch
+            try {
+                TaskService.move(
+                    task = task,
+                    toStatus = task.status,
+                    actor = "человек",
+                    note = "правка карточки",
+                    title = title,
+                    assignee = assignee,
+                    priority = priority,
+                    dueAt = dueAt
+                )
+                message = "Сохранено: ${title.ifBlank { task.taskId }}"
+            } catch (e: Exception) {
+                message = "Не сохранилось: ${e.message}"
             }
-            val changed = dao.updateDetails(task.taskId, title, assignee, priority, dueAt, Instant.now())
-            message = if (changed > 0) "Сохранено: ${task.taskId}" else "Задача не изменилась"
         }
     }
 
@@ -196,16 +200,11 @@ fun KanbanScreen(onBack: () -> Unit) {
             }
             val moveCard: (Task, String) -> Unit = { task, next ->
                 scope.launch {
-                    val dao = db?.taskDao()
-                    if (dao == null) {
-                        message = "База недоступна"
-                    } else {
-                        val changed = dao.updateStatus(task.taskId, next, Instant.now())
-                        message = if (changed > 0) {
-                            "${task.title.ifBlank { task.taskId }} → $next"
-                        } else {
-                            "Статус ${task.taskId} не изменён"
-                        }
+                    try {
+                        TaskService.move(task, next, actor = "человек", note = "с доски")
+                        message = "${task.title.ifBlank { task.taskId }} → ${next.lowercase()}"
+                    } catch (e: Exception) {
+                        message = "Статус не изменён: ${e.message}"
                     }
                 }
             }
@@ -276,7 +275,7 @@ fun KanbanScreen(onBack: () -> Unit) {
             onDismiss = { creating = false },
             onSave = { title, assignee, priority, due ->
                 creating = false
-                saveNew(title, assignee, priority, due)
+                saveNew(title, "PENDING", assignee, priority, due)
             }
         )
     }
@@ -290,6 +289,36 @@ fun KanbanScreen(onBack: () -> Unit) {
                 editing = null
                 saveEdit(current, title, assignee, priority, due)
             }
+        )
+    }
+}
+
+/** Last few status moves of a task — the same trail agents and the planner write into. */
+@Composable
+private fun TaskHistory(taskId: String) {
+    val events by produceState(initialValue = emptyList<TaskEvent>(), taskId) {
+        value = runCatching { TaskService.history(taskId, 6) }.getOrDefault(emptyList())
+    }
+    if (events.isEmpty()) {
+        Text(
+            "История пуста.",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
+        )
+        return
+    }
+    events.forEach { event ->
+        val time = event.at.atZone(ZoneId.systemDefault()).format(TIME_FMT)
+        Text(
+            buildString {
+                append(time).append(" · ").append(event.actor).append(": ")
+                append(event.fromStatus?.lowercase() ?: "—")
+                append(" → ")
+                append(event.toStatus?.lowercase() ?: "—")
+                if (event.note.isNotBlank()) append(" · ").append(event.note)
+            },
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant
         )
     }
 }
@@ -337,6 +366,7 @@ private fun TaskCard(task: Task, onMove: (String) -> Unit, onEdit: () -> Unit) {
                     }
                     TextButton(onClick = onEdit) { Text("Изменить") }
                 }
+                TaskHistory(task.taskId)
             }
         }
     }
