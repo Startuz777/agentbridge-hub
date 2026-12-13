@@ -29,7 +29,7 @@ object SystemBridges {
     const val TERMUX_PERMISSION = "com.termux.permission.RUN_COMMAND"
     const val TERMUX_RUN_ACTION = "com.termux.RUN_COMMAND"
     const val TERMUX_RUN_SERVICE = "com.termux.app.RunCommandService"
-    const val TASKER_PACKAGE = "net.dinglisch.android.tasker"
+    const val TASKER_PACKAGE = "net.dinglisch.android.taskerm"
     const val TASKER_PERMISSION = "net.dinglisch.android.tasker.PERMISSION_RUN_TASKS"
     const val TASKER_ACTION = "net.dinglisch.android.tasker.ACTION_TASK"
     const val SHIZUKU_PACKAGE = "moe.shizuku.privileged.api"

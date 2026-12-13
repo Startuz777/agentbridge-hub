@@ -104,6 +104,7 @@
         </intent>
         <package android:name="com.termux" />
         <package android:name="com.termux.api" />
+        <package android:name="net.dinglisch.android.taskerm" />
         <package android:name="net.dinglisch.android.tasker" />
         <package android:name="moe.shizuku.manager" />
     </queries>
