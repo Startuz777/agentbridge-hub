@@ -88,6 +88,15 @@ fun WorkspaceScreen(onBack: () -> Unit) {
                     Text(status!!, style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
+                // An empty folder otherwise renders as nothing at all, which reads like a broken
+                // screen: say it is empty and how the agent fills it.
+                if (entries.isEmpty() && status == null) {
+                    Text(
+                        "Папка пуста. Сюда пишет агент через fs.write — файлы видны и ему, и вам.",
+                        style = MaterialTheme.typography.bodySmall,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                    )
+                }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     items(entries) { entry ->
                         Card(
