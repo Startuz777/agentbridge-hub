@@ -35,6 +35,7 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
 import com.ridmark.agentbridgehub.ui.components.HubTextButton
 import com.ridmark.agentbridgehub.bridges.SystemBridges
+import com.ridmark.agentbridgehub.core.shell.AlpineShell
 import com.ridmark.agentbridgehub.core.shell.LocalShell
 import com.ridmark.agentbridgehub.core.tools.BackgroundShell
 import kotlinx.coroutines.delay
@@ -65,6 +66,10 @@ fun TerminalScreen(onBack: () -> Unit) {
     var history by remember { mutableStateOf(listOf<String>()) }
     // Фоновые процессы (Ф3): список обновляется сам, чтобы «работает/завершён» не врал.
     var jobs by remember { mutableStateOf(listOf<BackgroundShell.Job>()) }
+    // Alpine ставится отдельно (скачивание rootfs), поэтому у неё своё состояние и своя кнопка.
+    var alpineReady by remember { mutableStateOf(AlpineShell.isReady(ctx)) }
+    var alpineBusy by remember { mutableStateOf(false) }
+    var alpineNote by remember { mutableStateOf("") }
     val scope = rememberCoroutineScope()
 
     LaunchedEffect(Unit) {
@@ -93,8 +98,16 @@ fun TerminalScreen(onBack: () -> Unit) {
                         append(outcome.message.ifBlank { "(пусто)" })
                         append("\n[код ").append(outcome.code).append(" · ").append(backend).append("]\n\n")
                     }
+                } else if (backend == "alpine") {
+                    val res = AlpineShell.run(ctx, cmd)
+                    cwd = res.dir
+                    buildString {
+                        append("$ ").append(cmd).append('\n')
+                        append(res.output.ifBlank { "(пусто)" })
+                        append("\n[код ").append(res.code).append(" · alpine · ")
+                            .append(res.dir).append("]\n\n")
+                    }
                 } else {
-                    val res = LocalShell.run(ctx, cmd)
                     cwd = res.dir
                     buildString {
                         append("$ ").append(cmd).append('\n')
@@ -120,12 +133,57 @@ fun TerminalScreen(onBack: () -> Unit) {
                 HubTextButton(onClick = { backend = "local" }) {
                     Text(if (backend == "local") "• Встроенная" else "Встроенная")
                 }
+                HubTextButton(onClick = { backend = "alpine" }) {
+                    Text(if (backend == "alpine") "• Alpine" else "Alpine")
+                }
+                if (backend == "alpine" && !alpineReady) {
+                    HubTextButton(
+                        enabled = !alpineBusy,
+                        onClick = {
+                            alpineBusy = true
+                            alpineNote = "скачивание proot…"
+                            scope.launch {
+                                var ok = false
+                                var msg = ""
+                                withContext(Dispatchers.IO) {
+                                    AlpineShell.install(
+                                        ctx,
+                                        progress = { line ->
+                                            // install идёт в IO-потоке; в UI-состояние пишем
+                                            // через main-контекст корутины.
+                                            scope.launch { alpineNote = line }
+                                        }
+                                    ) { done, text ->
+                                        ok = done
+                                        msg = text
+                                    }
+                                }
+                                alpineReady = ok && AlpineShell.isReady(ctx)
+                                alpineNote = msg
+                                alpineBusy = false
+                            }
+                        }
+                    ) {
+                        Text(if (alpineBusy) "Установка…" else "Установить Alpine")
+                    }
+                }
                 HubTextButton(onClick = { backend = "shizuku" }) {
                     Text(if (backend == "shizuku") "• Shizuku (shell)" else "Shizuku (shell)")
                 }
                 HubTextButton(onClick = { backend = "termux" }) {
                     Text(if (backend == "termux") "• Termux" else "Termux")
                 }
+            }
+            if (backend == "alpine") {
+                Text(
+                    text = alpineNote.ifBlank {
+                        if (alpineReady) "Alpine установлен: /bin/sh, apk и обычные утилиты; /work — рабочее пространство хаба."
+                        else "Alpine не установлен — нажмите «Установить Alpine» (~5 МБ)."
+                    },
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
+                )
             }
             OutlinedTextField(
                 value = line,

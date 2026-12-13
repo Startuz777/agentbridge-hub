@@ -1,6 +1,7 @@
 package com.ridmark.agentbridgehub.core.tools
 
 import com.ridmark.agentbridgehub.bridges.SystemBridges
+import com.ridmark.agentbridgehub.core.shell.AlpineShell
 import com.ridmark.agentbridgehub.core.shell.LocalShell
 import com.ridmark.agentbridgehub.core.OrchestratorBridge
 import com.ridmark.agentbridgehub.core.ToolCallJournal
@@ -95,8 +96,10 @@ object ToolRegistry {
             name = "shell.exec",
             description = "Выполнить команду терминала. backend: auto/local — встроенная оболочка " +
                 "в рабочей папке хаба (работает всегда, живёт в песочнице приложения и не требует " +
-                "подтверждения), termux — рабочая папка Termux, shizuku — Android shell от имени " +
-                "shell (оба требуют подтверждения человека для команд вне белого списка).",
+                "подтверждения), alpine — настоящий Alpine Linux через proot (ставится отдельно, " +
+                "есть apk и обычные утилиты), termux — рабочая папка Termux, shizuku — Android " +
+                "shell от имени shell (оба требуют подтверждения человека для команд вне белого " +
+                "списка).",
             parameters = objectSchema(listOf("command")) {
                 putJsonObject("command") { put("type", "string"); put("description", "команда без аргументов") }
                 putJsonObject("args") {
@@ -106,7 +109,7 @@ object ToolRegistry {
                 }
                 putJsonObject("backend") {
                     put("type", "string")
-                    put("enum", JsonArray(listOf(JsonPrimitive("auto"), JsonPrimitive("local"), JsonPrimitive("termux"), JsonPrimitive("shizuku"))))
+                    put("enum", JsonArray(listOf(JsonPrimitive("auto"), JsonPrimitive("local"), JsonPrimitive("alpine"), JsonPrimitive("termux"), JsonPrimitive("shizuku"))))
                 }
             },
             risk = ToolRisk.HIGH,
@@ -983,7 +986,9 @@ object ToolRegistry {
         if (autoAllowed(spec, args)) return false
         if (spec.name == "shell.exec") {
             val backend = (string(args, "backend") ?: "auto").lowercase()
-            if (backend == "auto" || backend == "local") return false
+            // Alpine — это тоже песочница приложения (proot без root), просто с настоящим
+            // rootfs: файлы вне /work недоступны, телефоном она не управляет.
+            if (backend in setOf("auto", "local", "alpine")) return false
         }
         return true
     }
@@ -1066,19 +1071,24 @@ object ToolRegistry {
         val command = string(args, "command")?.trim().orEmpty()
         if (command.isEmpty()) return ToolOutcome.fail("пустая команда")
         val backend = (string(args, "backend") ?: "auto").lowercase()
-        if (backend !in setOf("auto", "local", "termux", "shizuku")) {
-            return ToolOutcome.fail("backend: auto, local, termux или shizuku")
+        if (backend !in setOf("auto", "local", "alpine", "termux", "shizuku")) {
+            return ToolOutcome.fail("backend: auto, local, alpine, termux или shizuku")
         }
         // auto: сначала встроенная оболочка — она есть всегда, без Termux и Shizuku.
-        if (backend == "auto" || backend == "local") {
+        if (backend == "auto" || backend == "local" || backend == "alpine") {
             val appCtx = com.ridmark.agentbridgehub.core.Backup.context()
                 ?: return ToolOutcome.fail("нет доступа к контексту приложения")
-            val run = LocalShell.run(appCtx, command)
-            val out = run.output.ifBlank { "(пустой вывод)" }
-            return if (run.code == 0) {
-                ToolOutcome.ok("встроенная: $command → код 0", out)
+            val run = if (backend == "alpine") {
+                AlpineShell.run(appCtx, command)
             } else {
-                ToolOutcome.fail("код ${run.code}: $out")
+                LocalShell.run(appCtx, command)
+            }
+            val out = run.output.ifBlank { "(пустой вывод)" }
+            val name = if (backend == "alpine") "alpine" else "встроенная"
+            return if (run.code == 0) {
+                ToolOutcome.ok("$name: $command → код 0", out)
+            } else {
+                ToolOutcome.fail("$name, код ${run.code}: $out")
             }
         }
         val list = stringList(args, "args")
