@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
@@ -42,6 +43,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ridmark.agentbridgehub.ui.components.HubOutlinedButton
+import com.ridmark.agentbridgehub.ui.components.HubTextButton
 import com.ridmark.agentbridgehub.core.AgentEngines
 import com.ridmark.agentbridgehub.core.AgentGroups
 import com.ridmark.agentbridgehub.core.AgentRoles
@@ -117,13 +120,13 @@ fun AgentsScreen(
         .collectAsState(initial = emptyList())
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        modifier = Modifier.fillMaxSize().imePadding(),
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item { SectionTitle("Агенты", agents.size) }
         item {
-            OutlinedButton(
+            HubOutlinedButton(
                 onClick = { showCreateDialog = true },
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -176,7 +179,7 @@ fun AgentsScreen(
 
         item { SectionTitle("Группы", groups.size) }
         item {
-            OutlinedButton(
+            HubOutlinedButton(
                 onClick = { showGroupDialog = true },
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -367,10 +370,10 @@ private fun ConfirmDialog(
             )
         },
         confirmButton = {
-            TextButton(onClick = onConfirm) { Text(confirmLabel) }
+            HubTextButton(onClick = onConfirm) { Text(confirmLabel) }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Отмена") }
+            HubTextButton(onClick = onDismiss) { Text("Отмена") }
         }
     )
 }
@@ -398,10 +401,10 @@ private fun EngineDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(engine, providerId) }) { Text("Сохранить") }
+            HubTextButton(onClick = { onSave(engine, providerId) }) { Text("Сохранить") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Отмена") }
+            HubTextButton(onClick = onDismiss) { Text("Отмена") }
         }
     )
 }
@@ -470,10 +473,10 @@ private fun RoleDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onSave(kind, title) }) { Text("Сохранить") }
+            HubTextButton(onClick = { onSave(kind, title) }) { Text("Сохранить") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Отмена") }
+            HubTextButton(onClick = onDismiss) { Text("Отмена") }
         }
     )
 }
@@ -514,13 +517,13 @@ private fun CreateAgentDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            HubTextButton(
                 onClick = { onCreate(name, engine, providerId) },
                 enabled = name.isNotBlank()
             ) { Text("Создать") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Отмена") }
+            HubTextButton(onClick = onDismiss) { Text("Отмена") }
         }
     )
 }
@@ -673,13 +676,13 @@ private fun CreatedAgentDialog(
         },
         confirmButton = {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                TextButton(
+                HubTextButton(
                     onClick = {
                         copyToClipboard(context, "AgentBridge hub key", hubKey)
                         copiedKey = true
                     }
                 ) { Text("Скопировать ключ") }
-                TextButton(
+                HubTextButton(
                     onClick = {
                         copyToClipboard(
                             context,
@@ -699,7 +702,7 @@ private fun CreatedAgentDialog(
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Готово") }
+            HubTextButton(onClick = onDismiss) { Text("Готово") }
         }
     )
 }
@@ -831,7 +834,7 @@ private fun AgentCard(
             KeyValueRow("Проект", agent.projectId)
             KeyValueRow("Задача", agent.taskId)
             KeyValueRow("Роль", roleLabel(agent) + " · " + AgentRoles.label(agent.roleKind))
-            OutlinedButton(onClick = onEditRole, modifier = Modifier.fillMaxWidth()) {
+            HubOutlinedButton(onClick = onEditRole, modifier = Modifier.fillMaxWidth()) {
                 Text("Изменить роль")
             }
             KeyValueRow("Отвечает", engineSummary(agent))
@@ -843,7 +846,7 @@ private fun AgentCard(
                     "операторский: полный доступ"
                 }
             )
-            OutlinedButton(onClick = onEditEngine, modifier = Modifier.fillMaxWidth()) {
+            HubOutlinedButton(onClick = onEditEngine, modifier = Modifier.fillMaxWidth()) {
                 Text("Изменить движок")
             }
             KeyValueRow("Зарегистр.", formatTimestamp(agent.registeredAt))
@@ -880,7 +883,7 @@ private fun AgentCard(
             )
             when (keyPresent) {
                 true -> {
-                    OutlinedButton(
+                    HubOutlinedButton(
                         onClick = {
                             scope.launch {
                                 val key = withContext(Dispatchers.IO) {
@@ -908,7 +911,7 @@ private fun AgentCard(
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Скопировать пакет подключения") }
                     VSpace(6.dp)
-                    OutlinedButton(
+                    HubOutlinedButton(
                         onClick = {
                             scope.launch {
                                 val key = withContext(Dispatchers.IO) {
@@ -950,7 +953,7 @@ private fun AgentCard(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            OutlinedButton(
+            HubOutlinedButton(
                 onClick = {
                     scope.launch {
                         checking = true
@@ -992,7 +995,7 @@ private fun AgentCard(
                 style = MaterialTheme.typography.labelLarge,
                 color = MaterialTheme.colorScheme.onSurface
             )
-            OutlinedButton(
+            HubOutlinedButton(
                 onClick = {
                     scope.launch {
                         val key = withContext(Dispatchers.IO) { HubKeyStore.get(agent.agentId) }
@@ -1020,19 +1023,19 @@ private fun AgentCard(
             ) { Text("Скопировать задачу для агента") }
             VSpace(8.dp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onOpenChat, modifier = Modifier.weight(1f)) {
+                HubOutlinedButton(onClick = onOpenChat, modifier = Modifier.weight(1f)) {
                     Text("Открыть чат")
                 }
-                OutlinedButton(onClick = onToggleBlock, modifier = Modifier.weight(1f)) {
+                HubOutlinedButton(onClick = onToggleBlock, modifier = Modifier.weight(1f)) {
                     Text(if (blocked) "Разблокировать" else "Заблокировать")
                 }
             }
             VSpace(6.dp)
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                OutlinedButton(onClick = onRotate, modifier = Modifier.weight(1f)) {
+                HubOutlinedButton(onClick = onRotate, modifier = Modifier.weight(1f)) {
                     Text("Ротировать ключ")
                 }
-                OutlinedButton(onClick = onDelete, modifier = Modifier.weight(1f)) {
+                HubOutlinedButton(onClick = onDelete, modifier = Modifier.weight(1f)) {
                     Text("Удалить")
                 }
             }
@@ -1225,12 +1228,12 @@ private fun GroupCard(
             }
         }
         VSpace(6.dp)
-        OutlinedButton(
+        HubOutlinedButton(
             onClick = { showAddDialog = true },
             modifier = Modifier.fillMaxWidth()
         ) { Text("＋ Добавить участника") }
         VSpace(6.dp)
-        OutlinedButton(
+        HubOutlinedButton(
             onClick = { confirmDelete = true },
             modifier = Modifier.fillMaxWidth()
         ) { Text("Удалить группу") }
@@ -1282,7 +1285,7 @@ private fun GroupMemberRow(
                 overflow = TextOverflow.Ellipsis,
                 modifier = Modifier.weight(1f)
             )
-            TextButton(
+            HubTextButton(
                 onClick = {
                     scope.launch {
                         onMessage(bridge.removeGroupMember(groupId, member.agentId).message)
@@ -1291,7 +1294,7 @@ private fun GroupMemberRow(
             ) { Text("Убрать") }
         }
         Box {
-            OutlinedButton(onClick = { menuOpen = true }) {
+            HubOutlinedButton(onClick = { menuOpen = true }) {
                 Text(
                     text = "Режим: " + modeShortLabel(member.speakMode),
                     style = MaterialTheme.typography.bodySmall
@@ -1347,12 +1350,12 @@ private fun CreateGroupDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = { onCreate(name) }, enabled = name.isNotBlank()) {
+            HubTextButton(onClick = { onCreate(name) }, enabled = name.isNotBlank()) {
                 Text("Создать")
             }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Отмена") }
+            HubTextButton(onClick = onDismiss) { Text("Отмена") }
         }
     )
 }
@@ -1389,7 +1392,7 @@ private fun AddGroupMemberDialog(
                     )
                 } else {
                     candidates.forEach { agent ->
-                        OutlinedButton(
+                        HubOutlinedButton(
                             onClick = { onAdd(agent.agentId) },
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -1405,7 +1408,7 @@ private fun AddGroupMemberDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Готово") }
+            HubTextButton(onClick = onDismiss) { Text("Готово") }
         }
     )
 }

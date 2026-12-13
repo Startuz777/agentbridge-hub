@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -27,6 +28,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ridmark.agentbridgehub.ui.components.HubOutlinedButton
+import com.ridmark.agentbridgehub.ui.components.HubTextButton
 import com.ridmark.agentbridgehub.data.LlmStore
 import com.ridmark.agentbridgehub.ui.components.BackRow
 import com.ridmark.agentbridgehub.ui.components.EmptyRow
@@ -54,9 +57,9 @@ fun GroupsScreen(
     val activeProvider = remember(revision) { LlmStore.activeProvider() }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        modifier = Modifier.fillMaxSize().imePadding(),
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item { BackRow(onBack) }
         item {
@@ -100,7 +103,7 @@ fun GroupsScreen(
             }
         }
         item {
-            OutlinedButton(
+            HubOutlinedButton(
                 onClick = { onOpenGroup(LlmStore.newGroup().id) },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("＋ Создать группу") }
@@ -141,9 +144,9 @@ fun GroupScreen(groupId: String, onBack: () -> Unit) {
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        modifier = Modifier.fillMaxSize().imePadding(),
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item { BackRow(onBack) }
         item {
@@ -220,14 +223,14 @@ fun GroupScreen(groupId: String, onBack: () -> Unit) {
                                     overflow = TextOverflow.Ellipsis
                                 )
                             }
-                            TextButton(
+                            HubTextButton(
                                 onClick = { persist(draft.copy(entryIds = draft.entryIds - id)) }
                             ) { Text("Убрать") }
                         }
                     }
                 }
                 VSpace(4.dp)
-                OutlinedButton(
+                HubOutlinedButton(
                     onClick = { addOpen = true },
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("＋ Добавить аккаунт") }
@@ -250,7 +253,7 @@ fun GroupScreen(groupId: String, onBack: () -> Unit) {
                     color = HubColors.Success
                 )
             } else {
-                OutlinedButton(
+                HubOutlinedButton(
                     onClick = {
                         LlmStore.saveGroup(draft)
                         LlmStore.setActiveGroup(draft.id)
@@ -262,7 +265,7 @@ fun GroupScreen(groupId: String, onBack: () -> Unit) {
             }
         }
         item {
-            OutlinedButton(
+            HubOutlinedButton(
                 onClick = { confirmDelete = true },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Удалить группу") }
@@ -302,7 +305,7 @@ fun GroupScreen(groupId: String, onBack: () -> Unit) {
                 )
             },
             confirmButton = {
-                TextButton(
+                HubTextButton(
                     onClick = {
                         confirmDelete = false
                         LlmStore.removeGroup(draft.id)
@@ -311,7 +314,7 @@ fun GroupScreen(groupId: String, onBack: () -> Unit) {
                 ) { Text("Удалить") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDelete = false }) { Text("Отмена") }
+                HubTextButton(onClick = { confirmDelete = false }) { Text("Отмена") }
             }
         )
     }
@@ -342,7 +345,7 @@ private fun AddAccountDialog(
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     items(available, key = { it.id }) { provider ->
-                        TextButton(
+                        HubTextButton(
                             onClick = { onPick(provider.id) },
                             modifier = Modifier.fillMaxWidth()
                         ) {
@@ -367,6 +370,6 @@ private fun AddAccountDialog(
             }
         },
         confirmButton = {},
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+        dismissButton = { HubTextButton(onClick = onDismiss) { Text("Отмена") } }
     )
 }

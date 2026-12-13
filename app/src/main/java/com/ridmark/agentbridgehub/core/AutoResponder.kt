@@ -436,7 +436,7 @@ object AutoResponder {
     /** 1-on-1: everything written in the app is the user, everything else is the agent. */
     private fun oneOnOneMessages(config: LlmStore.Config, history: List<Message>): List<ChatMessage> =
         buildList {
-            add(ChatMessage("system", config.systemPrompt))
+            add(ChatMessage("system", AgentPrompt.compose(config.systemPrompt)))
             history.forEach { message ->
                 val role = if (message.sender == OrchestratorBridge.HUB_SENDER) "user" else "assistant"
                 add(ChatMessage(role, message.content))
@@ -460,16 +460,19 @@ object AutoResponder {
         add(
             ChatMessage(
                 "system",
-                config.systemPrompt + "\n\nТы — агент «$speakerName» (id $speakerId), роль: " +
-                    speakerRole.ifBlank { "исполнитель" } + ", в общей комнате «$roomName». " +
-                    "В комнате есть человек и другие агенты. Отвечай одним коротким " +
-                    "сообщением от своего имени." +
-                    if (members.isEmpty()) {
-                        ""
-                    } else {
-                        "\nУчастники комнаты: " + members.joinToString(", ") +
-                            ". Координатор может давать задания обращением «@имя»."
-                    }
+                AgentPrompt.compose(
+                    persona = config.systemPrompt,
+                    extra = "Ты — агент «$speakerName» (id $speakerId), роль: " +
+                        speakerRole.ifBlank { "исполнитель" } + ", в общей комнате «$roomName». " +
+                        "В комнате есть человек и другие агенты. Отвечай одним коротким " +
+                        "сообщением от своего имени." +
+                        if (members.isEmpty()) {
+                            ""
+                        } else {
+                            "\nУчастники комнаты: " + members.joinToString(", ") +
+                                ". Координатор может давать задания обращением «@имя»."
+                        }
+                )
             )
         )
         history.forEach { message ->

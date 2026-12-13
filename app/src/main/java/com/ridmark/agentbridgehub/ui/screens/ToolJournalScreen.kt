@@ -11,6 +11,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Scaffold
@@ -33,6 +34,8 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.ridmark.agentbridgehub.ui.components.HubOutlinedButton
+import com.ridmark.agentbridgehub.ui.components.HubTextButton
 import com.ridmark.agentbridgehub.core.ToolCallJournal
 import com.ridmark.agentbridgehub.core.tools.ApprovalGate
 import com.ridmark.agentbridgehub.data.ToolsPrefs
@@ -59,7 +62,15 @@ fun ToolJournalScreen(onBack: () -> Unit) {
     val scope = rememberCoroutineScope()
     var status by remember { mutableStateOf<String?>(null) }
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Журнал инструментов") }) }) { pad ->
+    Scaffold(topBar = { TopAppBar(
+                title = { Text("Журнал инструментов") },
+                navigationIcon = {
+                    // Кнопка «назад» видна всегда, а не только в конце прокрутки.
+                    IconButton(onClick = onBack) {
+                        Text("‹", style = MaterialTheme.typography.titleLarge)
+                    }
+                }
+            ) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 12.dp)) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
@@ -83,7 +94,7 @@ fun ToolJournalScreen(onBack: () -> Unit) {
                     }
                 )
             }
-            TextButton(onClick = {
+            HubTextButton(onClick = {
                 runCatching {
                     context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
                         .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -115,10 +126,10 @@ fun ToolJournalScreen(onBack: () -> Unit) {
                                 fontFamily = FontFamily.Monospace
                             )
                             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                TextButton(onClick = {
+                                HubTextButton(onClick = {
                                     if (ApprovalGate.approve(item.id)) status = "Подтверждено: ${item.tool}"
                                 }) { Text("Подтвердить") }
-                                TextButton(onClick = {
+                                HubTextButton(onClick = {
                                     if (ApprovalGate.deny(item.id)) status = "Отклонено: ${item.tool}"
                                 }) { Text("Отклонить") }
                             }
@@ -127,7 +138,7 @@ fun ToolJournalScreen(onBack: () -> Unit) {
                 }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(9.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(onClick = {
+                HubOutlinedButton(onClick = {
                     val text = entries.joinToString("\n") { e ->
                         buildString {
                             append(formatTimestamp(e.createdAt))
@@ -148,7 +159,7 @@ fun ToolJournalScreen(onBack: () -> Unit) {
                     clipboard.setText(AnnotatedString(text.ifBlank { "Журнал пуст." }))
                     status = "Скопировано записей: ${entries.size}"
                 }) { Text("Копировать") }
-                OutlinedButton(onClick = {
+                HubOutlinedButton(onClick = {
                     scope.launch {
                         val removed = ToolCallJournal.clear()
                         status = "Журнал очищен: удалено $removed"
@@ -228,7 +239,6 @@ fun ToolJournalScreen(onBack: () -> Unit) {
                     }
                 }
             }
-            TextButton(onClick = onBack) { Text("‹ Назад") }
         }
     }
 }

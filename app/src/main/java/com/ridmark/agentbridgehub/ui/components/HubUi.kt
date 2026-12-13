@@ -8,15 +8,18 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -230,6 +233,47 @@ fun MenuRow(
             )
         }
     }
+}
+
+/**
+ * Кнопки хаба: одна высота и одни отступы на всех экранах.
+ *
+ * Раньше каждый экран рисовал OutlinedButton/TextButton со своими contentPadding, из-за чего
+ * кнопки отличались высотой и «съедали» место на маленьких экранах. Оборачиваем M3-кнопки
+ * один раз и дальше пользуемся только этими обёртками.
+ */
+@Composable
+fun HubOutlinedButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 12.dp, vertical = 2.dp),
+    content: @Composable RowScope.() -> Unit
+) {
+    OutlinedButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 36.dp),
+        enabled = enabled,
+        contentPadding = contentPadding,
+        content = content
+    )
+}
+
+@Composable
+fun HubTextButton(
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    contentPadding: PaddingValues = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+    content: @Composable RowScope.() -> Unit
+) {
+    TextButton(
+        onClick = onClick,
+        modifier = modifier.heightIn(min = 32.dp),
+        enabled = enabled,
+        contentPadding = contentPadding,
+        content = content
+    )
 }
 
 /** Back affordance of a nested screen; the arrow is text so no icon font is involved. */

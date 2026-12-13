@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -33,6 +34,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ridmark.agentbridgehub.ui.components.HubOutlinedButton
+import com.ridmark.agentbridgehub.ui.components.HubTextButton
 import com.ridmark.agentbridgehub.core.AutoResponder
 import com.ridmark.agentbridgehub.data.LlmStore
 import com.ridmark.agentbridgehub.ui.components.BackRow
@@ -60,9 +63,9 @@ fun ProvidersScreen(
     val activeId = LlmStore.activeProvider()?.id
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        modifier = Modifier.fillMaxSize().imePadding(),
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item { BackRow(onBack) }
         item {
@@ -99,7 +102,7 @@ fun ProvidersScreen(
         }
 
         item {
-            OutlinedButton(onClick = { addOpen = true }, modifier = Modifier.fillMaxWidth()) {
+            HubOutlinedButton(onClick = { addOpen = true }, modifier = Modifier.fillMaxWidth()) {
                 Text("＋ Добавить провайдера")
             }
         }
@@ -161,7 +164,7 @@ private fun AddProviderDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Отмена") }
+            HubTextButton(onClick = onDismiss) { Text("Отмена") }
         }
     )
 }
@@ -236,9 +239,9 @@ fun ProviderScreen(providerId: String, onBack: () -> Unit) {
     }
 
     LazyColumn(
-        modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        modifier = Modifier.fillMaxSize().imePadding(),
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item { BackRow(onBack) }
         item {
@@ -354,7 +357,7 @@ fun ProviderScreen(providerId: String, onBack: () -> Unit) {
                     modifier = Modifier.fillMaxWidth()
                 )
                 VSpace(4.dp)
-                OutlinedButton(
+                HubOutlinedButton(
                     onClick = { pickerOpen = true },
                     enabled = LlmStore.effectiveBaseUrl(draft).isNotBlank()
                 ) { Text("Выбрать из списка провайдера") }
@@ -412,7 +415,7 @@ fun ProviderScreen(providerId: String, onBack: () -> Unit) {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 Button(onClick = { save() }, modifier = Modifier.weight(1f)) { Text("Сохранить") }
-                OutlinedButton(
+                HubOutlinedButton(
                     onClick = {
                         val editedProvider = edited() ?: return@OutlinedButton
                         testing = true
@@ -449,7 +452,7 @@ fun ProviderScreen(providerId: String, onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             } else {
-                OutlinedButton(
+                HubOutlinedButton(
                     onClick = {
                         LlmStore.setActive(draft.id)
                         noticeIsError = false
@@ -461,7 +464,7 @@ fun ProviderScreen(providerId: String, onBack: () -> Unit) {
         }
 
         item {
-            OutlinedButton(
+            HubOutlinedButton(
                 onClick = { confirmDelete = true },
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Удалить провайдера") }
@@ -501,7 +504,7 @@ fun ProviderScreen(providerId: String, onBack: () -> Unit) {
                 )
             },
             confirmButton = {
-                TextButton(
+                HubTextButton(
                     onClick = {
                         confirmDelete = false
                         LlmStore.removeProvider(draft.id)
@@ -510,7 +513,7 @@ fun ProviderScreen(providerId: String, onBack: () -> Unit) {
                 ) { Text("Удалить") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmDelete = false }) { Text("Отмена") }
+                HubTextButton(onClick = { confirmDelete = false }) { Text("Отмена") }
             }
         )
     }
@@ -606,7 +609,7 @@ private fun ModelPickerDialog(
                         verticalArrangement = Arrangement.spacedBy(4.dp)
                     ) {
                         items(filtered, key = { it }) { modelId ->
-                            TextButton(
+                            HubTextButton(
                                 onClick = { onPick(modelId) },
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -624,7 +627,7 @@ private fun ModelPickerDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = onDismiss) { Text("Закрыть") }
+            HubTextButton(onClick = onDismiss) { Text("Закрыть") }
         }
     )
 }

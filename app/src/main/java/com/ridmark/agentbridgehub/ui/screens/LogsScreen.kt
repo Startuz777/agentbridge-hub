@@ -12,6 +12,7 @@ import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
@@ -30,6 +31,7 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.ridmark.agentbridgehub.ui.components.HubOutlinedButton
 import com.ridmark.agentbridgehub.core.HubLog
 
 /**
@@ -53,22 +55,30 @@ fun LogsScreen(onBack: () -> Unit) {
     var status by remember { mutableStateOf<String?>(null) }
     val clipboard = LocalClipboardManager.current
 
-    Scaffold(topBar = { TopAppBar(title = { Text("Логи хаба") }) }) { pad ->
+    Scaffold(topBar = { TopAppBar(
+                title = { Text("Логи хаба") },
+                navigationIcon = {
+                    // Кнопка «назад» видна всегда, а не только в конце прокрутки.
+                    IconButton(onClick = onBack) {
+                        Text("‹", style = MaterialTheme.typography.titleLarge)
+                    }
+                }
+            ) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 12.dp)) {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(6.dp),
                 modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
             ) {
-                OutlinedButton(onClick = { version++; status = null }) { Text("Обновить") }
-                OutlinedButton(onClick = {
+                HubOutlinedButton(onClick = { version++; status = null }) { Text("Обновить") }
+                HubOutlinedButton(onClick = {
                     clipboard.setText(AnnotatedString(shown.joinToString("\n")))
                     status = "Скопировано: ${shown.size}"
                 }) { Text("Копировать") }
-                OutlinedButton(onClick = {
+                HubOutlinedButton(onClick = {
                     val file = HubLog.export(context)
                     status = if (file == null) "Экспорт не удался" else "Файл: ${file.absolutePath}"
                 }) { Text("Экспорт") }
-                OutlinedButton(onClick = { HubLog.clear(); version++ }) { Text("Очистить") }
+                HubOutlinedButton(onClick = { HubLog.clear(); version++ }) { Text("Очистить") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 listOf(null, "INFO", "WARN", "ERROR").forEach { l ->
@@ -115,7 +125,6 @@ fun LogsScreen(onBack: () -> Unit) {
                     )
                 }
             }
-            TextButton(onClick = onBack) { Text("‹ Назад") }
         }
     }
 }

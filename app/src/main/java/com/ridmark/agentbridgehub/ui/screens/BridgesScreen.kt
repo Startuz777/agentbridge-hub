@@ -23,6 +23,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.ridmark.agentbridgehub.ui.components.HubOutlinedButton
 import com.ridmark.agentbridgehub.bridges.ShizukuApi
 import com.ridmark.agentbridgehub.bridges.SystemBridges
 import com.ridmark.agentbridgehub.ui.components.BackRow
@@ -103,8 +104,8 @@ fun BridgesScreen(onBack: () -> Unit) {
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item { BackRow(onBack) }
         item {
@@ -182,7 +183,7 @@ fun BridgesScreen(onBack: () -> Unit) {
                 }
                 if (!status.termuxPermission) {
                     VSpace(6.dp)
-                    OutlinedButton(
+                    HubOutlinedButton(
                         onClick = { termuxLauncher.launch(SystemBridges.TERMUX_PERMISSION) },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Разрешить Termux (RUN_COMMAND)") }
@@ -200,7 +201,7 @@ fun BridgesScreen(onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 VSpace(6.dp)
-                OutlinedButton(
+                HubOutlinedButton(
                     onClick = {
                         if (busy != null) return@OutlinedButton
                         busy = "termux"
@@ -251,7 +252,7 @@ fun BridgesScreen(onBack: () -> Unit) {
                 }
                 if (!status.taskerPermission) {
                     VSpace(6.dp)
-                    OutlinedButton(
+                    HubOutlinedButton(
                         onClick = { taskerLauncher.launch(SystemBridges.TASKER_PERMISSION) },
                         modifier = Modifier.fillMaxWidth()
                     ) { Text("Разрешить Tasker (RUN_TASKS)") }
@@ -265,7 +266,7 @@ fun BridgesScreen(onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 VSpace(6.dp)
-                OutlinedButton(
+                HubOutlinedButton(
                     onClick = {
                         report(SystemBridges.runTasker("hubTest", "ping", "1"))
                         refresh()
@@ -307,7 +308,7 @@ fun BridgesScreen(onBack: () -> Unit) {
                 }
                 if (!status.shizukuPermission) {
                     VSpace(6.dp)
-                    OutlinedButton(
+                    HubOutlinedButton(
                         onClick = {
                             val asked = ShizukuApi.requestPermission(SHIZUKU_REQUEST_CODE)
                             if (!asked) {
@@ -335,7 +336,7 @@ fun BridgesScreen(onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 VSpace(6.dp)
-                OutlinedButton(
+                HubOutlinedButton(
                     onClick = {
                         if (busy != null) return@OutlinedButton
                         busy = "shizuku"

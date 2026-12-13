@@ -30,6 +30,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.ridmark.agentbridgehub.ui.components.HubTextButton
 import com.ridmark.agentbridgehub.AgentBridgeHubApplication
 import com.ridmark.agentbridgehub.core.skills.SkillStore
 import com.ridmark.agentbridgehub.data.AgentKey
@@ -78,7 +79,7 @@ fun SkillsScreen(onBack: () -> Unit) {
                 Icon(Icons.AutoMirrored.Filled.ArrowBack, contentDescription = "Назад")
             }
             Text("Навыки", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = { creating = true }) { Text("＋ Навык") }
+            HubTextButton(onClick = { creating = true }) { Text("＋ Навык") }
         }
         Text(
             "Навык — папка filesDir/skills/<id>/SKILL.md. Его текст уходит в системное сообщение " +
@@ -117,8 +118,8 @@ fun SkillsScreen(onBack: () -> Unit) {
                             color = MaterialTheme.colorScheme.primary
                         )
                         Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                            TextButton(onClick = { editor = skill }) { Text("Текст") }
-                            TextButton(onClick = { attachFor = skill }) { Text("Подключить") }
+                            HubTextButton(onClick = { editor = skill }) { Text("Текст") }
+                            HubTextButton(onClick = { attachFor = skill }) { Text("Подключить") }
                         }
                     }
                 }
@@ -200,11 +201,11 @@ private fun SkillEditDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = {
+            HubTextButton(onClick = {
                 if (id.isNotBlank() && body.isNotBlank()) onSave(id.trim(), body)
             }) { Text("Сохранить") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+        dismissButton = { HubTextButton(onClick = onDismiss) { Text("Отмена") } }
     )
 }
 
@@ -237,6 +238,6 @@ private fun AttachDialog(
                 }
             }
         },
-        confirmButton = { TextButton(onClick = onDismiss) { Text("Готово") } }
+        confirmButton = { HubTextButton(onClick = onDismiss) { Text("Готово") } }
     )
 }

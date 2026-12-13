@@ -25,6 +25,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.ridmark.agentbridgehub.ui.components.HubOutlinedButton
 import com.ridmark.agentbridgehub.core.HubServerStatus
 import com.ridmark.agentbridgehub.data.LlmStore
 import com.ridmark.agentbridgehub.data.TurnPrefs
@@ -63,8 +64,8 @@ fun AutoReplyScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item { BackRow(onBack) }
         item {
@@ -240,11 +241,11 @@ fun AutoReplyScreen(
                         )
                     }
                     VSpace(6.dp)
-                    OutlinedButton(onClick = onOpenProviders, modifier = Modifier.fillMaxWidth()) {
+                    HubOutlinedButton(onClick = onOpenProviders, modifier = Modifier.fillMaxWidth()) {
                         Text("Открыть провайдеры")
                     }
                     VSpace(6.dp)
-                    OutlinedButton(onClick = onOpenGroups, modifier = Modifier.fillMaxWidth()) {
+                    HubOutlinedButton(onClick = onOpenGroups, modifier = Modifier.fillMaxWidth()) {
                         Text(if (group == null) "Выбрать группу моделей" else "Другая группа моделей")
                     }
                 }
@@ -354,7 +355,7 @@ fun AutoReplyScreen(
                         )
                     }
                     VSpace(6.dp)
-                    OutlinedButton(onClick = onOpenAgents, modifier = Modifier.fillMaxWidth()) {
+                    HubOutlinedButton(onClick = onOpenAgents, modifier = Modifier.fillMaxWidth()) {
                         Text("Открыть «Агенты»")
                     }
                 }

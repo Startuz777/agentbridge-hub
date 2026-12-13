@@ -38,6 +38,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.ridmark.agentbridgehub.ui.components.HubTextButton
 import com.ridmark.agentbridgehub.AgentBridgeHubApplication
 import com.ridmark.agentbridgehub.core.Planner
 import com.ridmark.agentbridgehub.data.AgentKey
@@ -96,7 +97,7 @@ fun SchedulesScreen(onBack: () -> Unit) {
             if (message != null) {
                 Text(
                     message!!,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.primary
                 )
@@ -104,7 +105,7 @@ fun SchedulesScreen(onBack: () -> Unit) {
             Text(
                 "Служба хаба раз в минуту проверяет сроки: создаёт задачу на доске и отправляет " +
                     "агенту запрос. Без включённой службы расписания не срабатывают.",
-                modifier = Modifier.padding(horizontal = 16.dp),
+                modifier = Modifier.padding(horizontal = 12.dp),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
@@ -155,7 +156,7 @@ fun SchedulesScreen(onBack: () -> Unit) {
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
                             }
-                            TextButton(onClick = {
+                            HubTextButton(onClick = {
                                 PlannerPrefs.runNow(schedule.id)
                                 scope.launch {
                                     // tick() returns Unit, so the only honest signal is whether it
@@ -236,7 +237,7 @@ private fun ScheduleDialog(
             }
         },
         confirmButton = {
-            TextButton(
+            HubTextButton(
                 onClick = {
                     val minutes = every.toIntOrNull() ?: 30
                     onSave(agentId, prompt, minutes)
@@ -244,7 +245,7 @@ private fun ScheduleDialog(
                 enabled = agentId.isNotBlank() && prompt.isNotBlank()
             ) { Text("Создать") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Отмена") } }
+        dismissButton = { HubTextButton(onClick = onDismiss) { Text("Отмена") } }
     )
 }
 

@@ -25,6 +25,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
+import com.ridmark.agentbridgehub.ui.components.HubOutlinedButton
+import com.ridmark.agentbridgehub.ui.components.HubTextButton
 import com.ridmark.agentbridgehub.core.AutoResponder
 import com.ridmark.agentbridgehub.core.HubStorage
 import com.ridmark.agentbridgehub.data.AppDatabase
@@ -143,8 +145,8 @@ fun StorageScreen(
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item { BackRow(onBack) }
         item {
@@ -245,7 +247,7 @@ fun StorageScreen(
                                 modifier = Modifier.weight(1f)
                             )
                             if (row.isImage) {
-                                TextButton(
+                                HubTextButton(
                                     onClick = {
                                         busy = true
                                         scope.launch {
@@ -263,7 +265,7 @@ fun StorageScreen(
                                     enabled = !busy
                                 ) { Text("Текст") }
                             }
-                            TextButton(
+                            HubTextButton(
                                 onClick = {
                                     busy = true
                                     scope.launch {
@@ -284,7 +286,7 @@ fun StorageScreen(
                     }
                 }
                 VSpace(6.dp)
-                OutlinedButton(
+                HubOutlinedButton(
                     onClick = { pickFile.launch(arrayOf("*/*")) },
                     enabled = !busy,
                     modifier = Modifier.fillMaxWidth()
@@ -311,21 +313,21 @@ fun StorageScreen(
         }
 
         item {
-            OutlinedButton(
+            HubOutlinedButton(
                 onClick = { pending = StorageAction.MESSAGES },
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Очистить историю сообщений") }
         }
         item {
-            OutlinedButton(
+            HubOutlinedButton(
                 onClick = { pending = StorageAction.TASKS },
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth()
             ) { Text("Очистить задачи и журнал") }
         }
         item {
-            OutlinedButton(
+            HubOutlinedButton(
                 onClick = { pending = StorageAction.WIPE },
                 enabled = !busy,
                 modifier = Modifier.fillMaxWidth()
@@ -356,7 +358,7 @@ fun StorageScreen(
                 )
             },
             confirmButton = {
-                TextButton(onClick = { ocrText = null; ocrEmptyName = null }) { Text("Закрыть") }
+                HubTextButton(onClick = { ocrText = null; ocrEmptyName = null }) { Text("Закрыть") }
             }
         )
     }
@@ -373,7 +375,7 @@ fun StorageScreen(
                 )
             },
             confirmButton = {
-                TextButton(
+                HubTextButton(
                     onClick = {
                         pending = null
                         busy = true
@@ -404,7 +406,7 @@ fun StorageScreen(
                 ) { Text(action.confirm) }
             },
             dismissButton = {
-                TextButton(onClick = { pending = null }) { Text("Отмена") }
+                HubTextButton(onClick = { pending = null }) { Text("Отмена") }
             }
         )
     }

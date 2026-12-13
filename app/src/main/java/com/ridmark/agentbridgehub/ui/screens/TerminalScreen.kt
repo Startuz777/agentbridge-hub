@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -28,6 +29,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.ridmark.agentbridgehub.ui.components.HubTextButton
 import com.ridmark.agentbridgehub.bridges.SystemBridges
 import com.ridmark.agentbridgehub.core.tools.BackgroundShell
 import kotlinx.coroutines.delay
@@ -93,20 +95,20 @@ fun TerminalScreen(onBack: () -> Unit) {
                 title = { Text("Терминал") },
                 navigationIcon = { IconButton(onClick = onBack) { Text("‹") } },
                 actions = {
-                    TextButton(onClick = { output = "" }) { Text("Очистить") }
+                    HubTextButton(onClick = { output = "" }) { Text("Очистить") }
                 }
             )
         }
     ) { padding ->
-        Column(Modifier.fillMaxSize().padding(padding)) {
+        Column(Modifier.fillMaxSize().padding(padding).imePadding()) {
             Row(
                 Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                TextButton(onClick = { backend = "shizuku" }) {
+                HubTextButton(onClick = { backend = "shizuku" }) {
                     Text(if (backend == "shizuku") "• Shizuku (shell)" else "Shizuku (shell)")
                 }
-                TextButton(onClick = { backend = "termux" }) {
+                HubTextButton(onClick = { backend = "termux" }) {
                     Text(if (backend == "termux") "• Termux" else "Termux")
                 }
             }
@@ -126,7 +128,7 @@ fun TerminalScreen(onBack: () -> Unit) {
                     Text(if (running) "Выполняется…" else "Выполнить")
                 }
                 if (history.isNotEmpty()) {
-                    TextButton(onClick = {
+                    HubTextButton(onClick = {
                         line = history.first()
                     }) { Text("Повторить") }
                 }
@@ -162,11 +164,11 @@ fun TerminalScreen(onBack: () -> Unit) {
                                 fontFamily = FontFamily.Monospace,
                                 modifier = Modifier.weight(1f)
                             )
-                            TextButton(onClick = {
+                            HubTextButton(onClick = {
                                 output = BackgroundShell.logs(job.id, 6000).orEmpty()
                             }) { Text("лог") }
                             if (job.running) {
-                                TextButton(onClick = {
+                                HubTextButton(onClick = {
                                     BackgroundShell.stop(job.id)
                                     jobs = BackgroundShell.all()
                                 }) { Text("стоп") }

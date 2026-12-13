@@ -18,6 +18,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.ime
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
@@ -56,6 +57,8 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ridmark.agentbridgehub.ui.components.HubOutlinedButton
+import com.ridmark.agentbridgehub.ui.components.HubTextButton
 import com.ridmark.agentbridgehub.core.AgentEngines
 import com.ridmark.agentbridgehub.core.AgentGroups
 import com.ridmark.agentbridgehub.core.AutoResponder
@@ -259,10 +262,12 @@ fun ChatScreen(
         }
     }
 
-    // Keep the newest message visible as the conversation grows.
-    LaunchedEffect(messages.size, room, selectedAgent) {
+    // Держим в поле зрения последнее сообщение: новое сообщение, смена собеседника и открытая
+    // клавиатура одинаково требуют хвоста ленты. scrollToItem без анимации: анимация проигрывает
+    // гонку растущему списку и оставляет ленту на полпути.
+    LaunchedEffect(messages.size, lastMessageId, room, selectedAgent, imeVisible) {
         if (messages.isNotEmpty()) {
-            runCatching { listState.animateScrollToItem(messages.lastIndex) }
+            runCatching { listState.scrollToItem(messages.lastIndex) }
         }
     }
 
@@ -370,7 +375,7 @@ fun ChatScreen(
         }
     }
 
-    Column(modifier = Modifier.fillMaxSize()) {
+    Column(modifier = Modifier.fillMaxSize().imePadding()) {
         AgentFilterRow(
             agents = agents,
             // A room selection hides the agent selection: the two targets are exclusive.
@@ -456,17 +461,20 @@ fun ChatScreen(
         if (messages.isNotEmpty() && !imeVisible) {
             val spentTokens = messages.sumOf { it.totalTokens }
             Row(
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Text(
                     text = "Сообщений: ${messages.size} · токенов: " +
                         (if (spentTokens > 0) spentTokens.toString() else "не измерено"),
-                    style = MaterialTheme.typography.labelMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    modifier = Modifier.weight(1f)
                 )
                 if (room != null || !selectedAgent.isNullOrBlank()) {
-                    TextButton(
+                    HubTextButton(
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
                         onClick = {
                             // `room` is the group id of the opened room (or null).
                             val scopeGroup = room
@@ -484,31 +492,23 @@ fun ChatScreen(
                             }
                         }
                     ) {
-                        Text("Сжать", style = MaterialTheme.typography.labelMedium)
+                        Text("Сжать", style = MaterialTheme.typography.labelSmall)
                     }
                 }
-                Spacer(modifier = Modifier.weight(1f))
-                TextButton(onClick = { confirmClear = true }) {
+                HubTextButton(
+                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                    onClick = { confirmClear = true }
+                ) {
                     Text(
                         text = if (room == null && selectedAgent.isNullOrBlank()) {
                             "Очистить всё"
                         } else {
-                            "Очистить историю"
+                            "Очистить"
                         },
-                        style = MaterialTheme.typography.labelMedium
+                        style = MaterialTheme.typography.labelSmall
                     )
                 }
             }
-            // «Сколько памяти занято» is answered honestly: the stored history is not what the
-            // model sees, so a long chat is not a problem. Only the last HISTORY_LIMIT messages
-            // are ever sent, which is why the line says so instead of leaving the number bare.
-            Text(
-                text = "Модели отправляются только последние ${AutoResponder.HISTORY_LIMIT} " +
-                    "сообщений — от размера истории цена ответа не растёт.",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp)
-            )
         }
 
         Box(modifier = Modifier.weight(1f).fillMaxWidth()) {
@@ -541,9 +541,15 @@ fun ChatScreen(
                                 statusLine = "Синтез речи недоступен на этом телефоне."
                             }
                         }
-                        // In a room the sender matters, so bubbles are always labelled there.
+                        // В комнате важен автор: подпись берём из имени агента, а не из id.
+                        val senderName = members.firstOrNull { it.agentId == message.sender }
+                            ?.displayName?.takeIf { it.isNotBlank() }
+                            ?: agents.firstOrNull { it.agentId == message.sender }
+                                ?.displayName?.takeIf { it.isNotBlank() }
+                            ?: ""
                         MessageBubble(
                             message = message,
+                            senderName = senderName,
                             showAgent = room != null || selectedAgent.isNullOrBlank(),
                             onSpeak = if (ttsMode == VoicePrefs.TTS_OFF) null else speakAction,
                             decision = decisions[message.id],
@@ -572,42 +578,39 @@ fun ChatScreen(
             }
         }
 
-        // A running tool is the most useful line there is: «вызывает fs.write» beats «отвечает…».
-        val activityLine = activity?.takeIf { it.agentId == selectedAgent }?.text
-        (activityLine ?: responderText(responderState, selectedAgent, room))?.let { line ->
+        // Одна компактная строка вместо четырёх: что происходит сейчас или чем закончилось
+        // последнее действие. Всё длинное живёт в журнале, а не поверх ленты сообщений.
+        val liveLine = activity?.takeIf { it.agentId == selectedAgent }?.text
+            ?: responderText(responderState, selectedAgent, room)
+        val strip = liveLine ?: statusLine
+        strip?.let { line ->
+            val color = when {
+                liveLine != null && (responderState is AutoResponder.State.Failed ||
+                    responderState is AutoResponder.State.RoomFailed) -> HubColors.Error
+                liveLine != null -> HubColors.Warning
+                statusIsError -> HubColors.Error
+                else -> HubColors.Success
+            }
             Text(
                 text = line,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (responderState is AutoResponder.State.Failed ||
-                    responderState is AutoResponder.State.RoomFailed
-                ) HubColors.Error else HubColors.Warning,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)
+                style = MaterialTheme.typography.labelMedium,
+                color = color,
+                maxLines = 2,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
             )
         }
-
-        statusLine?.let { line ->
-            Text(
-                text = line,
-                style = MaterialTheme.typography.bodySmall,
-                color = if (statusIsError) HubColors.Error else HubColors.Success,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 4.dp)
-            )
-        }
-
-        deliveryLine?.let { line ->
+        val deliveryStrip = deliveryLine
+            ?: roomDeliveryLines.firstOrNull()?.let { "· $it" }
+            ?: (if (roomDeliveryLines.size > 1) "· остальные участники — см. журнал" else null)
+        deliveryStrip?.let { line ->
             Text(
                 text = line,
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp)
-            )
-        }
-        roomDeliveryLines.forEach { line ->
-            Text(
-                text = "· $line",
-                style = MaterialTheme.typography.labelSmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 1.dp)
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
             )
         }
 
@@ -640,14 +643,14 @@ fun ChatScreen(
                     color = HubColors.Warning,
                     modifier = Modifier.weight(1f)
                 )
-                TextButton(onClick = {
+                HubTextButton(onClick = {
                     statusLine = if (ApprovalGate.approve(item.id)) {
                         "Подтверждено: ${item.tool}"
                     } else {
                         "Подтверждение истекло: ${item.tool}"
                     }
                 }) { Text("Одобрить") }
-                TextButton(onClick = {
+                HubTextButton(onClick = {
                     statusLine = if (ApprovalGate.deny(item.id)) {
                         "Отклонено: ${item.tool}"
                     } else {
@@ -723,7 +726,7 @@ fun ChatScreen(
                 )
             },
             confirmButton = {
-                TextButton(
+                HubTextButton(
                     onClick = {
                         confirmClear = false
                         scope.launch {
@@ -749,7 +752,7 @@ fun ChatScreen(
                 ) { Text("Удалить") }
             },
             dismissButton = {
-                TextButton(onClick = { confirmClear = false }) { Text("Отмена") }
+                HubTextButton(onClick = { confirmClear = false }) { Text("Отмена") }
             }
         )
     }
@@ -864,6 +867,7 @@ private fun RoomFilterRow(
 @Composable
 private fun MessageBubble(
     message: Message,
+    senderName: String = "",
     showAgent: Boolean,
     decision: String? = null,
     onDecide: ((String) -> Unit)? = null,
@@ -887,8 +891,10 @@ private fun MessageBubble(
             Row(verticalAlignment = Alignment.CenterVertically) {
                 Text(
                     text = when {
-                        outgoing && message.groupId.isNotBlank() -> "хаб → комната"
-                        outgoing -> "хаб → ${message.taskId.removePrefix("task-")}"
+                        // Подпись — имя из карточки агента, а не технический agent-…: иначе в
+                        // комнате не понять, кто именно ответил.
+                        outgoing -> "Вы"
+                        senderName.isNotBlank() -> senderName
                         showAgent -> message.sender
                         else -> "агент"
                     },
@@ -982,7 +988,7 @@ private fun ComposerRow(
         modifier = Modifier
             .fillMaxWidth()
             .background(MaterialTheme.colorScheme.surface)
-            .padding(horizontal = 12.dp, vertical = 8.dp)
+            .padding(horizontal = 10.dp, vertical = 4.dp)
     ) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             OutlinedTextField(
@@ -994,7 +1000,7 @@ private fun ComposerRow(
                 placeholder = { Text(hint ?: "Сообщение агенту…") }
             )
             if (onVoice != null) {
-                TextButton(onClick = onVoice, enabled = enabled && !sending) {
+                HubTextButton(onClick = onVoice, enabled = enabled && !sending) {
                     Text("🎤", style = MaterialTheme.typography.titleMedium)
                 }
             }
@@ -1011,11 +1017,14 @@ private fun ComposerRow(
                 )
             }
         }
-        Text(
-            text = if (sending) "Отправка…" else "Доставка: long-polling / SSE (порт 8080)",
-            style = MaterialTheme.typography.labelSmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant
-        )
+        if (sending) {
+            Text(
+                text = "Отправка…",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(start = 2.dp)
+            )
+        }
     }
 }
 
@@ -1064,10 +1073,8 @@ private fun RoomPanel(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "$roomId · участников: ${members.size} · токенов: $roomTokens · " +
-                        "модератор — человек",
-                        style = MaterialTheme.typography.bodySmall,
-                        fontFamily = FontFamily.Monospace,
+                        text = "участников: ${members.size} · токенов: $roomTokens · модератор — человек",
+                        style = MaterialTheme.typography.labelSmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
                 }
@@ -1166,15 +1173,15 @@ private fun RoomPanel(
                     color = if (stopped) HubColors.Warning else MaterialTheme.colorScheme.onSurfaceVariant
                 )
                 VSpace(6.dp)
-                OutlinedButton(onClick = onTogglePause, modifier = Modifier.fillMaxWidth()) {
+                HubOutlinedButton(onClick = onTogglePause, modifier = Modifier.fillMaxWidth()) {
                     Text(if (paused) "▶ Продолжить комнату" else "⏸ Пауза комнаты")
                 }
                 if (stopped) {
-                    OutlinedButton(onClick = onResume, modifier = Modifier.fillMaxWidth()) {
+                    HubOutlinedButton(onClick = onResume, modifier = Modifier.fillMaxWidth()) {
                         Text("Возобновить агентов")
                     }
                 } else {
-                    OutlinedButton(onClick = onStopAll, modifier = Modifier.fillMaxWidth()) {
+                    HubOutlinedButton(onClick = onStopAll, modifier = Modifier.fillMaxWidth()) {
                         Text("СТОП ВСЁ — остановить агентов во всех комнатах")
                     }
                 }

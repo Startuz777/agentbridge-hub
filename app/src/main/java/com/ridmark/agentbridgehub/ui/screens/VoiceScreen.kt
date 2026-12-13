@@ -21,6 +21,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.ridmark.agentbridgehub.ui.components.HubOutlinedButton
 import com.ridmark.agentbridgehub.data.VoicePrefs
 import com.ridmark.agentbridgehub.ui.components.BackRow
 import com.ridmark.agentbridgehub.ui.components.InfoCard
@@ -51,8 +52,8 @@ fun VoiceScreen(onBack: () -> Unit) {
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item { BackRow(onBack) }
         item {
@@ -162,7 +163,7 @@ fun VoiceScreen(onBack: () -> Unit) {
                 VSpace(4.dp)
                 KeyValueRow("Движок готов", if (VoiceEngine.isReady()) "да" else "ещё нет / недоступен")
                 VSpace(6.dp)
-                OutlinedButton(
+                HubOutlinedButton(
                     onClick = {
                         val spoken = VoiceEngine.speak("Проверка синтеза речи. Хаб на связи.")
                         report(
@@ -177,7 +178,7 @@ fun VoiceScreen(onBack: () -> Unit) {
                     modifier = Modifier.fillMaxWidth()
                 ) { Text("Проверить синтез") }
                 VSpace(4.dp)
-                OutlinedButton(
+                HubOutlinedButton(
                     onClick = {
                         VoiceEngine.stop()
                         report(true, "Озвучка остановлена.")

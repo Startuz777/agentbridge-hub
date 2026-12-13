@@ -19,6 +19,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import com.ridmark.agentbridgehub.ui.components.HubOutlinedButton
 import com.ridmark.agentbridgehub.core.HubServerStatus
 import com.ridmark.agentbridgehub.core.OrchestratorBridge
 import com.ridmark.agentbridgehub.data.AgentKey
@@ -60,8 +61,8 @@ fun HubOverviewScreen(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(12.dp)
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
             ServerCard(
@@ -73,7 +74,7 @@ fun HubOverviewScreen(
         }
 
         item {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 CounterTile(
                     modifier = Modifier.weight(1f),
                     value = agentCount,
@@ -170,7 +171,7 @@ private fun ServerCard(
             ) {
                 Text("Запустить")
             }
-            OutlinedButton(onClick = onStop, enabled = status.running) {
+            HubOutlinedButton(onClick = onStop, enabled = status.running) {
                 Text("Остановить")
             }
         }

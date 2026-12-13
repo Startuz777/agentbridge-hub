@@ -20,6 +20,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
+import com.ridmark.agentbridgehub.ui.components.HubTextButton
 import com.ridmark.agentbridgehub.BuildConfig
 import com.ridmark.agentbridgehub.core.HubServerStatus
 import com.ridmark.agentbridgehub.data.LlmStore
@@ -111,7 +112,7 @@ fun SettingsMenuScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { networkDialog = false }) { Text("Закрыть") }
+                HubTextButton(onClick = { networkDialog = false }) { Text("Закрыть") }
             }
         )
     }
@@ -133,15 +134,15 @@ fun SettingsMenuScreen(
                 }
             },
             confirmButton = {
-                TextButton(onClick = { themeDialog = false }) { Text("Закрыть") }
+                HubTextButton(onClick = { themeDialog = false }) { Text("Закрыть") }
             }
         )
     }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(16.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp)
+        contentPadding = PaddingValues(12.dp),
+        verticalArrangement = Arrangement.spacedBy(8.dp)
     ) {
         item {
             Column {

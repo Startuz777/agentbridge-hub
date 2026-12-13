@@ -36,6 +36,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import com.ridmark.agentbridgehub.ui.components.HubTextButton
 import com.ridmark.agentbridgehub.data.AgentKey
 import com.ridmark.agentbridgehub.core.tasks.TaskService
 import com.ridmark.agentbridgehub.core.tasks.TaskStatuses
@@ -188,7 +189,7 @@ fun KanbanScreen(onBack: () -> Unit) {
             TopAppBar(
                 title = { Text("Доска задач") },
                 navigationIcon = { IconButton(onClick = onBack) { Text("‹") } },
-                actions = { TextButton(onClick = { creating = true }) { Text("＋ Задача") } }
+                actions = { HubTextButton(onClick = { creating = true }) { Text("＋ Задача") } }
             )
         }
     ) { padding ->
@@ -197,7 +198,7 @@ fun KanbanScreen(onBack: () -> Unit) {
                 Text(
                     it,
                     style = MaterialTheme.typography.bodySmall,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 6.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                 )
             }
             if (tasks.isEmpty()) {
@@ -416,28 +417,28 @@ private fun TaskCard(
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     when (status) {
                         TaskStatuses.DRAFT, TaskStatuses.ASSIGNED ->
-                            TextButton(onClick = { onAction("claim") }) { Text("Взять") }
+                            HubTextButton(onClick = { onAction("claim") }) { Text("Взять") }
                         TaskStatuses.ACCEPTED ->
-                            TextButton(onClick = { onAction("start") }) { Text("В работу") }
+                            HubTextButton(onClick = { onAction("start") }) { Text("В работу") }
                         TaskStatuses.IN_PROGRESS ->
-                            TextButton(onClick = { onAction("report") }) { Text("Отчёт") }
+                            HubTextButton(onClick = { onAction("report") }) { Text("Отчёт") }
                         TaskStatuses.REPORT, TaskStatuses.REVIEW -> {
-                            TextButton(onClick = { onAction("accept") }) { Text("Принять") }
-                            TextButton(onClick = { onAction("changes") }) { Text("Правки") }
+                            HubTextButton(onClick = { onAction("accept") }) { Text("Принять") }
+                            HubTextButton(onClick = { onAction("changes") }) { Text("Правки") }
                         }
                         else -> Unit
                     }
-                    TextButton(onClick = onEdit) { Text("Изменить") }
+                    HubTextButton(onClick = onEdit) { Text("Изменить") }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     if (status != TaskStatuses.IN_PROGRESS && status != TaskStatuses.DONE) {
-                        TextButton(onClick = { onMove(TaskStatuses.IN_PROGRESS) }) { Text("в работу") }
+                        HubTextButton(onClick = { onMove(TaskStatuses.IN_PROGRESS) }) { Text("в работу") }
                     }
                     if (status != TaskStatuses.DONE) {
-                        TextButton(onClick = { onMove(TaskStatuses.DONE) }) { Text("готово") }
+                        HubTextButton(onClick = { onMove(TaskStatuses.DONE) }) { Text("готово") }
                     }
                     if (status != TaskStatuses.FAILED) {
-                        TextButton(onClick = { onMove(TaskStatuses.FAILED) }) { Text("сбой") }
+                        HubTextButton(onClick = { onMove(TaskStatuses.FAILED) }) { Text("сбой") }
                     }
                 }
                 report?.let { r ->
@@ -504,16 +505,16 @@ private fun TaskDialog(
                 )
                 Text("Кто отвечает", style = MaterialTheme.typography.labelSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    TextButton(onClick = { assignee = "" }) {
+                    HubTextButton(onClick = { assignee = "" }) {
                         Text(if (assignee.isEmpty()) "• не назначен" else "не назначен")
                     }
-                    TextButton(onClick = { assignee = "human" }) {
+                    HubTextButton(onClick = { assignee = "human" }) {
                         Text(if (assignee == "human") "• человек" else "человек")
                     }
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     agents.take(3).forEach { agent ->
-                        TextButton(onClick = {
+                        HubTextButton(onClick = {
                             assignee = agent.agentId
                         }) {
                             val name = agent.displayName.ifBlank { agent.agentId }
@@ -531,7 +532,7 @@ private fun TaskDialog(
                 Text("Приоритет", style = MaterialTheme.typography.labelSmall)
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
                     PRIORITIES.forEach { (value, label) ->
-                        TextButton(onClick = { priority = value }) {
+                        HubTextButton(onClick = { priority = value }) {
                             Text(if (priority == value) "• $label" else label)
                         }
                     }
@@ -550,7 +551,7 @@ private fun TaskDialog(
             }
         },
         confirmButton = {
-            TextButton(onClick = {
+            HubTextButton(onClick = {
                 val due = dueText.trim().let { text ->
                     if (text.isEmpty()) {
                         null
@@ -568,7 +569,7 @@ private fun TaskDialog(
             }) { Text("Сохранить") }
         },
         dismissButton = {
-            TextButton(onClick = onDismiss) { Text("Отмена") }
+            HubTextButton(onClick = onDismiss) { Text("Отмена") }
         }
     )
 }

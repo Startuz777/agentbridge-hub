@@ -34,6 +34,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import androidx.core.content.FileProvider
+import com.ridmark.agentbridgehub.ui.components.HubOutlinedButton
+import com.ridmark.agentbridgehub.ui.components.HubTextButton
 import com.ridmark.agentbridgehub.core.Backup
 import com.ridmark.agentbridgehub.data.AppDatabase
 import java.io.File
@@ -108,7 +110,7 @@ fun BackupScreen(database: AppDatabase, onBack: () -> Unit) {
                 )
             },
             confirmButton = {
-                TextButton(onClick = {
+                HubTextButton(onClick = {
                     val file = target
                     confirmRestore = null
                     confirmImport = null
@@ -125,13 +127,13 @@ fun BackupScreen(database: AppDatabase, onBack: () -> Unit) {
                     }
                 }) { Text("Восстановить") }
             },
-            dismissButton = { TextButton(onClick = { confirmRestore = null; confirmImport = null }) { Text("Отмена") } }
+            dismissButton = { HubTextButton(onClick = { confirmRestore = null; confirmImport = null }) { Text("Отмена") } }
         )
     }
 
     Scaffold(topBar = { TopAppBar(title = { Text("Резервная копия") }) }) { pad ->
         Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 12.dp)) {
-            TextButton(onClick = onBack, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
+            HubTextButton(onClick = onBack, contentPadding = androidx.compose.foundation.layout.PaddingValues(0.dp)) {
                 Text("‹ Назад")
             }
             Text(
@@ -142,7 +144,7 @@ fun BackupScreen(database: AppDatabase, onBack: () -> Unit) {
                 modifier = Modifier.padding(bottom = 8.dp)
             )
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                OutlinedButton(
+                HubOutlinedButton(
                     enabled = !busy,
                     onClick = {
                         scope.launch {
@@ -167,7 +169,7 @@ fun BackupScreen(database: AppDatabase, onBack: () -> Unit) {
                         }
                     }
                 ) { Text("Создать копию") }
-                OutlinedButton(enabled = !busy, onClick = { picker.launch(arrayOf("application/zip", "*/*")) }) {
+                HubOutlinedButton(enabled = !busy, onClick = { picker.launch(arrayOf("application/zip", "*/*")) }) {
                     Text("Восстановить из файла")
                 }
             }
@@ -177,7 +179,7 @@ fun BackupScreen(database: AppDatabase, onBack: () -> Unit) {
                     color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(top = 6.dp)
                 )
-                OutlinedButton(onClick = { restartApp(context) }, modifier = Modifier.padding(top = 4.dp)) {
+                HubOutlinedButton(onClick = { restartApp(context) }, modifier = Modifier.padding(top = 4.dp)) {
                     Text("Перезапустить сейчас")
                 }
             }
@@ -204,9 +206,9 @@ fun BackupScreen(database: AppDatabase, onBack: () -> Unit) {
                                     horizontalArrangement = Arrangement.spacedBy(4.dp),
                                     modifier = Modifier.padding(top = 6.dp)
                                 ) {
-                                    TextButton(onClick = { shareFile(context, file) }) { Text("Поделиться") }
-                                    TextButton(onClick = { confirmRestore = file }) { Text("Восстановить") }
-                                    TextButton(onClick = { file.delete(); backups = listBackups(context) }) { Text("Удалить") }
+                                    HubTextButton(onClick = { shareFile(context, file) }) { Text("Поделиться") }
+                                    HubTextButton(onClick = { confirmRestore = file }) { Text("Восстановить") }
+                                    HubTextButton(onClick = { file.delete(); backups = listBackups(context) }) { Text("Удалить") }
                                 }
                             }
                         }

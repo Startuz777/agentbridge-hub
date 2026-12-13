@@ -6,15 +6,18 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.activity.compose.BackHandler
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
@@ -32,6 +35,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
+import com.ridmark.agentbridgehub.ui.components.HubTextButton
 import com.ridmark.agentbridgehub.core.tools.Workspace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -49,6 +53,8 @@ import java.io.File
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun WorkspaceScreen(onBack: () -> Unit) {
+    // Системный жест «назад» обязан возвращать в настройки, а не закрывать приложение.
+    BackHandler { onBack() }
     var path by remember { mutableStateOf("") }
     var entries by remember { mutableStateOf<List<Entry>>(emptyList()) }
     var opened by remember { mutableStateOf<File?>(null) }
@@ -86,9 +92,17 @@ fun WorkspaceScreen(onBack: () -> Unit) {
     }
 
     Scaffold(topBar = {
-        TopAppBar(title = { Text("Рабочее пространство") })
+        TopAppBar(
+                title = { Text("Рабочее пространство") },
+                navigationIcon = {
+                    // Кнопка «назад» видна всегда, а не только в конце прокрутки.
+                    IconButton(onClick = onBack) {
+                        Text("‹", style = MaterialTheme.typography.titleLarge)
+                    }
+                }
+            )
     }) { pad ->
-        Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 12.dp)) {
+        Column(Modifier.fillMaxSize().padding(pad).padding(horizontal = 12.dp).imePadding()) {
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
                 Text(
                     "/${path}",
@@ -96,21 +110,21 @@ fun WorkspaceScreen(onBack: () -> Unit) {
                     fontFamily = FontFamily.Monospace,
                     modifier = Modifier.weight(1f).padding(vertical = 8.dp)
                 )
-                TextButton(onClick = {
+                HubTextButton(onClick = {
                     opened = null
                     editing = false
                     val parent = path.substringBeforeLast('/', "")
                     path = parent
                 }) { Text("Вверх") }
-                TextButton(onClick = { refresh++ }) { Text("Обновить") }
+                HubTextButton(onClick = { refresh++ }) { Text("Обновить") }
             }
             Row(horizontalArrangement = Arrangement.spacedBy(6.dp), modifier = Modifier.fillMaxWidth()) {
-                TextButton(onClick = { opened = null; path = "" }) { Text("В корень") }
-                TextButton(onClick = {
+                HubTextButton(onClick = { opened = null; path = "" }) { Text("В корень") }
+                HubTextButton(onClick = {
                     draftName = ""
                     newFile = true
                 }) { Text("＋ Файл") }
-                TextButton(onClick = {
+                HubTextButton(onClick = {
                     draftName = ""
                     newFolder = true
                 }) { Text("＋ Папка") }
@@ -127,7 +141,7 @@ fun WorkspaceScreen(onBack: () -> Unit) {
                     Text(
                         "Папка пуста. Сюда пишет агент через fs.write — файлы видны и ему, и вам.",
                         style = MaterialTheme.typography.bodySmall,
-                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 12.dp)
                     )
                 }
                 LazyColumn(verticalArrangement = Arrangement.spacedBy(2.dp)) {
@@ -158,7 +172,7 @@ fun WorkspaceScreen(onBack: () -> Unit) {
                                 }
                                 // Deleting is a human action here and a HIGH-risk tool for an
                                 // agent: both ask first, so a stray tap cannot wipe a project.
-                                TextButton(onClick = { pendingDelete = entry }) { Text("🗑") }
+                                HubTextButton(onClick = { pendingDelete = entry }) { Text("🗑") }
                             }
                         }
                     }
@@ -176,11 +190,11 @@ fun WorkspaceScreen(onBack: () -> Unit) {
                         label = { Text("содержимое файла") }
                     )
                     Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        TextButton(onClick = {
+                        HubTextButton(onClick = {
                             editing = false
                             draft = openedText
                         }) { Text("Отмена") }
-                        TextButton(onClick = {
+                        HubTextButton(onClick = {
                             val rel = relativeOf(file)
                             val content = draft
                             mutate { Workspace.write(rel, content) }
@@ -202,8 +216,8 @@ fun WorkspaceScreen(onBack: () -> Unit) {
                         }
                     }
                     Row {
-                        TextButton(onClick = { opened = null }) { Text("Закрыть") }
-                        TextButton(onClick = {
+                        HubTextButton(onClick = { opened = null }) { Text("Закрыть") }
+                        HubTextButton(onClick = {
                             draft = openedText
                             editing = true
                         }) { Text("Изменить") }
@@ -235,7 +249,7 @@ fun WorkspaceScreen(onBack: () -> Unit) {
                 }
             },
             confirmButton = {
-                TextButton(onClick = {
+                HubTextButton(onClick = {
                     val name = draftName.trim()
                     val rel = if (path.isEmpty()) name else "$path/$name"
                     val isFolder = folder
@@ -247,7 +261,7 @@ fun WorkspaceScreen(onBack: () -> Unit) {
                 }) { Text("Создать") }
             },
             dismissButton = {
-                TextButton(onClick = { newFile = false; newFolder = false }) { Text("Отмена") }
+                HubTextButton(onClick = { newFile = false; newFolder = false }) { Text("Отмена") }
             }
         )
     }
@@ -262,13 +276,13 @@ fun WorkspaceScreen(onBack: () -> Unit) {
                 Text("$rel будет удалён без корзины. Это действие увидит и агент.")
             },
             confirmButton = {
-                TextButton(onClick = {
+                HubTextButton(onClick = {
                     pendingDelete = null
                     mutate { Workspace.delete(rel) }
                 }) { Text("Удалить") }
             },
             dismissButton = {
-                TextButton(onClick = { pendingDelete = null }) { Text("Отмена") }
+                HubTextButton(onClick = { pendingDelete = null }) { Text("Отмена") }
             }
         )
     }
