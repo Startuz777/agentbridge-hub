@@ -201,7 +201,7 @@ private fun ScheduleDialog(
     onDismiss: () -> Unit,
     onSave: (String, String, Int) -> Unit
 ) {
-    var agentId by remember { mutableStateOf(agents.firstOrNull()?.agentKey ?: "") }
+    var agentId by remember { mutableStateOf(agents.firstOrNull()?.agentId ?: "") }
     var prompt by remember { mutableStateOf("") }
     var every by remember { mutableStateOf("30") }
 
@@ -214,9 +214,9 @@ private fun ScheduleDialog(
                 Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     agents.take(3).forEach { agent ->
                         FilterChip(
-                            selected = agent.agentKey == agentId,
-                            onClick = { agentId = agent.agentKey },
-                            label = { Text(agent.agentKey.take(12)) }
+                            selected = agent.agentId == agentId,
+                            onClick = { agentId = agent.agentId },
+                            label = { Text(agent.agentId.take(12)) }
                         )
                     }
                     if (agents.isEmpty()) Text("нет агентов", style = MaterialTheme.typography.labelSmall)
