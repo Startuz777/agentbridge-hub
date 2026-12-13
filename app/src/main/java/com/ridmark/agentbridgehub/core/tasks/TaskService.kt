@@ -201,8 +201,12 @@ object TaskService {
     suspend fun claim(taskId: String, actor: String): Result<Task> {
         var task = byId(taskId) ?: return Result.failure(IllegalStateException("нет задачи $taskId"))
         val steps = when (TaskStatuses.canonical(task.status)) {
-            TaskStatuses.DRAFT -> listOf(TaskStatuses.ASSIGNED, TaskStatuses.ACCEPTED)
-            TaskStatuses.ASSIGNED -> listOf(TaskStatuses.ACCEPTED)
+            // «Взять» ведёт до рабочего состояния: иначе исполнитель остаётся в «принята» и не
+            // может ни сдать отчёт, ни начать работу без второго шага.
+            TaskStatuses.DRAFT ->
+                listOf(TaskStatuses.ASSIGNED, TaskStatuses.ACCEPTED, TaskStatuses.IN_PROGRESS)
+            TaskStatuses.ASSIGNED ->
+                listOf(TaskStatuses.ACCEPTED, TaskStatuses.IN_PROGRESS)
             TaskStatuses.ACCEPTED -> listOf(TaskStatuses.IN_PROGRESS)
             TaskStatuses.IN_PROGRESS -> emptyList()
             else -> return Result.failure(
