@@ -153,6 +153,7 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
             get("/sse") { call.sse() }
             get("/messages") { call.listMessages() }
             post("/messages") { call.postMessage() }
+            post("/ack") { call.ackMessages() }
             get("/memory") { call.getMemory() }
             post("/memory") { call.postMemory() }
             post("/register") { call.register() }
@@ -176,6 +177,8 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
                 get("/sse") { call.sse() }
                 get("/messages") { call.listMessages() }
                 post("/messages") { call.postMessage() }
+                post("/ack") { call.ackMessages() }
+            post("/ack") { call.ackMessages() }
                 get("/memory") { call.getMemory() }
                 post("/memory") { call.postMemory() }
                 post("/register") { call.register() }
@@ -513,6 +516,38 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
         val mime = runCatching { request.contentType().toString() }.getOrNull()
             ?.takeIf { it.isNotBlank() && it != "application/octet-stream" }
         respondHub(bridge.saveFile(request.queryParameters["name"] ?: request.headers["X-File-Name"], mime, bytes))
+    }
+
+
+    /**
+     * `POST /ack?key=<agentKey>` — «I have actually read these messages» (§7 «прочитано»).
+     *
+     * One endpoint for one or many ids, so a polling client can ack whatever it just took without
+     * a request per message. The agent's own key decides which rows may be touched: an ack for a
+     * message addressed to another agent is never silently applied, it is reported as `skipped`.
+     * Body: `{"ids":[12,13]}` or `{"id":12}`; a missing body is an error, not an empty success.
+     */
+    private suspend fun ApplicationCall.ackMessages() {
+        // Same auth path as every other agent route (path segment or `?key=`, Bearer accepted).
+        val ok = authorized(autoRegister = false) ?: return
+        val bridge = requireBridge() ?: return
+        val raw = runCatching {
+            receiveStream().use { it.readBytes().toString(Charsets.UTF_8) }
+        }.getOrNull()
+        val ids = Regex("\\d+")
+            .findAll(raw.orEmpty())
+            .mapNotNull { it.value.toLongOrNull() }
+            .toList()
+        if (ids.isEmpty()) {
+            respondText(
+                HubJson.error("missing_ids", "send {\"ids\":[1,2]} with at least one message id"),
+                ContentType.Application.Json,
+                HttpStatusCode.BadRequest
+            )
+            return
+        }
+        val result = bridge.markRead(ok.agentKey, ids)
+        respondHub(result)
     }
 
     /**

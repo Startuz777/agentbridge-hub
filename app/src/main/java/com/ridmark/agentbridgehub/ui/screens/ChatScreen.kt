@@ -793,6 +793,16 @@ private fun MessageBubble(
                     style = MaterialTheme.typography.labelSmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
+                // §7: only an explicit agent ack puts this here; a merely delivered message
+                // keeps no badge, so «прочитано» never becomes a guess.
+                message.readAt?.let { readAt ->
+                    Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = "✓✓ прочитано ${formatShortTimestamp(java.time.Instant.ofEpochMilli(readAt))}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                }
             }
             Spacer(modifier = Modifier.height(3.dp))
             Text(

@@ -73,7 +73,15 @@ data class Message(
      * Archived rows are never deleted: the journal stays complete, the chat and the model just
      * stop reading them. This is the `is_archived` column the brief asked for.
      */
-    val isArchived: Boolean = false
+    val isArchived: Boolean = false,
+    /**
+     * When the receiving external agent explicitly confirmed it read this message
+     * (`POST /messages/{id}/ack`), epoch millis — `null` while it only knows the message exists.
+     *
+     * "Delivered" and "read" are different facts and the hub used to blur them; an agent that never
+     * acks simply keeps `null`, and the chat then says «забрано», not «прочитано».
+     */
+    val readAt: Long? = null
 )
 
 /**

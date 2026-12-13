@@ -63,7 +63,7 @@ import java.time.Instant
         BridgeConfig::class,
         AppSettings::class
     ],
-    version = 13,
+    version = 14,
     exportSchema = false
 )
 @TypeConverters(InstantConverter::class)
@@ -103,7 +103,8 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_9_10,
                     MIGRATION_10_11,
                     MIGRATION_11_12,
-                    MIGRATION_12_13
+                    MIGRATION_12_13,
+                    MIGRATION_13_14
                 )
                 // NOTE: no fallbackToDestructiveMigration on purpose. It silently wiped the whole
                 // database once, when a migration existed but was not registered above: Room found
@@ -284,6 +285,18 @@ abstract class AppDatabase : RoomDatabase() {
          * Existing rows keep `ocrDone = 0`, so an update never claims text that was never
          * recognised; the vault runs OCR lazily on the next read of an image instead.
          */
+        /**
+         * Schema 13 -> 14: an explicit «прочитано» timestamp per message (§7).
+         *
+         * NULL for every existing row: the hub never asked for an ack before, so it must not
+         * pretend any old message was read.
+         */
+        val MIGRATION_13_14: Migration = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE messages ADD COLUMN readAt INTEGER")
+            }
+        }
+
         val MIGRATION_12_13: Migration = object : Migration(12, 13) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE attached_files ADD COLUMN extractedText TEXT")
@@ -485,6 +498,10 @@ interface MessageDao {
             "ORDER BY timestamp DESC, id DESC LIMIT :limit"
     )
     suspend fun getByTaskIdAndGroups(taskId: String, groupIds: List<String>, limit: Int): List<Message>
+
+    /** Agent ack: «this message was actually read at [at]». Idempotent — the first ack wins. */
+    @Query("UPDATE messages SET readAt = :at WHERE id = :id AND readAt IS NULL")
+    suspend fun markRead(id: Long, at: Long): Int
 
     /** One message by its row id — used by the decision endpoint, which approves a message. */
     @Query("SELECT * FROM messages WHERE id = :id")

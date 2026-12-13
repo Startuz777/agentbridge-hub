@@ -1612,6 +1612,51 @@ class OrchestratorBridge(private val db: AppDatabase) {
     // ------------------------------------------------------------------- files
 
     /**
+     * §7 «прочитано»: records that [agentKey] actually read the given messages.
+     *
+     * A message is only marked when it really belongs to this agent — its own 1-on-1 thread
+     * (`task-<agentKey>`) or a room the agent is a member of. Anything else is counted as
+     * `skipped` instead of being silently accepted, so a client cannot mark another agent's
+     * inbox as read. The first ack wins: [com.ridmark.agentbridgehub.data.MessageDao.markRead]
+     * only touches rows with `readAt IS NULL`, so a re-sent ack does not rewrite history.
+     */
+    suspend fun markRead(agentKey: String, ids: List<Long>): HubResult {
+        if (ids.isEmpty()) {
+            return HubResult.badRequest(HubJson.error("missing_ids", "at least one message id is required"))
+        }
+        val ownThread = "task-$agentKey"
+        val roomPrefix = "room-"
+        val at = System.currentTimeMillis()
+        var marked = 0
+        var skipped = 0
+        var missing = 0
+        ids.distinct().take(200).forEach { id ->
+            val row = runCatching { db.messageDao().byId(id) }.getOrNull()
+            if (row == null) {
+                missing++
+                return@forEach
+            }
+            val mine = row.taskId == ownThread ||
+                (row.sender == agentKey) ||
+                (row.taskId.startsWith(roomPrefix) && runCatching {
+                    db.agentGroupDao().member(row.taskId.removePrefix(roomPrefix), agentKey) != null
+                }.getOrDefault(false))
+            if (!mine) {
+                skipped++
+                return@forEach
+            }
+            val touched = runCatching { db.messageDao().markRead(id, at) }.getOrDefault(0)
+            if (touched > 0) marked++
+        }
+        if (marked > 0) {
+            HubLog.info("agent", "${agentKey}: отмечено прочитанным $marked сообщ.")
+        }
+        val json = "{\"marked\":" + marked + ",\"skipped\":" + skipped +
+            ",\"missing\":" + missing + ",\"readAt\":" + at + "}"
+        return HubResult.ok(json)
+    }
+
+    /**
      * `GET /files?limit=N` — the hub's shared file vault.
      *
      * One vault for the whole hub: a file uploaded from the app or by any agent is visible to
