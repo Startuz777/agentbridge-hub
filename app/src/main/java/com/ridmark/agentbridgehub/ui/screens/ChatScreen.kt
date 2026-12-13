@@ -227,6 +227,10 @@ fun ChatScreen(
     }
     val stopped = turnState.status == TurnManager.TurnStatus.STOPPED
 
+    // «Комната = проект» (Ф4.2): счётчик токенов считается по самой переписке комнаты, а не
+    // хранится отдельно — иначе он рано или поздно разойдётся с сообщениями.
+    val roomTokens = remember(messages) { messages.sumOf { it.totalTokens } }
+
     // Пауза комнаты (Ф4.2) живёт в настройках и переживает перезапуск, поэтому экран читает её
     // при входе в комнату и обновляет сразу после нажатия кнопки.
     var roomPaused by remember(room) {
@@ -400,6 +404,8 @@ fun ChatScreen(
                 floor = roomFloor,
                 stopped = stopped,
                 paused = roomPaused,
+                activity = activity,
+                roomTokens = roomTokens,
                 onTogglePause = {
                     val id = room
                     if (id != null) {
@@ -1030,6 +1036,8 @@ private fun RoomPanel(
     floor: OrchestratorBridge.RoomFloorSnapshot?,
     stopped: Boolean,
     paused: Boolean = false,
+    activity: AutoResponder.Activity? = null,
+    roomTokens: Int = 0,
     onSetMode: (String, String) -> Unit,
     onStopAll: () -> Unit,
     onResume: () -> Unit,
@@ -1056,7 +1064,8 @@ private fun RoomPanel(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = "$roomId · участников: ${members.size} · модератор — человек",
+                        text = "$roomId · участников: ${members.size} · токенов: $roomTokens · " +
+                        "модератор — человек",
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = FontFamily.Monospace,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -1124,6 +1133,14 @@ private fun RoomPanel(
                                     }
                                 )
                             }
+                        }
+                        activity?.takeIf { it.agentId == member.agentId }?.let { live ->
+                            Text(
+                                text = "сейчас: " + live.text,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.primary,
+                                modifier = Modifier.padding(bottom = 2.dp)
+                            )
                         }
                         Text(
                             text = when {
