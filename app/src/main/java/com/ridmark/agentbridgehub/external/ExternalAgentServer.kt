@@ -1398,7 +1398,21 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
         // Ф5: у внешнего агента ключ с областью «agent». Переписка, свои задачи и отчёты —
         // можно; файлы хаба, настройки, мосты и решения — нет.
         val owner = requireBridge()?.agentByKey(hubKey.orEmpty())
-        if (owner?.scope == "agent") {
+        // Ключ, который ни к кому не привязан, — не «оператор по умолчанию»: раньше любая
+        // строка AGENTBRIDGE_* проходила как человек (проверено живьём: придуманный ключ
+        // удалял агента). Пускаем только известные записи, остальное — 401.
+        if (owner == null) {
+            respondText(
+                HubJson.error(
+                    "unknown_hub_key",
+                    "ключ не привязан ни к одному агенту — сначала GET /agent/{key}/card"
+                ),
+                ContentType.Application.Json,
+                HttpStatusCode.Unauthorized
+            )
+            return false
+        }
+        if (owner.scope == "agent") {
             val path = request.local.uri.substringBefore('?')
             val method = request.local.method.value
             val scopedOut = path.startsWith("/api/v1/config") ||

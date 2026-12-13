@@ -120,8 +120,9 @@ fun ChatScreen(
     // agent is talking in, not only on the journal screen.
     val pendingApprovals by ApprovalGate.pending.collectAsState()
     var statusIsError by remember { mutableStateOf(false) }
-    // Поиск по переписке: фильтр по тексту сообщения и по имени автора. Имя автора хранится
-    // не в сообщении, а в агенте/участнике, поэтому поиск идёт и по резолвленному имени.
+    // Кому адресована последняя отправка в комнату и когда — чтобы отличить «ещё ждём»
+    // от «уже ответил».
+    var sentRoomAt by remember { mutableStateOf(0L) }
     var searchOpen by rememberSaveable { mutableStateOf(false) }
     var searchQuery by rememberSaveable { mutableStateOf("") }
 
@@ -173,14 +174,6 @@ fun ChatScreen(
             HubDelivery.describe(sentAgent, sentSeq)
         } else null
     }
-    val roomDeliveryLines = remember(deliveryStates, sentRoomSeq, sentRoomIds) {
-        if (sentRoomSeq <= 0L) emptyList()
-        else sentRoomIds.mapIndexed { i, id ->
-            val name = sentRoomNames.getOrNull(i)?.takeIf { it.isNotBlank() } ?: id
-            "$name — ${HubDelivery.describeShort(id, sentRoomSeq)}"
-        }
-    }
-
     val groups: List<GroupOverview> by remember { bridge.groupsFlow() }
         .collectAsState(initial = emptyList())
 
@@ -224,6 +217,21 @@ fun ChatScreen(
         if (room == null) flowOf(emptyList()) else bridge.groupMembersFlow(room)
     }
     val members: List<GroupMemberView> by membersFlow.collectAsState(initial = emptyList())
+
+    // Строки доставки живут после ленты: чтобы отличить «забрал, ждём ответ» от «ответил»,
+    // нужно видеть, пришёл ли уже ответ участника после нашей отправки.
+    val roomDeliveryLines = remember(deliveryStates, sentRoomSeq, sentRoomIds, sentRoomAt, messages) {
+        if (sentRoomSeq <= 0L) emptyList()
+        else sentRoomIds.mapIndexed { i, id ->
+            val name = sentRoomNames.getOrNull(i)?.takeIf { it.isNotBlank() } ?: id
+            val reply = messages.lastOrNull { it.sender == id && it.timestamp > sentRoomAt }
+            if (reply != null) {
+                "$name — ответил в ${HubDelivery.clock(reply.timestamp)}"
+            } else {
+                "$name — ${HubDelivery.describeShort(id, sentRoomSeq)}"
+            }
+        }
+    }
 
     // The floor is a snapshot (`TurnManager` keeps plain counters), so it is recomputed whenever
     // the room feed grows or the hub-wide stop flag changes — the two moments the answer differs.
@@ -318,6 +326,7 @@ fun ChatScreen(
                                     agents.first { it.agentId == m.agentId }.engine != "BUILTIN"
                             }
                             sentRoomSeq = (hubIntField(hubResult.json, "seq") ?: 0).toLong()
+                            sentRoomAt = System.currentTimeMillis()
                             sentRoomIds = external.map { it.agentId }
                             sentRoomNames = external.map {
                                 it.displayName?.takeIf { n -> n.isNotBlank() } ?: it.agentId
@@ -738,6 +747,34 @@ fun ChatScreen(
                         "Уже неактуально: ${item.tool}"
                     }
                 }) { Text("Отклонить") }
+            }
+        }
+
+        // Быстрые обращения: в композер на этом устройстве вводится только ASCII, а имена
+        // агентов часто кириллические. Тап по чипу вставляет «@имя » в поле.
+        if (room != null && members.isNotEmpty() && !imeVisible) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState())
+                    .padding(horizontal = 12.dp, vertical = 2.dp),
+                horizontalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                members.forEach { member ->
+                    val name = member.displayName?.takeIf { it.isNotBlank() } ?: member.agentId
+                    HubTextButton(
+                        contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                        onClick = {
+                            val mention = "@$name "
+                            if (!input.contains(mention)) {
+                                val glue = if (input.isEmpty() || input.endsWith(" ")) "" else " "
+                                input = input + glue + mention
+                            }
+                        }
+                    ) {
+                        Text("@$name", style = MaterialTheme.typography.labelSmall)
+                    }
+                }
             }
         }
 
