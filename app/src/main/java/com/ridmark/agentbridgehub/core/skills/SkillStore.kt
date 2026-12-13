@@ -65,6 +65,14 @@ object SkillStore {
         return ToolOutcome.ok("навык ${dir.name}", body.take(MAX_BODY) + tail)
     }
 
+    /** Raw SKILL.md text for `GET /api/v1/skills/{id}`; `null` when the skill does not exist. */
+    fun rawBody(id: String): String? {
+        val dir = dirOf(id) ?: return null
+        val file = File(dir, FILE)
+        if (!file.isFile) return null
+        return runCatching { file.readText() }.getOrNull()
+    }
+
     fun write(id: String, body: String): ToolOutcome {
         if (body.isBlank()) return ToolOutcome.fail("пустая инструкция навыка")
         val dir = dirOf(id) ?: return ToolOutcome.fail("неверный id навыка: $id")

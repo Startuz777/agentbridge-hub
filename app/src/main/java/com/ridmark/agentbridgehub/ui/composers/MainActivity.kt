@@ -58,6 +58,8 @@ import com.ridmark.agentbridgehub.ui.screens.ProvidersScreen
 import com.ridmark.agentbridgehub.ui.screens.BridgesScreen
 import com.ridmark.agentbridgehub.ui.screens.VoiceScreen
 
+import com.ridmark.agentbridgehub.ui.screens.SchedulesScreen
+import com.ridmark.agentbridgehub.ui.screens.SkillsScreen
 import com.ridmark.agentbridgehub.ui.screens.SettingsMenuScreen
 import com.ridmark.agentbridgehub.ui.screens.LogsScreen
 import com.ridmark.agentbridgehub.ui.screens.ToolJournalScreen
@@ -334,6 +336,8 @@ private fun HubRoot() {
                         section == "kanban" -> KanbanScreen(onBack = { settingsSection = null })
 
                         section == "terminal" -> TerminalScreen(onBack = { settingsSection = null })
+                        section == "skills" -> SkillsScreen(onBack = { settingsSection = null })
+                        section == "schedule" -> SchedulesScreen(onBack = { settingsSection = null })
 
                         section == "about" -> AboutScreen(onBack = { settingsSection = null })
 
@@ -350,6 +354,8 @@ private fun HubRoot() {
                             onOpenWorkspace = { settingsSection = "workspace" },
                             onOpenKanban = { settingsSection = "kanban" },
                             onOpenTerminal = { settingsSection = "terminal" },
+                            onOpenSkills = { settingsSection = "skills" },
+                            onOpenSchedules = { settingsSection = "schedule" },
                             onOpenAbout = { settingsSection = "about" }
                         )
                     }

@@ -51,6 +51,8 @@ fun SettingsMenuScreen(
     onOpenWorkspace: () -> Unit,
     onOpenKanban: () -> Unit,
     onOpenTerminal: () -> Unit,
+    onOpenSkills: () -> Unit,
+    onOpenSchedules: () -> Unit,
     onOpenAbout: () -> Unit
 ) {
     val providers = LlmStore.providers()
@@ -248,6 +250,18 @@ fun SettingsMenuScreen(
                 subtitle = "команда через Shizuku или Termux: вывод, stderr и код возврата",
                 trailing = "›",
                 onClick = onOpenTerminal
+            )
+            MenuRow(
+                title = "Навыки",
+                subtitle = "что агент знает помимо инструментов: папки в filesDir/skills",
+                trailing = "›",
+                onClick = onOpenSkills
+            )
+            MenuRow(
+                title = "Расписания",
+                subtitle = "что агент делает по времени: тик службы, задача на доске, запрос агенту",
+                trailing = "›",
+                onClick = onOpenSchedules
             )
         }
 

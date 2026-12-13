@@ -54,6 +54,11 @@ object HubConfig {
             })
     )
 
+    /** `[id] = value` for every readable setting, used by `GET /api/v1/config`. */
+    suspend fun snapshot(): List<Pair<String, String>> = keys.map { key ->
+        key.id to runCatching { key.read() }.getOrDefault("<ошибка чтения>")
+    }
+
     fun describe(): String = keys.joinToString("\n") { "• ${it.id} (${it.risk}) — ${it.title}" }
 
     fun get(id: String): ToolOutcome {

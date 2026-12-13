@@ -13,6 +13,7 @@ import com.ridmark.agentbridgehub.data.KeyEvent
 import com.ridmark.agentbridgehub.data.MemoryNote
 import com.ridmark.agentbridgehub.data.Message
 import com.ridmark.agentbridgehub.data.Task
+import com.ridmark.agentbridgehub.data.TaskEvent
 import com.ridmark.agentbridgehub.data.TaskLock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
@@ -1593,19 +1594,35 @@ class OrchestratorBridge(private val db: AppDatabase) {
     /** One row per agent task: reuses the existing row instead of appending a new one. */
     private suspend fun upsertTask(taskId: String, status: String, seq: Long, now: Instant) {
         val existing = db.taskDao().getByTaskId(taskId, 1).firstOrNull()
-        db.taskDao().upsert(
-            Task(
-                id = existing?.id ?: 0L,
-                projectId = existing?.projectId ?: DEFAULT_PROJECT,
-                taskId = taskId,
-                seqNum = seq,
-                status = status,
-                createdAt = existing?.createdAt ?: now,
-                lastRefreshAt = now,
-                updatedAt = now,
-                metadata = existing?.metadata
-            )
+        // The orchestrator only knows the id and the status, so it must not rebuild the row from
+        // scratch: doing that used to reset the human title, assignee, priority and due date that
+        // the board had just set. Copy the stored row and touch only the fields it owns.
+        val row = (existing ?: Task(
+            projectId = DEFAULT_PROJECT,
+            taskId = taskId,
+            createdAt = now
+        )).copy(
+            status = status,
+            seqNum = seq,
+            lastRefreshAt = now,
+            updatedAt = now
         )
+        db.taskDao().upsert(row)
+        if (existing == null || existing.status != status) {
+            // Same trail the board and the tools write, so «кто перевёл» has one answer.
+            runCatching {
+                db.taskEventDao().insert(
+                    TaskEvent(
+                        taskId = taskId,
+                        at = now,
+                        actor = "оркестратор",
+                        fromStatus = existing?.status,
+                        toStatus = status,
+                        note = if (existing == null) "задача оркестратора" else "статус от оркестратора"
+                    )
+                )
+            }
+        }
     }
 
 

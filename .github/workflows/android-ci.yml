@@ -199,5 +199,20 @@ jobs:
             echo "No version changes to commit"
           else
             git commit -m "chore: bump version to ${VERSION_NAME} (build ${VERSION_CODE}) [skip ci]"
-            git push
+            # The bump used to push straight away and died with "fetch first" whenever another
+            # commit landed while this run was building — which is exactly what happens when two
+            # pushes follow each other quickly. Rebase onto whatever is on main now and retry.
+            for attempt in 1 2 3; do
+              if git push; then
+                echo "pushed on attempt ${attempt}"
+                break
+              fi
+              echo "push rejected, rebasing and retrying (${attempt}/3)"
+              git pull --rebase origin main || true
+              if ! git diff --quiet; then
+                git add app/build.gradle.kts
+                git commit --no-edit || true
+              fi
+              sleep 3
+            done
           fi

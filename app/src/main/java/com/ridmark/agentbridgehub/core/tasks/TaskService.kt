@@ -62,8 +62,10 @@ object TaskService {
     }
 
     /**
-     * Create a task from the board. The id is derived from project and title so that pressing
-     * "Сохранить" twice does not silently produce two rows; a second create renames instead.
+     * Create a task from the board, a tool or the planner.
+     *
+     * [taskId] is overridable so the planner can build a stable id per schedule slot and stay
+     * idempotent across ticks; otherwise a random suffix is used.
      */
     suspend fun create(
         projectId: String,
@@ -72,11 +74,13 @@ object TaskService {
         priority: String,
         dueAt: Long?,
         actor: String,
-        status: String = "PENDING"
+        status: String = "PENDING",
+        taskId: String = "task-" + UUID.randomUUID().toString().replace("-", "").take(8)
     ): Task {
         val clean = title.trim().ifBlank { "Задача" }
-        val taskId = "task-" + UUID.randomUUID().toString().take(8)
+        val existing = tasks.getByTaskId(taskId, 1).firstOrNull()
         val row = Task(
+            id = existing?.id ?: 0L,
             taskId = taskId,
             projectId = projectId,
             status = status.uppercase(),

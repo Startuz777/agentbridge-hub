@@ -113,6 +113,35 @@ object PlannerPrefs {
     fun due(now: Long = System.currentTimeMillis()): List<Schedule> =
         all().filter { it.enabled && it.nextRunAt > 0L && it.nextRunAt <= now }
 
+    /** Включает или выключает расписание, не теряя его настройки. */
+    fun setEnabled(id: String, enabled: Boolean): Boolean {
+        val array = load()
+        var changed = false
+        for (i in 0 until array.length()) {
+            val o = array.optJSONObject(i) ?: continue
+            if (o.optString("id") != id) continue
+            o.put("enabled", enabled)
+            changed = true
+        }
+        if (changed) save(array)
+        return changed
+    }
+
+    /** Ставит срок «сейчас», чтобы «Выполнить сейчас» не ждало следующего тика. */
+    fun runNow(id: String): Boolean {
+        val array = load()
+        var changed = false
+        for (i in 0 until array.length()) {
+            val o = array.optJSONObject(i) ?: continue
+            if (o.optString("id") != id) continue
+            o.put("nextRunAt", System.currentTimeMillis())
+            o.put("enabled", true)
+            changed = true
+        }
+        if (changed) save(array)
+        return changed
+    }
+
     /** Отмечает запуск и переносит следующий срок вперёд от «сейчас», без догоняющих серий. */
     fun markRun(id: String, status: String, now: Long = System.currentTimeMillis()): Schedule? {
         val array = load()

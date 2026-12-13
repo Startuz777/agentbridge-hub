@@ -201,6 +201,19 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
                 get("/tools") { call.listTools() }
                 get("/tools/journal") { call.toolJournal() }
                 post("/tools/run") { call.runTool() }
+                // Board + work state (Ф4.1). Same hub key as everything else; tasks are written
+                // through TaskService so the history stays complete whichever side moved them.
+                get("/tasks") { call.v1Tasks() }
+                post("/tasks") { call.v1CreateTask() }
+                post("/tasks/{id}/move") { call.v1MoveTask(call.parameters["id"] ?: "") }
+                get("/tasks/{id}/history") { call.v1TaskHistory(call.parameters["id"] ?: "") }
+                // Skills (Ф4) and hub settings (Ф4): readable by an agent, writes need the app.
+                get("/skills") { call.v1Skills() }
+                get("/skills/{id}") { call.v1SkillBody(call.parameters["id"] ?: "") }
+                get("/config") { call.v1ConfigList() }
+                get("/schedule") { call.v1ScheduleList() }
+                post("/schedule") { call.v1ScheduleCreate() }
+                delete("/schedule/{id}") { call.v1ScheduleDelete(call.parameters["id"] ?: "") }
             }
 
             route("/agent/{key}") {
@@ -224,6 +237,294 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
                 post("/compact") { call.compactHistory() }
             }
         }
+    }
+
+
+    // --------------------------------------------- Ф4: board, skills, config, schedule
+
+    /** `GET /api/v1/tasks?hubKey=…&status=active&limit=N` — the board as data. */
+    private suspend fun ApplicationCall.v1Tasks() {
+        if (!hubKeyAllowed()) return
+        val want = request.queryParameters["status"].orEmpty().uppercase()
+        val limit = (request.queryParameters["limit"]?.toIntOrNull() ?: 100).coerceIn(1, 200)
+        val rows = com.ridmark.agentbridgehub.core.tasks.TaskService.all(limit)
+            .filter { want.isBlank() || it.status.uppercase() == want }
+        val payload = buildJsonObject {
+            put("count", rows.size)
+            putJsonArray("tasks") {
+                rows.forEach { t ->
+                    addJsonObject {
+                        put("taskId", t.taskId)
+                        put("projectId", t.projectId)
+                        put("title", t.title)
+                        put("status", t.status)
+                        put("assignee", t.assignee)
+                        put("priority", t.priority)
+                        t.dueAt?.let { put("dueAt", it) }
+                        put("updatedAt", t.updatedAt.toString())
+                    }
+                }
+            }
+        }
+        respondText(payload.toString(), ContentType.Application.Json)
+    }
+
+    /** `POST /api/v1/tasks` with `{"title":…,"assignee":…,"priority":…,"dueAt":"YYYY-MM-DD"}`. */
+    private suspend fun ApplicationCall.v1CreateTask() {
+        if (!hubKeyAllowed()) return
+        val body = try {
+            receiveText()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ""
+        }
+        val title = jsonText(body, "title").orEmpty()
+        if (title.isBlank()) {
+            respondText(
+                HubJson.error("title_required", "field \"title\" is required"),
+                ContentType.Application.Json,
+                HttpStatusCode.BadRequest
+            )
+            return
+        }
+        val dueDay = jsonText(body, "dueAt").orEmpty()
+        val dueMillis = runCatching {
+            java.time.LocalDate.parse(dueDay)
+                .atTime(23, 59)
+                .atZone(java.time.ZoneId.systemDefault())
+                .toInstant()
+                .toEpochMilli()
+        }.getOrNull()
+        val created = runCatching {
+            com.ridmark.agentbridgehub.core.tasks.TaskService.create(
+                projectId = jsonText(body, "projectId") ?: "default",
+                title = title,
+                assignee = jsonText(body, "assignee").orEmpty(),
+                priority = jsonText(body, "priority") ?: "normal",
+                dueAt = dueMillis,
+                actor = "api",
+                status = jsonText(body, "status") ?: "PENDING"
+            )
+        }
+        created.fold(
+            onSuccess = { t ->
+                respondText(
+                    buildJsonObject {
+                        put("ok", true)
+                        put("taskId", t.taskId)
+                        put("status", t.status)
+                    }.toString(),
+                    ContentType.Application.Json
+                )
+            },
+            onFailure = { e ->
+                respondText(
+                    HubJson.error("create_failed", e.message ?: "unknown"),
+                    ContentType.Application.Json,
+                    HttpStatusCode.BadRequest
+                )
+            }
+        )
+    }
+
+    /** `POST /api/v1/tasks/{id}/move` with `{"status":"done","note":"…"}`. */
+    private suspend fun ApplicationCall.v1MoveTask(taskId: String) {
+        if (!hubKeyAllowed()) return
+        val body = try {
+            receiveText()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ""
+        }
+        val status = jsonText(body, "status")
+            ?: request.queryParameters["status"]
+            ?: ""
+        val note = jsonText(body, "note")
+            ?: request.queryParameters["note"]
+            ?: ""
+        val task = com.ridmark.agentbridgehub.core.tasks.TaskService.byId(taskId)
+        if (task == null) {
+            respondText(
+                HubJson.error("task_not_found", "no task \"$taskId\""),
+                ContentType.Application.Json,
+                HttpStatusCode.NotFound
+            )
+            return
+        }
+        if (status.isBlank()) {
+            respondText(
+                HubJson.error("status_required", "field \"status\" is required"),
+                ContentType.Application.Json,
+                HttpStatusCode.BadRequest
+            )
+            return
+        }
+        val moved = com.ridmark.agentbridgehub.core.tasks.TaskService.move(
+            task = task,
+            toStatus = status,
+            actor = "api",
+            note = note.ifBlank { "через API" }
+        )
+        respondText(
+            buildJsonObject {
+                put("ok", true)
+                put("taskId", moved.taskId)
+                put("from", task.status)
+                put("status", moved.status)
+            }.toString(),
+            ContentType.Application.Json
+        )
+    }
+
+    /** `GET /api/v1/tasks/{id}/history?hubKey=…` — who moved the card and when. */
+    private suspend fun ApplicationCall.v1TaskHistory(taskId: String) {
+        if (!hubKeyAllowed()) return
+        val limit = (request.queryParameters["limit"]?.toIntOrNull() ?: 30).coerceIn(1, 200)
+        val rows = com.ridmark.agentbridgehub.core.tasks.TaskService.history(taskId, limit)
+        val payload = buildJsonObject {
+            put("taskId", taskId)
+            put("count", rows.size)
+            putJsonArray("events") {
+                rows.forEach { e ->
+                    addJsonObject {
+                        put("at", e.at.toString())
+                        put("actor", e.actor)
+                        e.fromStatus?.let { put("from", it) }
+                        e.toStatus?.let { put("to", it) }
+                        put("note", e.note)
+                    }
+                }
+            }
+        }
+        respondText(payload.toString(), ContentType.Application.Json)
+    }
+
+    /** `GET /api/v1/skills?hubKey=…` — what the hub knows and which agents it is attached to. */
+    private suspend fun ApplicationCall.v1Skills() {
+        if (!hubKeyAllowed()) return
+        val list = com.ridmark.agentbridgehub.core.skills.SkillStore.list()
+        val payload = buildJsonObject {
+            put("count", list.size)
+            putJsonArray("skills") {
+                list.forEach { sk ->
+                    addJsonObject {
+                        put("id", sk.id)
+                        put("title", sk.title)
+                        put("bytes", sk.bytes)
+                    }
+                }
+            }
+        }
+        respondText(payload.toString(), ContentType.Application.Json)
+    }
+
+    /** `GET /api/v1/skills/{id}?hubKey=…` — the raw SKILL.md, exactly as the agent reads it. */
+    private suspend fun ApplicationCall.v1SkillBody(id: String) {
+        if (!hubKeyAllowed()) return
+        val body = com.ridmark.agentbridgehub.core.skills.SkillStore.rawBody(id)
+        if (body == null) {
+            respondText(
+                HubJson.error("skill_not_found", "no skill \"$id\""),
+                ContentType.Application.Json,
+                HttpStatusCode.NotFound
+            )
+            return
+        }
+        respondText(body, ContentType.Text.Plain)
+    }
+
+    /**
+     * `GET /api/v1/config?hubKey=…` — hub settings, minus secrets.
+     *
+     * Writes are deliberately absent: changing a setting is confirmed by a person in the app, so
+     * a remote caller gets `405` with the reason instead of a silent no-op.
+     */
+    private suspend fun ApplicationCall.v1ConfigList() {
+        if (!hubKeyAllowed()) return
+        val payload = buildJsonObject {
+            putJsonArray("settings") {
+                com.ridmark.agentbridgehub.core.hub.HubConfig.snapshot().forEach { row ->
+                    addJsonObject {
+                        put("id", row.first)
+                        put("value", row.second)
+                    }
+                }
+            }
+        }
+        respondText(payload.toString(), ContentType.Application.Json)
+    }
+
+    /** `GET /api/v1/schedule?hubKey=…` — agent schedules with their next run. */
+    private suspend fun ApplicationCall.v1ScheduleList() {
+        if (!hubKeyAllowed()) return
+        val list = com.ridmark.agentbridgehub.data.PlannerPrefs.all()
+        val payload = buildJsonObject {
+            put("count", list.size)
+            putJsonArray("schedules") {
+                list.forEach { sc ->
+                    addJsonObject {
+                        put("id", sc.id)
+                        put("agentId", sc.agentId)
+                        put("prompt", sc.prompt)
+                        put("everyMinutes", sc.everyMinutes)
+                        put("nextRunAt", sc.nextRunAt)
+                    }
+                }
+            }
+        }
+        respondText(payload.toString(), ContentType.Application.Json)
+    }
+
+    /** `POST /api/v1/schedule` with `{"agentId":…,"prompt":…,"everyMinutes":N}`. */
+    private suspend fun ApplicationCall.v1ScheduleCreate() {
+        if (!hubKeyAllowed()) return
+        val body = try {
+            receiveText()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ""
+        }
+        val agentId = jsonText(body, "agentId").orEmpty()
+        val prompt = jsonText(body, "prompt").orEmpty()
+        val every = jsonText(body, "everyMinutes")?.toIntOrNull()
+            ?: request.queryParameters["everyMinutes"]?.toIntOrNull()
+            ?: 60
+        if (agentId.isBlank() || prompt.isBlank()) {
+            respondText(
+                HubJson.error("fields_required", "\"agentId\" and \"prompt\" are required"),
+                ContentType.Application.Json,
+                HttpStatusCode.BadRequest
+            )
+            return
+        }
+        val sched = com.ridmark.agentbridgehub.data.PlannerPrefs.add(agentId, prompt, every)
+        respondText(
+            buildJsonObject {
+                put("ok", true)
+                put("id", sched.id)
+                put("everyMinutes", sched.everyMinutes)
+                put("nextRunAt", sched.nextRunAt)
+            }.toString(),
+            ContentType.Application.Json
+        )
+    }
+
+    /** `DELETE /api/v1/schedule/{id}?hubKey=…`. */
+    private suspend fun ApplicationCall.v1ScheduleDelete(id: String) {
+        if (!hubKeyAllowed()) return
+        val removed = com.ridmark.agentbridgehub.data.PlannerPrefs.remove(id)
+        if (!removed) {
+            respondText(
+                HubJson.error("schedule_not_found", "no schedule \"$id\""),
+                ContentType.Application.Json,
+                HttpStatusCode.NotFound
+            )
+            return
+        }
+        respondText(buildJsonObject { put("ok", true); put("id", id) }.toString(), ContentType.Application.Json)
     }
 
     // --------------------------------------------------- Ф0: namespaced handlers
