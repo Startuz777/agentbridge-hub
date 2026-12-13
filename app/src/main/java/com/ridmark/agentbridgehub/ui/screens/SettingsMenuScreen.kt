@@ -50,6 +50,7 @@ fun SettingsMenuScreen(
     onOpenTools: () -> Unit,
     onOpenWorkspace: () -> Unit,
     onOpenKanban: () -> Unit,
+    onOpenTerminal: () -> Unit,
     onOpenAbout: () -> Unit
 ) {
     val providers = LlmStore.providers()
@@ -238,6 +239,15 @@ fun SettingsMenuScreen(
                 subtitle = "канбан по статусам: ожидают, в работе, готово, ошибки",
                 trailing = "›",
                 onClick = onOpenKanban
+            )
+        }
+
+        item {
+            MenuRow(
+                title = "Терминал",
+                subtitle = "команда через Shizuku или Termux: вывод, stderr и код возврата",
+                trailing = "›",
+                onClick = onOpenTerminal
             )
         }
 

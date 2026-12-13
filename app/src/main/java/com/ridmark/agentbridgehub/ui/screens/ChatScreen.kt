@@ -60,6 +60,7 @@ import com.ridmark.agentbridgehub.core.AgentEngines
 import com.ridmark.agentbridgehub.core.AgentGroups
 import com.ridmark.agentbridgehub.core.AutoResponder
 import com.ridmark.agentbridgehub.core.DecisionManager
+import com.ridmark.agentbridgehub.core.tools.ApprovalGate
 import com.ridmark.agentbridgehub.core.Floor
 import com.ridmark.agentbridgehub.core.HubDelivery
 import com.ridmark.agentbridgehub.core.OrchestratorBridge
@@ -112,6 +113,9 @@ fun ChatScreen(
     var input by rememberSaveable { mutableStateOf("") }
     var sending by remember { mutableStateOf(false) }
     var statusLine by remember { mutableStateOf<String?>(null) }
+    // A HIGH-risk tool blocks the agent until a person answers; the prompt belongs in the chat the
+    // agent is talking in, not only on the journal screen.
+    val pendingApprovals by ApprovalGate.pending.collectAsState()
     var statusIsError by remember { mutableStateOf(false) }
 
     // STT: the system recognizer is asked to dictate one message into the composer. No
@@ -588,6 +592,34 @@ fun ChatScreen(
                         label = { Text("@$name", maxLines = 1) }
                     )
                 }
+            }
+        }
+
+        pendingApprovals.firstOrNull()?.let { item ->
+            Row(
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 14.dp, vertical = 2.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    "«${item.tool}» ждёт подтверждения (${item.actor})",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = HubColors.Warning,
+                    modifier = Modifier.weight(1f)
+                )
+                TextButton(onClick = {
+                    statusLine = if (ApprovalGate.approve(item.id)) {
+                        "Подтверждено: ${item.tool}"
+                    } else {
+                        "Подтверждение истекло: ${item.tool}"
+                    }
+                }) { Text("Одобрить") }
+                TextButton(onClick = {
+                    statusLine = if (ApprovalGate.deny(item.id)) {
+                        "Отклонено: ${item.tool}"
+                    } else {
+                        "Уже неактуально: ${item.tool}"
+                    }
+                }) { Text("Отклонить") }
             }
         }
 

@@ -1,0 +1,152 @@
+package com.ridmark.agentbridgehub.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material3.Button
+import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Scaffold
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.material3.TopAppBar
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontFamily
+import androidx.compose.ui.unit.dp
+import com.ridmark.agentbridgehub.bridges.SystemBridges
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+/**
+ * Терминал хаба (Ф3): a line the human types is executed through the privileged shell (Shizuku)
+ * or through Termux, and the real stdout / stderr / exit code is shown.
+ *
+ * The command text here is authored by the person at the keyboard, so the bridge allowlist is
+ * bypassed deliberately — `allowUnlisted = true`. An agent never gets this path: its `shell.exec`
+ * stays allowlisted and HIGH-risk, with the approval gate in front of it.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun TerminalScreen(onBack: () -> Unit) {
+    var backend by remember { mutableStateOf("shizuku") }
+    var line by remember { mutableStateOf("") }
+    var output by remember { mutableStateOf("") }
+    var running by remember { mutableStateOf(false) }
+    var history by remember { mutableStateOf(listOf<String>()) }
+    val scope = rememberCoroutineScope()
+
+    fun run(command: String) {
+        val cmd = command.trim()
+        if (cmd.isEmpty() || running) return
+        running = true
+        history = (listOf(cmd) + history).take(20)
+        output = if (output.isBlank()) "…" else output
+        scope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                if (backend == "termux") {
+                    SystemBridges.runTermux(cmd, emptyList(), allowUnlisted = true)
+                } else {
+                    SystemBridges.runShizuku(cmd, allowUnlisted = true)
+                }
+            }
+            val receipt = buildString {
+                append("$ ").append(cmd).append('\n')
+                append(outcome.message.ifBlank { "(пусто)" })
+                append("\n[код ").append(outcome.code).append(" · ")
+                append(if (backend == "termux") "termux" else "shizuku").append("]\n\n")
+            }
+            output = (receipt + output).take(20_000)
+            running = false
+        }
+    }
+
+    Scaffold(
+        topBar = {
+            TopAppBar(
+                title = { Text("Терминал") },
+                navigationIcon = { IconButton(onClick = onBack) { Text("‹") } },
+                actions = {
+                    TextButton(onClick = { output = "" }) { Text("Очистить") }
+                }
+            )
+        }
+    ) { padding ->
+        Column(Modifier.fillMaxSize().padding(padding)) {
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                TextButton(onClick = { backend = "shizuku" }) {
+                    Text(if (backend == "shizuku") "• Shizuku (shell)" else "Shizuku (shell)")
+                }
+                TextButton(onClick = { backend = "termux" }) {
+                    Text(if (backend == "termux") "• Termux" else "Termux")
+                }
+            }
+            OutlinedTextField(
+                value = line,
+                onValueChange = { line = it },
+                label = { Text("команда") },
+                singleLine = true,
+                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = FontFamily.Monospace),
+                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp)
+            )
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 12.dp),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(onClick = { run(line) }, enabled = !running) {
+                    Text(if (running) "Выполняется…" else "Выполнить")
+                }
+                if (history.isNotEmpty()) {
+                    TextButton(onClick = {
+                        line = history.first()
+                    }) { Text("Повторить") }
+                }
+            }
+            if (history.size > 1) {
+                Column(Modifier.fillMaxWidth()) {
+                    history.drop(1).take(4).forEach { past ->
+                        Text(
+                            past,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = FontFamily.Monospace,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(horizontal = 14.dp, vertical = 1.dp)
+                        )
+                    }
+                }
+            }
+            SelectionContainer {
+                Text(
+                    text = output.ifBlank {
+                        "Здесь будет вывод команды.\nShizuku отвечает stdout/stderr и кодом; Termux — тоже, если выдан RUN_COMMAND."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .padding(12.dp)
+                        .background(MaterialTheme.colorScheme.surfaceVariant, RoundedCornerShape(8.dp))
+                        .padding(10.dp)
+                )
+            }
+        }
+    }
+}
