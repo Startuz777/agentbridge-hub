@@ -1258,3 +1258,16 @@ v1.0.44 (build 45) — 25 518 620 байт, sha256
   UI: «Настройки → Журнал инструментов» показывает 2 записи (`bridges.termux` ошибка 3 мс, `bridges.shizuku` успех 79 мс, кто: hub, аргументы + результат).
   **Не проверено:** поведение при истечении TTL лока (ждать 10+ минут не стал), `/api/v1` для комнат (`?room=`), журнал при вызовах через будущий реестр инструментов (Ф1).
   Тестовый агент `f0smoke` удалён через UI, /health вернулся к `agents:5, tasks:5, messages:27`.
+
+- 2026-12-13 **Ф3 «Доска задач / рабочее пространство / args инструментов»** (v1.0.97 build 98, v1.0.98 build 99).
+  CI: `363c095` FAILED (`Unresolved reference`/дубль `recent`) → `731c285` success (49111204174); `57fd03c` success (49111626603);
+  `9565894` FAILED (`AgentRuntime.kt:195:13 Modifier 'companion' is not applicable inside 'standalone object'`) → `76d7c10`;
+  `7b5b1bf` FAILED (`KanbanScreen.kt:167 Argument type mismatch: Function2<Task,String,Unit> vs Function1<String,Unit>`) → `f69538f`
+  run 49113682632 **success** → bump 1.0.97 (build 98); `6f37083` run 49114747648 **success** → bump 1.0.98 (build 99).
+  APK 1.0.98 66 443 344 байт, sha256 `713a9a48…119d`, подпись v2 SPKI `eb4bd06e…21c9` MATCH, md5 файла на устройстве совпал, установлен (versionCode 99).
+  Живой прогон 1.0.97/1.0.98: `POST /api/v1/tools/run` `fs_write` 58 байт / `fs_list` 1 / `fs_read` вернул текст (args доходят), `shell_exec` 403 `high_risk_needs_app`,
+  `hub_status` `agents:5, tasks:5, messages:35`; канбан «В работе 5» (было 0/0/0/0 при `tasks:5`), рабочее пространство `kanban_check.txt` 58 б и `mock.txt` 12 б;
+  mock-провайдер получил 2 POST с 18 tools, ответ «Инструмент выполнен. Результат: ok: mock.txt (12 байт)», журнал `fs.write actor=agent-a89857fe86a8 ok`;
+  логи хаба: `WARN tools · agent-a89857fe86a8: модель не вызвала ни один инструмент (предложено 18); ответ текстом`; 1.0.98 — «Ответ получен.» вместо «агент отвечает…».
+  **Главные ошибки:** `companion` внутри standalone object; вызов `TaskCard(task, moveCard)` вместо `TaskCard(task) { … }`; статусы задач не совпадали с колонками (RUNNING vs ACTIVE) — лечится алиасами.
+  **Не проверено:** пустая папка живьём (нет `fs.delete` в реестре), облачный провайдер с tool-calling (nemotron free отвечает текстом без вызова инструментов).

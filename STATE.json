@@ -1,6 +1,6 @@
 {
-  "phase": "Commit 47 — v1.0.87 (build 88): экран «Настройки → Голос и распознавание» (data/VoicePrefs: ocrAuto + ttsMode off/button/auto; ui/screens/VoiceScreen.kt), подключён в SettingsMenuScreen и MainActivity (section voice); ChatScreen скрывает «🔊» при off и озвучивает каждый новый ответ агента при auto; авто-OCR в OrchestratorBridge только при ocrAuto.",
-  "last_commit_goal": "feat(voice): «Настройки → Голос и распознавание» (6e4def7) + fix компиляции ChatScreen (1e3697b); CI 49087507246 success, APK 1.0.87-155 установлен и проверен вживую.",
+  "phase": "Ф3 «рабочее пространство»: доска задач (канбан, алиасы статусов + колонка «Прочие»), экран «Рабочее пространство» (просмотр fs.*), HTTP-доступ к инструментам (/api/v1/tools, /tools/run с raw-JSON args, /tools/journal), TOOL_INSTRUCTION для модели, диагностика «модель не вызвала ни один инструмент»; v1.0.98 (build 99).",
+  "last_commit_goal": "feat(ui): пустая папка в «Рабочем пространстве» + сброс строки «агент отвечает…» (6f37083); до него fix канбана (7b5b1bf, f69538f) и инструментов (9565894, 76d7c10). CI 49114747648 success, APK 1.0.98-6f37083 установлен и проверен вживую (fs_write/fs_list/fs_read, канбан 5 задач, tool-loop через mock).",
   "completed_modules": [
     "settings.gradle.kts",
     "root build.gradle.kts",
