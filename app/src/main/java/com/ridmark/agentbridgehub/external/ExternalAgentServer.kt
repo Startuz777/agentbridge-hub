@@ -1027,13 +1027,15 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
         // назвал — иначе он откроет себе настройки через tools/run.
         val rawKey = request.queryParameters["hubKey"]
         val keyOwner = requireBridge()?.agentByKey(rawKey.orEmpty())
+        // Имена приходят и точками, и подчёркиваниями; сравниваются оба написания.
+        val canonical = name.replace('.', '_').lowercase()
         val agentDenied = setOf(
-            "hub.config.get", "hub.config.set", "skills.write", "skills.attach",
-            "shell.exec", "android.ui.dump", "android.ui.tap", "android.ui.type",
-            "android.ui.swipe", "android.ui.back", "android.app.launch", "android.app.stop",
-            "android.open"
+            "hub_config_get", "hub_config_set", "skills_write", "skills_attach",
+            "shell_exec", "android_ui_dump", "android_ui_tap", "android_ui_type",
+            "android_ui_swipe", "android_ui_back", "android_app_launch", "android_app_stop",
+            "android_open"
         )
-        if (keyOwner?.scope == "agent" && name in agentDenied) {
+        if (keyOwner?.scope == "agent" && canonical in agentDenied) {
             respondText(
                 HubJson.error("scope_denied", "инструмент $name недоступен ключу агента"),
                 ContentType.Application.Json,
