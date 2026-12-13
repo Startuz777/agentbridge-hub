@@ -367,20 +367,20 @@ object TarGz {
     private fun applyMode(target: File, mode: Int) {
         val bits = mode and 0x1FF
         if (bits == 0) return
-        val ppt = java.nio.file.attribute.PosixFilePermission
-        val perms = java.util.EnumSet.noneOf(ppt::class.java)
-        fun add(bit: Int, perm: ppt) {
+        val ppt = java.nio.file.attribute.PosixFilePermission::class.java
+        val perms = java.util.EnumSet.noneOf(ppt)
+        fun add(bit: Int, perm: java.nio.file.attribute.PosixFilePermission) {
             if (bits and bit != 0) perms.add(perm)
         }
-        add(0b100000000, ppt.OWNER_READ)
-        add(0b010000000, ppt.OWNER_WRITE)
-        add(0b001000000, ppt.OWNER_EXECUTE)
-        add(0b000100000, ppt.GROUP_READ)
-        add(0b000010000, ppt.GROUP_WRITE)
-        add(0b000001000, ppt.GROUP_EXECUTE)
-        add(0b000000100, ppt.OTHERS_READ)
-        add(0b000000010, ppt.OTHERS_WRITE)
-        add(0b000000001, ppt.OTHERS_EXECUTE)
+        add(0b100000000, java.nio.file.attribute.PosixFilePermission.OWNER_READ)
+        add(0b010000000, java.nio.file.attribute.PosixFilePermission.OWNER_WRITE)
+        add(0b001000000, java.nio.file.attribute.PosixFilePermission.OWNER_EXECUTE)
+        add(0b000100000, java.nio.file.attribute.PosixFilePermission.GROUP_READ)
+        add(0b000010000, java.nio.file.attribute.PosixFilePermission.GROUP_WRITE)
+        add(0b000001000, java.nio.file.attribute.PosixFilePermission.GROUP_EXECUTE)
+        add(0b000000100, java.nio.file.attribute.PosixFilePermission.OTHERS_READ)
+        add(0b000000010, java.nio.file.attribute.PosixFilePermission.OTHERS_WRITE)
+        add(0b000000001, java.nio.file.attribute.PosixFilePermission.OTHERS_EXECUTE)
         if (perms.isEmpty()) return
         runCatching {
             java.nio.file.Files.setPosixFilePermissions(
