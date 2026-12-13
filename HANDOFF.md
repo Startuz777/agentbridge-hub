@@ -817,3 +817,12 @@ Unresolved reference 'groupId'      (x2, строки 278-279)
 - `@` в комнате: чипы участников, тап вставляет `@testB `.
 - Данные: агенты testB/cloud28/cloud28b, комната roomA, 13 сообщений; тестовые probe/probe2 удалены.
 - Дальше: поиск кириллицей проверить руками, UX-ревизия (E), доставка для комнат.
+
+## Файлы / мосты / сеть / решения (2026-12-13, v1.0.77–1.0.80)
+
+- Файлы: `core/FileVault.kt`, `FileDao`, `/files` (list, raw upload, download/base64/raw, delete, всё под hubKey), UI «Хранилище → Файлы хаба» (SAF, удаление), FileProvider `attachments/`.
+- Мосты: `bridges/SystemBridges.kt`, `/bridges` + `/bridges/execute`, экран «Настройки → Мосты с системой». Termux работает при выданном `com.termux.permission.RUN_COMMAND`; Tasker — broadcast (best-effort); Shizuku — только диагностика, exec = 501 (нет библиотеки Shizuku API).
+- Сеть: `NetworkPrefs` (`hub_network.lan_enabled`, default true) → Netty host `0.0.0.0`/`127.0.0.1`; смена применяется после перезапуска приложения.
+- Уведомление: кнопка «СТОП ВСЁ» (`ACTION_STOP_ALL`) останавливает агентов на сервисе, сервер живёт.
+- Решения: `DECISIONS.md` в `files/DECISIONS.md`? нет — `filesDir/memory/DECISIONS.md`; API `GET|POST /decisions`, `?trail=true`; в чате «Одобрить/Отклонить» + бейдж.
+- Открыто: OCR (§10), STT/TTS (§10), компакция контекста (нужна БД v12 + `is_archived`), настраиваемый лимит ходов, exec через Shizuku, `/api/v1/projects/...`, индикатор «прочитано» от внешнего агента.

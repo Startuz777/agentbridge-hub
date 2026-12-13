@@ -1,6 +1,6 @@
 {
-  "phase": "Commit 45 — v1.0.63 (build 64). Room feed readable with the keyboard open; deleted agent resets; hub log screen works. App data was wiped by an accidental `package clear` during install.",
-  "last_commit_goal": "fix(chat): keep the feed and the send button above the keyboard (cf99072, CI Run #129 success)",
+  "phase": "Steps 46-49 — v1.0.80 (build 81): hub file vault (/files API + storage UI), system bridges (Termux/Tasker/Shizuku detect + /bridges/execute + settings screen), LAN/loopback bind mode, STOP ALL in notification, decisions with DECISIONS.md (/decisions API + chat approve/reject).",
+  "last_commit_goal": "feat(decisions): ?trail=true returns DECISIONS.md (e3489df, CI #145 success); remaining spec gaps: OCR, STT/TTS, compaction, configurable turn cap, Shizuku exec, /api/v1",
   "completed_modules": [
     "settings.gradle.kts",
     "root build.gradle.kts",
