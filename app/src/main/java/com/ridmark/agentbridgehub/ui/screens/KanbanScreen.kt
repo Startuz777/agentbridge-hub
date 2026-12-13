@@ -38,6 +38,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.ridmark.agentbridgehub.data.AgentKey
 import com.ridmark.agentbridgehub.core.tasks.TaskService
+import com.ridmark.agentbridgehub.core.tasks.TaskStatuses
 import com.ridmark.agentbridgehub.data.Task
 import com.ridmark.agentbridgehub.data.TaskEvent
 import java.time.Instant
@@ -63,26 +64,31 @@ private data class BoardColumn(
 )
 
 /**
- * The orchestrator writes RUNNING and COMPLETED, older rows may carry PENDING/DONE. Columns match
- * through aliases so no task disappears from the board just because of a status spelling; anything
- * unmatched still shows up in the last «Прочие» column instead of being hidden.
+ * The board speaks the lifecycle of [com.ridmark.agentbridgehub.core.tasks.TaskStatuses]: a card
+ * goes ожидает → принята → в работе → отчёт → готово, and every column matches through the same
+ * canonicalisation the service uses. A status nobody defined still lands in «Прочие» instead of
+ * disappearing.
  */
 private val BOARD = listOf(
     BoardColumn(
-        "PENDING", "Ожидают", Color(0xFF64748B),
-        setOf("PENDING", "QUEUED", "NEW", "TODO", "WAITING", "IDLE", "DRAFT", "ASSIGNED", "ACCEPTED")
+        "ASSIGNED", "Ожидают", Color(0xFF64748B),
+        setOf("DRAFT", "ASSIGNED")
     ),
     BoardColumn(
-        "ACTIVE", "В работе", Color(0xFF2563EB),
-        setOf("ACTIVE", "RUNNING", "IN_PROGRESS", "WORKING", "BUSY")
+        "IN_PROGRESS", "В работе", Color(0xFF2563EB),
+        setOf("ACCEPTED", "IN_PROGRESS")
+    ),
+    BoardColumn(
+        "REPORT", "Отчёт", Color(0xFF7C3AED),
+        setOf("REPORT", "REVIEW")
     ),
     BoardColumn(
         "DONE", "Готово", Color(0xFF16A34A),
-        setOf("DONE", "COMPLETED", "FINISHED", "OK", "SUCCESS", "REVIEW", "REPORT")
+        setOf("DONE")
     ),
     BoardColumn(
         "FAILED", "Ошибки", Color(0xFFDC2626),
-        setOf("FAILED", "ERROR", "BLOCKED", "CANCELLED", "ABORTED")
+        setOf("FAILED", "CANCELLED")
     )
 )
 
@@ -91,8 +97,7 @@ private val OTHER_COLUMN = BoardColumn("OTHER", "Прочие", Color(0xFF6B7280
 private val PRIORITIES = listOf("low" to "низкий", "normal" to "обычный", "high" to "высокий")
 
 private fun BoardColumn.matches(task: Task): Boolean =
-    task.status.uppercase() in aliases
-
+    TaskStatuses.bucket(task.status) == TaskStatuses.bucket(status)
 private fun priorityLabel(value: String): String =
     PRIORITIES.firstOrNull { it.first == value }?.second ?: value
 
@@ -131,6 +136,10 @@ fun KanbanScreen(onBack: () -> Unit) {
     var message by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<Task?>(null) }
     var creating by remember { mutableStateOf(false) }
+    // Кто сейчас держит карточку: захваты живут в БД, доска их только показывает.
+    val holders by produceState(initialValue = emptyMap<String, String>(), tasks) {
+        value = runCatching { TaskService.activeHolders(200) }.getOrDefault(emptyMap())
+    }
 
     fun saveNew(title: String, startStatus: String, assignee: String, priority: String, dueAt: Long?) {
         scope.launch {
@@ -202,10 +211,32 @@ fun KanbanScreen(onBack: () -> Unit) {
                 scope.launch {
                     try {
                         TaskService.move(task, next, actor = "человек", note = "с доски")
-                        message = "${task.title.ifBlank { task.taskId }} → ${next.lowercase()}"
+                        message = "${task.title.ifBlank { task.taskId }} → " +
+                            TaskStatuses.label(next)
                     } catch (e: Exception) {
                         message = "Статус не изменён: ${e.message}"
                     }
+                }
+            }
+
+            // Действия карточки идут через TaskService: захват, отчёт, приёмка. Права проверяет
+            // сервис, поэтому доска не может сделать больше, чем позволено человеку с пульта.
+            val runAction: (Task, String) -> Unit = { task, action ->
+                scope.launch {
+                    val result = when (action) {
+                        "claim" -> TaskService.claim(task.taskId, "человек")
+                        "start" -> TaskService.start(task.taskId, "человек")
+                        "report" -> TaskService.report(task.taskId, "человек", "отчёт с доски")
+                        "accept" -> TaskService.review(task.taskId, "человек", true)
+                        "changes" -> TaskService.review(task.taskId, "человек", false)
+                        else -> Result.failure(IllegalStateException("неизвестное действие $action"))
+                    }
+                    message = result.fold(
+                        onSuccess = { t ->
+                            "${task.title.ifBlank { task.taskId }}: ${TaskStatuses.label(t.status)}"
+                        },
+                        onFailure = { e -> "Не вышло: ${e.message}" }
+                    )
                 }
             }
             LazyColumn(
@@ -236,8 +267,13 @@ fun KanbanScreen(onBack: () -> Unit) {
                     }
                     items(bucket.size, key = { i -> "${column.status}-${bucket[i].id}" }) { index ->
                         val task = bucket[index]
-                        TaskCard(task, onMove = { next -> moveCard(task, next) },
-                            onEdit = { editing = task })
+                        TaskCard(
+                            task = task,
+                            holder = holders[task.taskId],
+                            onMove = { next -> moveCard(task, next) },
+                            onEdit = { editing = task },
+                            onAction = { action -> runAction(task, action) }
+                        )
                     }
                 }
                 val others = tasks.filter { task -> BOARD.none { it.matches(task) } }
@@ -260,8 +296,13 @@ fun KanbanScreen(onBack: () -> Unit) {
                     }
                     items(others.size, key = { i -> "${OTHER_COLUMN.status}-${others[i].id}" }) { index ->
                         val task = others[index]
-                        TaskCard(task, onMove = { next -> moveCard(task, next) },
-                            onEdit = { editing = task })
+                        TaskCard(
+                            task = task,
+                            holder = holders[task.taskId],
+                            onMove = { next -> moveCard(task, next) },
+                            onEdit = { editing = task },
+                            onAction = { action -> runAction(task, action) }
+                        )
                     }
                 }
             }
@@ -275,7 +316,7 @@ fun KanbanScreen(onBack: () -> Unit) {
             onDismiss = { creating = false },
             onSave = { title, assignee, priority, due ->
                 creating = false
-                saveNew(title, "PENDING", assignee, priority, due)
+                saveNew(title, "ASSIGNED", assignee, priority, due)
             }
         )
     }
@@ -325,8 +366,15 @@ private fun TaskHistory(taskId: String) {
 
 /** Card of one task: title, owner, priority, deadline; expands into the moves and the editor. */
 @Composable
-private fun TaskCard(task: Task, onMove: (String) -> Unit, onEdit: () -> Unit) {
+private fun TaskCard(
+    task: Task,
+    holder: String?,
+    onMove: (String) -> Unit,
+    onEdit: () -> Unit,
+    onAction: (String) -> Unit
+) {
     var expanded by remember { mutableStateOf(false) }
+    val status = TaskStatuses.canonical(task.status)
     Card(
         colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceVariant),
         modifier = Modifier.fillMaxWidth().clickable { expanded = !expanded }
@@ -349,8 +397,8 @@ private fun TaskCard(task: Task, onMove: (String) -> Unit, onEdit: () -> Unit) {
                 buildString {
                     append(task.assignee.ifBlank { "не назначен" })
                     dueText(task)?.let { append(" · ").append(it) }
-                    append(" · проект: ").append(task.projectId.ifBlank { "—" })
-                    append(" · ").append(task.status)
+                    append(" · ").append(TaskStatuses.label(status))
+                    holder?.let { append(" · держит ").append(it) }
                     val updated = task.updatedAt.atZone(ZoneId.systemDefault())
                     append(" · ").append(updated.format(TIME_FMT))
                 },
@@ -358,13 +406,34 @@ private fun TaskCard(task: Task, onMove: (String) -> Unit, onEdit: () -> Unit) {
                 color = MaterialTheme.colorScheme.onSurfaceVariant
             )
             if (expanded) {
+                // Кнопки показывают только возможные шаги этой карточки, а не весь словарь
+                // статусов: нажимать «готово» на черновике бессмысленно.
                 Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                    listOf("PENDING", "ACTIVE", "DONE", "FAILED").forEach { status ->
-                        if (status != task.status.uppercase()) {
-                            TextButton(onClick = { onMove(status) }) { Text(status.lowercase()) }
+                    when (status) {
+                        TaskStatuses.DRAFT, TaskStatuses.ASSIGNED ->
+                            TextButton(onClick = { onAction("claim") }) { Text("Взять") }
+                        TaskStatuses.ACCEPTED ->
+                            TextButton(onClick = { onAction("start") }) { Text("В работу") }
+                        TaskStatuses.IN_PROGRESS ->
+                            TextButton(onClick = { onAction("report") }) { Text("Отчёт") }
+                        TaskStatuses.REPORT, TaskStatuses.REVIEW -> {
+                            TextButton(onClick = { onAction("accept") }) { Text("Принять") }
+                            TextButton(onClick = { onAction("changes") }) { Text("Правки") }
                         }
+                        else -> Unit
                     }
                     TextButton(onClick = onEdit) { Text("Изменить") }
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    if (status != TaskStatuses.IN_PROGRESS && status != TaskStatuses.DONE) {
+                        TextButton(onClick = { onMove(TaskStatuses.IN_PROGRESS) }) { Text("в работу") }
+                    }
+                    if (status != TaskStatuses.DONE) {
+                        TextButton(onClick = { onMove(TaskStatuses.DONE) }) { Text("готово") }
+                    }
+                    if (status != TaskStatuses.FAILED) {
+                        TextButton(onClick = { onMove(TaskStatuses.FAILED) }) { Text("сбой") }
+                    }
                 }
                 TaskHistory(task.taskId)
             }

@@ -495,7 +495,9 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
         }
         val agentId = jsonText(body, "agentId").orEmpty()
         val prompt = jsonText(body, "prompt").orEmpty()
-        val every = jsonText(body, "everyMinutes")?.toIntOrNull()
+        // Numeric JSON fields cannot go through jsonText (it only reads strings), so read the raw
+        // token: a client sending {"everyMinutes":5} used to be silently clamped to the default.
+        val every = jsonRawField(body, "everyMinutes")?.trim('"')?.toIntOrNull()
             ?: request.queryParameters["everyMinutes"]?.toIntOrNull()
             ?: 60
         if (agentId.isBlank() || prompt.isBlank()) {

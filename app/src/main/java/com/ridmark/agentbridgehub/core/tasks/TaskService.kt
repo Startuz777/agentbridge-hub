@@ -5,26 +5,47 @@ import com.ridmark.agentbridgehub.data.Task
 import com.ridmark.agentbridgehub.data.TaskEvent
 import com.ridmark.agentbridgehub.data.TaskEventDao
 import com.ridmark.agentbridgehub.data.TaskDao
+import com.ridmark.agentbridgehub.data.TaskLock
+import com.ridmark.agentbridgehub.data.TaskLockDao
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
+import java.time.Duration
 import java.time.Instant
 import java.util.UUID
 
 /**
- * Task service (Ф4.1): the only place that changes a task's status or records its history.
+ * Task service (Ф4.1): the only place that changes a task's status, owner or history.
  *
- * The board, the planner and the tools all go through here, so the trail is complete instead of
- * showing only the moves that happened to leave code behind. History is append-only; a rejected
- * or reversed move still shows up, which is what makes the board trustworthy.
+ * The board, the planner, the tools and the orchestrator all go through here, so the trail is
+ * complete instead of showing only the moves that happened to leave code behind. History is
+ * append-only; a rejected move is written as a rejection, which is exactly what makes the board
+ * trustworthy when two agents pull the same card.
+ *
+ * Rights are decided by [TaskRights], transitions by [TaskStatuses]; this class only resolves the
+ * actor's role from the database and applies the verdict. A lock ([TaskLockDao]) answers «кто
+ * сейчас держит задачу» — a claim is a lock plus an `ACCEPTED` state, not a promise in chat.
  */
 object TaskService {
+
+    /** Claims expire on their own: an agent that vanished must not hold a card forever. */
+    private val LOCK_TTL: Duration = Duration.ofHours(2)
 
     private val db get() = (AgentBridgeHubApplication.getInstance()
         ?: error("приложение не инициализировано")).database()
     private val tasks: TaskDao get() = db.taskDao()
     private val events: TaskEventDao get() = db.taskEventDao()
+    private val locks: TaskLockDao get() = db.taskLockDao()
 
-    /** Every write that changes a task goes through here; the actor names who did it. */
+    /** Роль актора: у человека и API её нет, у агента — из его карточки. */
+    suspend fun roleOf(actor: String): String? =
+        runCatching { db.agentKeyDao().getByAgentId(actor)?.roleKind }.getOrNull()
+
+    /**
+     * Every write that changes a task goes through here; the actor names who did it.
+     *
+     * Throws [IllegalStateException] with a human-readable reason when the move is not allowed, so
+     * tools can return the text and the board can show it — a silent «нельзя» would be worse.
+     */
     suspend fun move(
         task: Task,
         toStatus: String,
@@ -34,9 +55,36 @@ object TaskService {
         assignee: String? = null,
         priority: String? = null,
         dueAt: Long? = null
-    ): Task {
-        val target = toStatus.uppercase()
+    ): Task = tryMove(task, toStatus, actor, note, title, assignee, priority, dueAt).getOrThrow()
+
+    /** [move] без исключения: отказ пишется в историю и возвращается как ошибка. */
+    suspend fun tryMove(
+        task: Task,
+        toStatus: String,
+        actor: String,
+        note: String = "",
+        title: String? = null,
+        assignee: String? = null,
+        priority: String? = null,
+        dueAt: Long? = null
+    ): Result<Task> {
+        val target = TaskStatuses.canonical(toStatus)
         val from = task.status
+        val role = roleOf(actor)
+        val deny = TaskRights.denyMove(role, actor, task, target)
+        if (deny != null) {
+            events.insert(
+                TaskEvent(
+                    taskId = task.taskId,
+                    at = Instant.now(),
+                    actor = actor,
+                    fromStatus = from,
+                    toStatus = from,
+                    note = "отказ: $deny"
+                )
+            )
+            return Result.failure(IllegalStateException(deny))
+        }
         val updated = task.copy(
             status = target,
             updatedAt = Instant.now(),
@@ -46,7 +94,7 @@ object TaskService {
             dueAt = dueAt ?: task.dueAt
         )
         tasks.upsert(updated)
-        if (from.uppercase() != target) {
+        if (TaskStatuses.canonical(from) != target) {
             events.insert(
                 TaskEvent(
                     taskId = task.taskId,
@@ -58,7 +106,12 @@ object TaskService {
                 )
             )
         }
-        return updated
+        // Закрытая задача больше никому не принадлежит: снимаем захват, чтобы карточку можно
+        // было переоткрыть без «задача занята другим агентом».
+        if (target in listOf(TaskStatuses.DONE, TaskStatuses.FAILED, TaskStatuses.CANCELLED)) {
+            releaseLock(task.taskId, actor, force = true)
+        }
+        return Result.success(updated)
     }
 
     /**
@@ -83,7 +136,7 @@ object TaskService {
             id = existing?.id ?: 0L,
             taskId = taskId,
             projectId = projectId,
-            status = status.uppercase(),
+            status = TaskStatuses.canonical(status),
             createdAt = Instant.now(),
             updatedAt = Instant.now(),
             title = clean,
@@ -102,7 +155,117 @@ object TaskService {
                 note = "создана: $clean"
             )
         )
+        if (assignee.isNotBlank()) {
+            events.insert(
+                TaskEvent(
+                    taskId = taskId,
+                    at = Instant.now(),
+                    actor = actor,
+                    fromStatus = null,
+                    toStatus = row.status,
+                    note = "назначена: $assignee"
+                )
+            )
+        }
         return row
+    }
+
+    /** Назначить или переназначить: право есть у координатора и человека. */
+    suspend fun assign(taskId: String, assignee: String, actor: String): Result<Task> {
+        val task = byId(taskId) ?: return Result.failure(IllegalStateException("нет задачи $taskId"))
+        val deny = TaskRights.denyAssign(roleOf(actor), actor)
+        if (deny != null) return Result.failure(IllegalStateException(deny))
+        val who = assignee.trim()
+        if (who.isBlank()) return Result.failure(IllegalStateException("нужен assignee"))
+        val target = when (TaskStatuses.canonical(task.status)) {
+            TaskStatuses.DRAFT -> TaskStatuses.ASSIGNED
+            else -> task.status
+        }
+        return tryMove(task, target, actor, note = "назначена: $who", assignee = who)
+    }
+
+    /**
+     * Взять задачу в работу: `ASSIGNED → ACCEPTED` плюс захват.
+     *
+     * Захват ставится до смены статуса: если карточку уже держит другой агент, отказ будет
+     * честным «задача занята», а не «я принял, но работать не могу».
+     */
+    suspend fun claim(taskId: String, actor: String): Result<Task> {
+        var task = byId(taskId) ?: return Result.failure(IllegalStateException("нет задачи $taskId"))
+        val steps = when (TaskStatuses.canonical(task.status)) {
+            TaskStatuses.DRAFT -> listOf(TaskStatuses.ASSIGNED, TaskStatuses.ACCEPTED)
+            TaskStatuses.ASSIGNED -> listOf(TaskStatuses.ACCEPTED)
+            TaskStatuses.ACCEPTED -> listOf(TaskStatuses.IN_PROGRESS)
+            TaskStatuses.IN_PROGRESS -> emptyList()
+            else -> return Result.failure(
+                IllegalStateException("задача уже ${TaskStatuses.label(task.status)}")
+            )
+        }
+        val lock = acquireLock(taskId, actor)
+            ?: return Result.failure(IllegalStateException("задача занята: ${holder(taskId) ?: "другим агентом"}"))
+        for (step in steps) {
+            val moved = tryMove(
+                task,
+                step,
+                actor,
+                note = "взята в работу (захват до ${lock.expiresAt})",
+                assignee = if (task.assignee.isBlank()) actor else null
+            )
+            if (moved.isFailure) {
+                releaseLock(taskId, actor, force = true)
+                return moved
+            }
+            task = moved.getOrThrow()
+        }
+        if (steps.isEmpty()) {
+            events.insert(
+                TaskEvent(
+                    taskId = task.taskId,
+                    at = Instant.now(),
+                    actor = actor,
+                    fromStatus = task.status,
+                    toStatus = task.status,
+                    note = "захват продлён до ${lock.expiresAt}"
+                )
+            )
+        }
+        return Result.success(task)
+    }
+
+    /** Взять задачу в работу и отметить, что она уже выполняется. */
+    suspend fun start(taskId: String, actor: String): Result<Task> {
+        val task = byId(taskId) ?: return Result.failure(IllegalStateException("нет задачи $taskId"))
+        acquireLock(taskId, actor)
+            ?: return Result.failure(IllegalStateException("задача занята: ${holder(taskId) ?: "другим агентом"}"))
+        val moved = tryMove(task, TaskStatuses.IN_PROGRESS, actor, note = "начата")
+        if (moved.isFailure) releaseLock(taskId, actor, force = true)
+        return moved
+    }
+
+    /**
+     * Сдать отчёт: задача уходит в `REPORT`.
+     *
+     * Текст отчёта хранит отдельный объект (`TaskReport`, Ф4.3); здесь — только переход и запись
+     * в историю, чтобы карточка и история не расходились.
+     */
+    suspend fun report(taskId: String, actor: String, note: String): Result<Task> {
+        val task = byId(taskId) ?: return Result.failure(IllegalStateException("нет задачи $taskId"))
+        val text = note.trim().ifBlank { "отчёт без текста" }
+        return tryMove(task, TaskStatuses.REPORT, actor, note = "отчёт: " + text.take(200))
+    }
+
+    /** Принять отчёт (`DONE`) или вернуть на правки (`IN_PROGRESS`) — право у координатора. */
+    suspend fun review(taskId: String, actor: String, accept: Boolean, note: String = ""): Result<Task> {
+        val task = byId(taskId) ?: return Result.failure(IllegalStateException("нет задачи $taskId"))
+        val deny = TaskRights.denyReview(roleOf(actor), actor)
+        if (deny != null) return Result.failure(IllegalStateException(deny))
+        val target = if (accept) TaskStatuses.DONE else TaskStatuses.IN_PROGRESS
+        return tryMove(
+            task,
+            target,
+            actor,
+            note = note.ifBlank { if (accept) "отчёт принят" else "нужны правки" }
+        )
     }
 
     suspend fun history(taskId: String, limit: Int = 30): List<TaskEvent> = events.forTask(taskId, limit)
@@ -110,7 +273,6 @@ object TaskService {
     suspend fun recentHistory(limit: Int = 60): List<TaskEvent> = events.recent(limit)
 
     fun boardFlow(limit: Int = 200): Flow<List<Task>> = tasks.getRecentTasksFlow(limit)
-
 
     /** One task by its id (the newest row wins — the orchestrator may reuse an id). */
     suspend fun byId(taskId: String): Task? = tasks.getByTaskId(taskId, 1).firstOrNull()
@@ -120,4 +282,52 @@ object TaskService {
 
     /** Human readable title used by board, planner prompt and the agent tools. */
     fun titleOf(task: Task): String = task.title.ifBlank { task.taskId }
+
+    // --- захват задачи -------------------------------------------------------
+
+    /**
+     * Поставить захват на задачу. `null` — задача уже у другого живого агента.
+     *
+     * Свой просроченный или собственный захват перезаписывается: повторный `claim` того же
+     * агента не должен упираться в самого себя.
+     */
+    suspend fun acquireLock(taskId: String, owner: String): TaskLock? {
+        val now = Instant.now()
+        val existing = runCatching { locks.getActiveLock(taskId) }.getOrNull()
+        if (existing != null && existing.isActive && existing.owner != owner && existing.expiresAt > now) {
+            return null
+        }
+        val row = TaskLock(
+            id = existing?.id ?: 0L,
+            taskId = taskId,
+            owner = owner,
+            lockType = "task",
+            acquiredAt = now,
+            expiresAt = now.plus(LOCK_TTL),
+            isActive = true
+        )
+        val id = locks.upsert(row)
+        return row.copy(id = if (row.id == 0L) id else row.id)
+    }
+
+    /** Снять захват: владелец всегда, чужой — при `force` (координатор, человек, закрытие). */
+    suspend fun releaseLock(taskId: String, owner: String, force: Boolean = false): Boolean {
+        val lock = runCatching { locks.getActiveLock(taskId) }.getOrNull() ?: return false
+        if (!force && lock.owner != owner) return false
+        return locks.deleteLock(taskId, lock.owner) > 0
+    }
+
+    /** Кто сейчас держит задачу; просроченный захват не считается. */
+    suspend fun holder(taskId: String): String? {
+        val lock = runCatching { locks.getActiveLock(taskId) }.getOrNull() ?: return null
+        if (lock.expiresAt <= Instant.now()) return null
+        return lock.owner
+    }
+
+    /** Все живые захваты одной картой `taskId → owner` — для доски и списка задач. */
+    suspend fun activeHolders(limit: Int = 200): Map<String, String> = runCatching {
+        locks.active(limit)
+            .filter { it.isActive && it.expiresAt > Instant.now() }
+            .associate { it.taskId to it.owner }
+    }.getOrDefault(emptyMap())
 }

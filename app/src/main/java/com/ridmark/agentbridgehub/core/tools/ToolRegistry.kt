@@ -333,6 +333,46 @@ object ToolRegistry {
             category = "tasks"
         ),
         ToolSpec(
+            name = "task.accept",
+            description = "Взять задачу в работу: захват задачи и переход в «принята»",
+            parameters = objectSchema(listOf("taskId")) {
+                putJsonObject("taskId") { put("type", "string") }
+            },
+            risk = ToolRisk.LOW,
+            category = "tasks"
+        ),
+        ToolSpec(
+            name = "task.assign",
+            description = "Назначить задачу исполнителю (координатор или человек)",
+            parameters = objectSchema(listOf("taskId", "assignee")) {
+                putJsonObject("taskId") { put("type", "string") }
+                putJsonObject("assignee") { put("type", "string"); put("description", "agentId или human") }
+            },
+            risk = ToolRisk.LOW,
+            category = "tasks"
+        ),
+        ToolSpec(
+            name = "task.report",
+            description = "Сдать отчёт по своей задаче: задача уходит на проверку",
+            parameters = objectSchema(listOf("taskId", "text")) {
+                putJsonObject("taskId") { put("type", "string") }
+                putJsonObject("text") { put("type", "string"); put("description", "что сделано") }
+            },
+            risk = ToolRisk.LOW,
+            category = "tasks"
+        ),
+        ToolSpec(
+            name = "task.review",
+            description = "Принять отчёт или вернуть задачу на правки (координатор или человек)",
+            parameters = objectSchema(listOf("taskId", "accept")) {
+                putJsonObject("taskId") { put("type", "string") }
+                putJsonObject("accept") { put("type", "boolean"); put("description", "true — принять, false — на правки") }
+                putJsonObject("note") { put("type", "string") }
+            },
+            risk = ToolRisk.LOW,
+            category = "tasks"
+        ),
+        ToolSpec(
             name = "task.history",
             description = "История переходов задачи: кто, когда, из какого статуса в какой",
             parameters = objectSchema(listOf("taskId")) {
@@ -582,13 +622,16 @@ object ToolRegistry {
             "task.list" -> {
                 val want = (string(args, "status") ?: "").uppercase()
                 val limit = (long(args, "limit") ?: 50L).toInt().coerceIn(1, 100)
+                val holders = com.ridmark.agentbridgehub.core.tasks.TaskService.activeHolders(limit)
                 val rows = com.ridmark.agentbridgehub.core.tasks.TaskService.all(limit)
                     .filter { want.isBlank() || it.status.uppercase() == want }
                 ToolOutcome.ok(
                     "задач: ${rows.size}",
                     rows.joinToString("\n") {
-                        "${it.taskId} · ${it.status.lowercase()} · ${it.title.ifBlank { "—" }} · " +
-                            "${it.assignee.ifBlank { "не назначен" }}"
+                        val st = com.ridmark.agentbridgehub.core.tasks.TaskStatuses.label(it.status)
+                        val hold = holders[it.taskId]?.let { o -> " · держит $o" } ?: ""
+                        "${it.taskId} · $st · ${it.title.ifBlank { "—" }} · " +
+                            "${it.assignee.ifBlank { "не назначен" }}" + hold
                     }.ifBlank { "(пусто)" }
                 )
             }
@@ -625,15 +668,70 @@ object ToolRegistry {
                     task == null -> ToolOutcome.fail("нет задачи $taskId")
                     status.isBlank() -> ToolOutcome.fail("нужен status")
                     else -> {
-                        val moved = com.ridmark.agentbridgehub.core.tasks.TaskService.move(
+                        com.ridmark.agentbridgehub.core.tasks.TaskService.tryMove(
                             task = task,
                             toStatus = status,
                             actor = context.actor,
                             note = string(args, "note") ?: ""
+                        ).fold(
+                            onSuccess = { moved ->
+                                ToolOutcome.ok(
+                                    "$taskId → " +
+                                        com.ridmark.agentbridgehub.core.tasks.TaskStatuses.label(moved.status),
+                                    moved.status
+                                )
+                            },
+                            onFailure = { e -> ToolOutcome.fail(e.message ?: "переход отклонён") }
                         )
-                        ToolOutcome.ok("$taskId → ${moved.status.lowercase()}", moved.status)
                     }
                 }
+            }
+            "task.accept" -> {
+                val taskId = string(args, "taskId") ?: ""
+                com.ridmark.agentbridgehub.core.tasks.TaskService.claim(taskId, context.actor).fold(
+                    onSuccess = { t ->
+                        ToolOutcome.ok(
+                            "$taskId: " +
+                                com.ridmark.agentbridgehub.core.tasks.TaskStatuses.label(t.status),
+                            t.status
+                        )
+                    },
+                    onFailure = { e -> ToolOutcome.fail(e.message ?: "не взята") }
+                )
+            }
+            "task.assign" -> {
+                val taskId = string(args, "taskId") ?: ""
+                val who = string(args, "assignee") ?: ""
+                com.ridmark.agentbridgehub.core.tasks.TaskService.assign(taskId, who, context.actor).fold(
+                    onSuccess = { t -> ToolOutcome.ok("$taskId назначена: ${t.assignee}", t.status) },
+                    onFailure = { e -> ToolOutcome.fail(e.message ?: "не назначена") }
+                )
+            }
+            "task.report" -> {
+                val taskId = string(args, "taskId") ?: ""
+                val text = string(args, "text") ?: ""
+                com.ridmark.agentbridgehub.core.tasks.TaskService.report(taskId, context.actor, text).fold(
+                    onSuccess = { t -> ToolOutcome.ok("$taskId: отчёт сдан", t.status) },
+                    onFailure = { e -> ToolOutcome.fail(e.message ?: "отчёт не принят") }
+                )
+            }
+            "task.review" -> {
+                val taskId = string(args, "taskId") ?: ""
+                val accept = bool(args, "accept") ?: false
+                com.ridmark.agentbridgehub.core.tasks.TaskService.review(
+                    taskId,
+                    context.actor,
+                    accept,
+                    string(args, "note") ?: ""
+                ).fold(
+                    onSuccess = { t ->
+                        ToolOutcome.ok(
+                            "$taskId: " + if (accept) "отчёт принят" else "возвращена на правки",
+                            t.status
+                        )
+                    },
+                    onFailure = { e -> ToolOutcome.fail(e.message ?: "проверка отклонена") }
+                )
             }
             "task.history" -> {
                 val taskId = string(args, "taskId") ?: ""
