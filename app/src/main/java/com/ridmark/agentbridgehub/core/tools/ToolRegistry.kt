@@ -56,7 +56,18 @@ object ToolRegistry {
 
     private val json = Json { ignoreUnknownKeys = true; isLenient = true }
 
-    private val stringSchema = buildJsonObject { put("type", "string") }
+
+    private fun stringSchema(description: String): JsonObject =
+        buildJsonObject {
+            put("type", "string")
+            put("description", description)
+        }
+
+    private fun integerSchema(description: String): JsonObject =
+        buildJsonObject {
+            put("type", "integer")
+            put("description", description)
+        }
 
     private fun objectSchema(required: List<String>, block: kotlinx.serialization.json.JsonObjectBuilder.() -> Unit): JsonObject =
         buildJsonObject {
@@ -164,6 +175,86 @@ object ToolRegistry {
             },
             risk = ToolRisk.LOW,
             category = "memory"
+        ),
+        ToolSpec(
+            name = "android.ui.dump",
+            description = "Прочитать дерево интерфейса активного окна: пакет и узлы с индексом, " +
+                "классом, текстом, границами и признаками «нажимается/редактируется». " +
+                "Служба доступности должна быть включена человеком в Настройках.",
+            parameters = objectSchema(emptyList()) {},
+            risk = ToolRisk.LOW,
+            category = "android"
+        ),
+        ToolSpec(
+            name = "android.ui.tap",
+            description = "Нажать узел последнего дампа по индексу (index) или по тексту (text).",
+            parameters = objectSchema(emptyList()) {
+                putJsonObject("properties") {
+                    put("index", integerSchema("индекс узла из android.ui.dump"))
+                    put("text", stringSchema("точный или частичный текст узла"))
+                }
+            },
+            risk = ToolRisk.MEDIUM,
+            category = "android"
+        ),
+        ToolSpec(
+            name = "android.ui.type",
+            description = "Ввести текст в редактируемый узел последнего дампа (index).",
+            parameters = objectSchema(listOf("index", "text")) {
+                put("index", integerSchema("индекс редактируемого узла"))
+                put("text", stringSchema("текст для ввода"))
+            },
+            risk = ToolRisk.MEDIUM,
+            category = "android"
+        ),
+        ToolSpec(
+            name = "android.ui.swipe",
+            description = "Свайп по экрану от (x1,y1) к (x2,y2) за durationMs миллисекунд.",
+            parameters = objectSchema(listOf("x1", "y1", "x2", "y2")) {
+                put("x1", integerSchema("начало X"))
+                put("y1", integerSchema("начало Y"))
+                put("x2", integerSchema("конец X"))
+                put("y2", integerSchema("конец Y"))
+                put("durationMs", integerSchema("длительность, мс (по умолчанию 300)"))
+            },
+            risk = ToolRisk.MEDIUM,
+            category = "android"
+        ),
+        ToolSpec(
+            name = "android.ui.back",
+            description = "Нажать системную кнопку «Назад» через службу доступности.",
+            parameters = objectSchema(emptyList()) {},
+            risk = ToolRisk.LOW,
+            category = "android"
+        ),
+        ToolSpec(
+            name = "android.app.launch",
+            description = "Запустить приложение по имени пакета (monkey LAUNCHER через Shizuku).",
+            parameters = objectSchema(listOf("package")) {
+                put("package", stringSchema("имя пакета, например com.android.settings"))
+            },
+            risk = ToolRisk.MEDIUM,
+            category = "android"
+        ),
+        ToolSpec(
+            name = "android.app.stop",
+            description = "Остановить приложение по имени пакета (am force-stop через Shizuku). " +
+                "Необратимо: несохранённое состояние приложения будет потеряно.",
+            parameters = objectSchema(listOf("package")) {
+                put("package", stringSchema("имя пакета"))
+            },
+            risk = ToolRisk.HIGH,
+            category = "android"
+        ),
+        ToolSpec(
+            name = "android.open",
+            description = "Открыть ссылку или схему через системный обработчик (am start -a VIEW -d). " +
+                "Может увести на внешний сайт или запустить платёжный экран.",
+            parameters = objectSchema(listOf("uri")) {
+                put("uri", stringSchema("URI: https://…, tel:…, geo:…"))
+            },
+            risk = ToolRisk.HIGH,
+            category = "android"
         ),
         ToolSpec(
             name = "memory.write",
@@ -279,6 +370,26 @@ object ToolRegistry {
                 content = string(args, "content") ?: "",
                 kind = string(args, "kind") ?: "note"
             )
+            "android.ui.dump" -> AndroidTools.dump()
+            "android.ui.tap" -> AndroidTools.tap(
+                index = (long(args, "index") ?: -1L).toInt(),
+                text = string(args, "text")
+            )
+            "android.ui.type" -> AndroidTools.type(
+                index = (long(args, "index") ?: -1L).toInt(),
+                text = string(args, "text") ?: ""
+            )
+            "android.ui.swipe" -> AndroidTools.swipe(
+                x1 = (long(args, "x1") ?: 0L).toInt(),
+                y1 = (long(args, "y1") ?: 0L).toInt(),
+                x2 = (long(args, "x2") ?: 0L).toInt(),
+                y2 = (long(args, "y2") ?: 0L).toInt(),
+                durationMs = (long(args, "durationMs") ?: 300L).toInt()
+            )
+            "android.ui.back" -> AndroidTools.back()
+            "android.app.launch" -> AndroidTools.launch(string(args, "package") ?: "")
+            "android.app.stop" -> AndroidTools.stop(string(args, "package") ?: "")
+            "android.open" -> AndroidTools.open(string(args, "uri") ?: "")
             else -> ToolOutcome.fail("инструмент «${spec.name}» объявлен, но не подключён")
         }
     }

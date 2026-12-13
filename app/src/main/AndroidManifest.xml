@@ -94,6 +94,21 @@
                 android:name="android.support.FILE_PROVIDER_PATHS"
                 android:resource="@xml/file_paths" />
         </provider>
+        <!-- Ф2: the hub's own accessibility service. It is the only honest way to read a
+             third-party screen and to tap a gesture-only surface; every call is initiated by a
+             tool and gated by [com.ridmark.agentbridgehub.core.tools.ToolRegistry]. -->
+        <service
+            android:name=".service.HubAccessibilityService"
+            android:exported="true"
+            android:label="@string/app_name"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/hub_accessibility" />
+        </service>
     </application>
 
     <!-- Query Termux for bridge detection -->

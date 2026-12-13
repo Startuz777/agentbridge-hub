@@ -40,6 +40,9 @@
     <string name="stt_microphone">Голосовой ввод</string>
     <string name="tts_play">Воспроизвести голос</string>
 
+    <!-- Accessibility (Ф2) -->
+    <string name="hub_a11y_description">Управление экраном для агентов AgentBridge Hub: агент читает дерево интерфейса и выполняет тапы и свайпы, пока работает над задачей.</string>
+
     <!-- System -->
     <string name="stop_all">Остановить всех агентов</string>
 </resources>

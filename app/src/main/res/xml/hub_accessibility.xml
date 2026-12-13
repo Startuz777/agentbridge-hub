@@ -1,0 +1,16 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Configuration of the hub's own accessibility service (Ф2).
+
+  Gestures are needed for `android.ui.tap/swipe` (a Compose screen has no clickable node for a
+  gesture-only surface), and window content for `android.ui.dump`. Nothing is read in the
+  background: the service only answers calls that a tool makes while an agent is working.
+-->
+<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
+    android:accessibilityEventTypes="typeAllMask"
+    android:accessibilityFeedbackType="feedbackGeneric"
+    android:accessibilityFlags="flagDefault|flagReportViewIds|flagRetrieveInteractiveWindows"
+    android:canPerformGestures="true"
+    android:canRetrieveWindowContent="true"
+    android:description="@string/hub_a11y_description"
+    android:notificationTimeout="100" />

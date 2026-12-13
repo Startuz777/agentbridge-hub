@@ -25,8 +25,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
+import android.content.Intent
+import android.provider.Settings
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalClipboardManager
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.AnnotatedString
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.unit.dp
@@ -50,6 +53,7 @@ import kotlinx.coroutines.launch
 fun ToolJournalScreen(onBack: () -> Unit) {
     val entries by remember { ToolCallJournal.recentFlow() }.collectAsState(initial = emptyList())
     val pending by ApprovalGate.pending.collectAsState()
+    val context = LocalContext.current
     var toolsEnabled by remember { mutableStateOf(ToolsPrefs.enabled()) }
     val clipboard = LocalClipboardManager.current
     val scope = rememberCoroutineScope()
@@ -79,6 +83,13 @@ fun ToolJournalScreen(onBack: () -> Unit) {
                     }
                 )
             }
+            TextButton(onClick = {
+                runCatching {
+                    context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                        .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+                status = "Открыты настройки доступности — включите «AgentBridge Hub»"
+            }) { Text("Android-инструменты: включить службу доступности") }
             if (pending.isNotEmpty()) {
                 Text(
                     "Ждут решения: ${pending.size} — подтверждение действует только на один вызов",
