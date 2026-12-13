@@ -640,7 +640,11 @@ object ToolRegistry {
                 put("error", "unknown_tool")
                 put("message", "инструмент «" + name + "» не зарегистрирован")
             }.toString()
-        if (spec.risk == ToolRisk.HIGH) {
+        // Чтение состояния (список процессов, хвост лога, перечень пакетов) ничего не меняет,
+        // поэтому API его пропускает; всё, что меняет телефон, по-прежнему требует человека.
+        val parsed = runCatching { Json.parseToJsonElement(argsJson) as? JsonObject }.getOrNull()
+            ?: JsonObject(emptyMap())
+        if (spec.risk == ToolRisk.HIGH && !autoAllowed(spec, parsed)) {
             return buildJsonObject {
                 put("ok", false)
                 put("error", "high_risk_needs_app")
@@ -963,6 +967,14 @@ object ToolRegistry {
 
     /** An allowlisted, read-only shell command runs without asking the person. */
     private fun autoAllowed(spec: ToolSpec, args: JsonObject): Boolean {
+        // Чтение чужого вывода ничего не меняет: список процессов и хвост лога подтверждения
+        // не требуют, иначе инструмент бесполезен для разбора «что там работает».
+        if (spec.name == "shell.bg") {
+            return (string(args, "action") ?: "").lowercase() in setOf("list", "logs")
+        }
+        if (spec.name == "android.packages") {
+            return (string(args, "action") ?: "").lowercase() == "list"
+        }
         if (spec.name != "shell.exec") return false
         val backend = string(args, "backend") ?: "termux"
         val command = string(args, "command") ?: return false
