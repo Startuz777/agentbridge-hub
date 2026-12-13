@@ -323,6 +323,8 @@ private fun HubRoot() {
 
                         section == "logs" -> LogsScreen(onBack = { settingsSection = null })
 
+                        section == "tools" -> ToolJournalScreen(onBack = { settingsSection = null })
+
                         section == "about" -> AboutScreen(onBack = { settingsSection = null })
 
                         else -> SettingsMenuScreen(
@@ -334,6 +336,7 @@ private fun HubRoot() {
                             onOpenVoice = { settingsSection = "voice" },
                             onOpenStorage = { settingsSection = "storage" },
                             onOpenLogs = { settingsSection = "logs" },
+                            onOpenTools = { settingsSection = "tools" },
                             onOpenAbout = { settingsSection = "about" }
                         )
                     }

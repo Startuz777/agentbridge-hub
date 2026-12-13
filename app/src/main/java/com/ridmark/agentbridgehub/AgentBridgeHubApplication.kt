@@ -47,6 +47,8 @@ class AgentBridgeHubApplication : Application() {
         com.ridmark.agentbridgehub.data.TurnPrefs.init(this)
         com.ridmark.agentbridgehub.voice.VoiceEngine.init(this)
         com.ridmark.agentbridgehub.data.VoicePrefs.init(this)
+        // Tool invocation journal (Ф0): one helper writes every row, the settings screen reads them.
+        com.ridmark.agentbridgehub.core.ToolCallJournal.init(this)
         HubLog.info("app", "запуск приложения")
         Log.d(TAG, "Application onCreate")
     }

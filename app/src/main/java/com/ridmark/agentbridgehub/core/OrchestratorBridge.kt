@@ -13,6 +13,7 @@ import com.ridmark.agentbridgehub.data.KeyEvent
 import com.ridmark.agentbridgehub.data.MemoryNote
 import com.ridmark.agentbridgehub.data.Message
 import com.ridmark.agentbridgehub.data.Task
+import com.ridmark.agentbridgehub.data.TaskLock
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
 import java.time.Instant
@@ -355,6 +356,164 @@ class OrchestratorBridge(private val db: AppDatabase) {
      */
     suspend fun decayOffline(thresholdMs: Long = OFFLINE_THRESHOLD_MS): Int =
         db.agentKeyDao().markOfflineIfStale(thresholdMs, System.currentTimeMillis())
+
+    // ------------------------------------------------------------ Ф0: project API
+
+    /**
+     * `GET /api/v1/projects/{pid}/tasks` — the task rows of one project, newest first.
+     *
+     * Read-only and honest: an unknown project simply has no rows, which the caller turns into an
+     * empty list rather than an error (a client that polls a fresh project must not see 404).
+     */
+    suspend fun listTasks(projectId: String, limit: Int): HubResult {
+        val tasks = try {
+            db.taskDao().getByProject(projectId, limit)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return HubResult.unavailable(HubJson.error("storage_failure", e.message ?: e.javaClass.simpleName))
+        }
+        val json = buildString {
+            append('{')
+            append("\"projectId\":").append(HubJson.esc(projectId)).append(',')
+            append("\"count\":").append(tasks.size).append(',')
+            append("\"tasks\":[")
+            tasks.forEachIndexed { i, t ->
+                if (i > 0) append(',')
+                append('{')
+                append("\"taskId\":").append(HubJson.esc(t.taskId)).append(',')
+                append("\"status\":").append(HubJson.esc(t.status)).append(',')
+                append("\"seq\":").append(t.seqNum).append(',')
+                append("\"createdAt\":").append(t.createdAt.toEpochMilli()).append(',')
+                append("\"updatedAt\":").append(t.updatedAt.toEpochMilli())
+                append('}')
+            }
+            append("]}")
+        }
+        return HubResult.ok(json)
+    }
+
+    /**
+     * `GET /api/v1/projects/{pid}` — the project's own counters, nothing else.
+     *
+     * `files` is deliberately hub-wide: the file vault has no project column yet (Ф3 adds the
+     * workspace), and claiming a per-project file count would be a lie.
+     */
+    suspend fun projectSummary(projectId: String): HubResult {
+        val agents = runCatching { db.agentKeyDao().getByProject(projectId) }.getOrDefault(emptyList())
+        val tasks = runCatching { db.taskDao().getByProject(projectId, 200) }.getOrDefault(emptyList())
+        val messages = runCatching { db.messageDao().countActiveByProject(projectId) }.getOrDefault(0)
+        val files = runCatching { db.fileDao().count() }.getOrDefault(0)
+        val json = buildString {
+            append('{')
+            append("\"projectId\":").append(HubJson.esc(projectId)).append(',')
+            append("\"agents\":").append(agents.size).append(',')
+            append("\"tasks\":").append(tasks.size).append(',')
+            append("\"activeTasks\":").append(tasks.count { it.status != STATUS_COMPLETED }).append(',')
+            append("\"messages\":").append(messages).append(',')
+            append("\"filesHubWide\":").append(files)
+            append('}')
+        }
+        return HubResult.ok(json)
+    }
+
+    /** True when at least one agent or task already belongs to [projectId]. */
+    suspend fun projectExists(projectId: String): Boolean {
+        if (projectId == DEFAULT_PROJECT) return true
+        val hasAgent = runCatching { db.agentKeyDao().getByProject(projectId) }.getOrDefault(emptyList()).isNotEmpty()
+        if (hasAgent) return true
+        return runCatching { db.taskDao().getByProject(projectId, 1) }.getOrDefault(emptyList()).isNotEmpty()
+    }
+
+    // ---------------------------------------------------------------- Ф0: locks
+
+    /**
+     * `POST /locks` — one holder per target at a time, with an expiry.
+     *
+     * An active lock is a `409` that names the current holder; an expired one is released first,
+     * so a crashed process can never block a task forever. The row is kept after release (with
+     * `isActive = 0`) so the history «кто держал» survives.
+     */
+    suspend fun acquireLock(owner: String, targetId: String, lockType: String, ttlSec: Long): HubResult {
+        val holder = owner.trim()
+        val target = targetId.trim()
+        if (holder.isEmpty() || target.isEmpty()) {
+            return HubResult.badRequest(
+                HubJson.error("missing_fields", "\"owner\" and one of \"taskId\"/\"targetId\" are required")
+            )
+        }
+        val dao = db.taskLockDao()
+        val now = Instant.now()
+        val ttl = ttlSec.coerceIn(MIN_LOCK_TTL_SEC, MAX_LOCK_TTL_SEC)
+        val current = try {
+            dao.getActiveLock(target)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return HubResult.unavailable(HubJson.error("storage_failure", e.message ?: e.javaClass.simpleName))
+        }
+        if (current != null) {
+            if (current.expiresAt.isAfter(now)) {
+                return HubResult.conflict(
+                    "{\"error\":\"lock_held\",\"message\":\"target is locked\"," +
+                        "\"lockId\":${current.id},\"owner\":${HubJson.esc(current.owner)}," +
+                        "\"expiresAt\":${current.expiresAt.toEpochMilli()}}"
+                )
+            }
+            runCatching { dao.deactivate(current.id) }
+        }
+        val expiresAt = now.plusSeconds(ttl)
+        val id = try {
+            dao.upsert(
+                TaskLock(
+                    taskId = target,
+                    owner = holder,
+                    lockType = lockType.ifBlank { "task" },
+                    acquiredAt = now,
+                    expiresAt = expiresAt,
+                    isActive = true
+                )
+            )
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return HubResult.unavailable(HubJson.error("storage_failure", e.message ?: e.javaClass.simpleName))
+        }
+        val json = "{\"ok\":true,\"lockId\":$id,\"owner\":${HubJson.esc(holder)}," +
+            "\"target\":${HubJson.esc(target)},\"lockType\":${HubJson.esc(lockType.ifBlank { "task" })}," +
+            "\"expiresAt\":${expiresAt.toEpochMilli()}}"
+        return HubResult.ok(json)
+    }
+
+    /**
+     * `DELETE /locks/{id}` — releases one lock.
+     *
+     * A caller that names itself as `?owner=` may only release its own lock; without `owner` the
+     * hub key alone is enough (the human's key). An already released lock answers `released:false`
+     * instead of an error, so a retry is idempotent.
+     */
+    suspend fun releaseLock(lockIdRaw: String, owner: String?): HubResult {
+        val id = lockIdRaw.toLongOrNull()
+            ?: return HubResult.badRequest(HubJson.error("bad_lock_id", "lock id must be numeric"))
+        val dao = db.taskLockDao()
+        val row = try {
+            dao.byId(id)
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            return HubResult.unavailable(HubJson.error("storage_failure", e.message ?: e.javaClass.simpleName))
+        } ?: return HubResult.notFound(HubJson.error("lock_not_found", "no lock with id $id"))
+        val asked = owner?.trim().orEmpty()
+        if (asked.isNotEmpty() && row.owner != asked) {
+            return HubResult.forbidden(
+                HubJson.error("not_lock_owner", "lock $id is held by \"${row.owner}\"")
+            )
+        }
+        val released = if (row.isActive) dao.deactivate(id) > 0 else false
+        return HubResult.ok(
+            "{\"ok\":true,\"lockId\":$id,\"released\":$released,\"owner\":${HubJson.esc(row.owner)}}"
+        )
+    }
 
     // ------------------------------------------------------------- snapshots
 
@@ -1812,6 +1971,13 @@ class OrchestratorBridge(private val db: AppDatabase) {
         const val STATUS_ACTIVE = "ACTIVE"
         const val STATUS_BLOCKED = "BLOCKED"
         const val STATUS_RUNNING = "RUNNING"
+
+        /** Task status that no longer counts as active in the project summary. */
+        const val STATUS_COMPLETED = "COMPLETED"
+
+        /** Lock lifetime bounds for `POST /locks` (seconds). */
+        const val MIN_LOCK_TTL_SEC = 10L
+        const val MAX_LOCK_TTL_SEC = 86_400L
 
         /** How many journal entries the agent card shows / loads. */
         const val KEY_JOURNAL_LIMIT = 5

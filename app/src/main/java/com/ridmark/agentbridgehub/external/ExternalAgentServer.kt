@@ -15,6 +15,7 @@ import com.ridmark.agentbridgehub.bridges.SystemBridges
 import com.ridmark.agentbridgehub.core.FileVault
 import com.ridmark.agentbridgehub.data.NetworkPrefs
 import com.ridmark.agentbridgehub.core.HubLog
+import com.ridmark.agentbridgehub.core.ToolCallJournal
 import io.ktor.server.application.Application
 import io.ktor.server.application.ApplicationCall
 import io.ktor.server.engine.embeddedServer
@@ -173,6 +174,31 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
             // §10: fold old messages into a summary, keep the journal (isArchived = 1).
             post("/compact") { call.compactHistory() }
 
+            // ---------------------------------------------------- Ф0: namespaced API
+            // `/api/v1/projects/{pid}/…` is the same contract as the flat routes above,
+            // with the project named in the path. The flat routes stay (external clients in the
+            // field already use them) — this block only adds, it never removes or renames.
+            route("/api/v1") {
+                get("/health") { call.health(port) }
+                route("/projects/{pid}") {
+                    get { call.projectSummary() }
+                    get("/tasks") { call.projectTasks() }
+                    get("/messages") { call.v1ListMessages() }
+                    post("/messages") { call.v1PostMessage() }
+                    post("/ack") { call.v1AckMessages() }
+                    get("/memory") { call.v1GetMemory() }
+                    post("/memory") { call.v1PostMemory() }
+                    get("/files") { call.v1ListFiles() }
+                    post("/files") { call.v1UploadFile() }
+                    get("/files/{id}") { call.v1DownloadFile(call.parameters["id"] ?: "") }
+                    delete("/files/{id}") { call.v1RemoveFile(call.parameters["id"] ?: "") }
+                }
+                // Locks coordinate work inside the hub; they are opened with the hub key, never
+                // handed to an external agent as a tool.
+                post("/locks") { call.acquireLock() }
+                delete("/locks/{id}") { call.releaseLock(call.parameters["id"] ?: "") }
+            }
+
             route("/agent/{key}") {
                 get("/card") { call.card(port) }
                 get("/poll") { call.poll() }
@@ -194,6 +220,152 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
                 post("/compact") { call.compactHistory() }
             }
         }
+    }
+
+    // --------------------------------------------------- Ф0: namespaced handlers
+
+    /**
+     * Gate for `/api/v1/projects/{pid}/…` agent routes.
+     *
+     * It runs the ordinary agent authorisation first (same 400/401/403/404/503 answers as every
+     * other route), then checks that the project in the path is really this agent's project: an
+     * agent must not read another project's thread by guessing its id. Returns the authorised
+     * identity, or `null` after the error has already been sent.
+     */
+    private suspend fun ApplicationCall.projectGuard(autoRegister: Boolean): Auth.Ok? {
+        val ok = authorized(autoRegister) ?: return null
+        val bridge = requireBridge() ?: return null
+        val pid = parameters["pid"].orEmpty().trim()
+        if (pid.isEmpty()) {
+            respondHub(HubResult.notFound(HubJson.error("project_not_found", "project id is empty")))
+            return null
+        }
+        // A migration-era row may carry an empty projectId; it belongs to the default project.
+        val own = bridge.agentRecord(ok.agentKey)?.projectId?.takeIf { it.isNotBlank() }
+            ?: OrchestratorBridge.DEFAULT_PROJECT
+        if (own != pid) {
+            respondHub(
+                HubResult.notFound(
+                    HubJson.error(
+                        "project_not_found",
+                        "project \"$pid\" is not the project of agent \"${ok.agentKey}\" (\"$own\")"
+                    )
+                )
+            )
+            return null
+        }
+        return ok
+    }
+
+    /**
+     * Gate for `/api/v1/projects/{pid}/files` — files are hub-wide and carry no agent identity,
+     * so the hub key is enough (exactly like the flat `/files` routes), but the project named in
+     * the path must exist, otherwise a typo silently writes into «nowhere».
+     */
+    private suspend fun ApplicationCall.hubProjectGuard(): Boolean {
+        if (!hubKeyAllowed()) return false
+        val bridge = requireBridge() ?: return false
+        val pid = parameters["pid"].orEmpty().trim()
+        if (pid.isEmpty() || !bridge.projectExists(pid)) {
+            respondHub(HubResult.notFound(HubJson.error("project_not_found", "no project \"$pid\"")))
+            return false
+        }
+        return true
+    }
+
+    /** `GET /api/v1/projects/{pid}` — the project's counters. */
+    private suspend fun ApplicationCall.projectSummary() {
+        if (projectGuard(autoRegister = true) == null) return
+        val bridge = requireBridge() ?: return
+        respondHub(bridge.projectSummary(parameters["pid"].orEmpty().trim()))
+    }
+
+    /** `GET /api/v1/projects/{pid}/tasks?limit=N` — task rows of the project, newest first. */
+    private suspend fun ApplicationCall.projectTasks() {
+        if (projectGuard(autoRegister = false) == null) return
+        val bridge = requireBridge() ?: return
+        val limit = request.queryParameters["limit"]?.toIntOrNull()?.coerceIn(1, 200) ?: 50
+        respondHub(bridge.listTasks(parameters["pid"].orEmpty().trim(), limit))
+    }
+
+    private suspend fun ApplicationCall.v1ListMessages() {
+        if (projectGuard(autoRegister = false) == null) return
+        listMessages()
+    }
+
+    private suspend fun ApplicationCall.v1PostMessage() {
+        if (projectGuard(autoRegister = false) == null) return
+        postMessage()
+    }
+
+    private suspend fun ApplicationCall.v1AckMessages() {
+        if (projectGuard(autoRegister = false) == null) return
+        ackMessages()
+    }
+
+    private suspend fun ApplicationCall.v1GetMemory() {
+        if (projectGuard(autoRegister = false) == null) return
+        getMemory()
+    }
+
+    private suspend fun ApplicationCall.v1PostMemory() {
+        if (projectGuard(autoRegister = false) == null) return
+        postMemory()
+    }
+
+    private suspend fun ApplicationCall.v1ListFiles() {
+        if (!hubProjectGuard()) return
+        listFiles()
+    }
+
+    private suspend fun ApplicationCall.v1UploadFile() {
+        if (!hubProjectGuard()) return
+        uploadFile()
+    }
+
+    private suspend fun ApplicationCall.v1DownloadFile(fileId: String) {
+        if (!hubProjectGuard()) return
+        downloadFile(fileId)
+    }
+
+    private suspend fun ApplicationCall.v1RemoveFile(fileId: String) {
+        if (!hubProjectGuard()) return
+        removeFile(fileId)
+    }
+
+    /**
+     * `POST /api/v1/locks` with `{"owner":"…","taskId":"…","lockType":"task","ttlSec":300}`.
+     *
+     * Opened with the hub key only: locks are internal coordination, not a tool an external agent
+     * is allowed to take. `409` returns the current holder and the expiry instead of a bare «no».
+     */
+    private suspend fun ApplicationCall.acquireLock() {
+        if (!hubKeyAllowed()) return
+        val bridge = requireBridge() ?: return
+        val body: String = try {
+            receiveText()
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Exception) {
+            ""
+        }
+        val owner = jsonText(body, "owner") ?: request.queryParameters["owner"].orEmpty()
+        val target = jsonText(body, "taskId")
+            ?: jsonText(body, "targetId")
+            ?: jsonText(body, "target")
+            ?: request.queryParameters["taskId"].orEmpty()
+        val lockType = jsonText(body, "lockType") ?: request.queryParameters["lockType"] ?: "task"
+        val ttl = jsonLong(body, "ttlSec")
+            ?: request.queryParameters["ttlSec"]?.toLongOrNull()
+            ?: DEFAULT_LOCK_TTL_SEC
+        respondHub(bridge.acquireLock(owner, target, lockType, ttl))
+    }
+
+    /** `DELETE /api/v1/locks/{id}?owner=…` — releases one lock (idempotent). */
+    private suspend fun ApplicationCall.releaseLock(lockId: String) {
+        if (!hubKeyAllowed()) return
+        val bridge = requireBridge() ?: return
+        respondHub(bridge.releaseLock(lockId, request.queryParameters["owner"]))
     }
 
     // --------------------------------------------------------------- handlers
@@ -693,11 +865,14 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
         } catch (e: Exception) {
             ""
         }
+        val kind = jsonText(body, "bridge") ?: ""
+        val command = jsonText(body, "command") ?: jsonText(body, "task") ?: ""
+        val startedAt = System.currentTimeMillis()
         // Termux and Shizuku wait for a real receipt, so the blocking work leaves the event loop.
         val outcome = withContext(Dispatchers.IO) {
             SystemBridges.execute(
-                kind = jsonText(body, "bridge") ?: "",
-                command = jsonText(body, "command") ?: jsonText(body, "task") ?: "",
+                kind = kind,
+                command = command,
                 args = jsonStrings(body, "args"),
                 task = jsonText(body, "task") ?: "",
                 par1 = jsonText(body, "par1") ?: "",
@@ -705,8 +880,26 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
             )
         }
         val ok = outcome.code in 200..299
+        // A bridge dispatch is a real tool invocation, so it is written to the journal through the
+        // one helper (Ф0). A journal write never changes the answer the caller receives.
+        ToolCallJournal.record(
+            tool = if (kind.isBlank()) "bridges.unknown" else "bridges.$kind",
+            actor = OrchestratorBridge.HUB_SENDER,
+            args = command,
+            success = ok,
+            summary = outcome.message,
+            error = if (ok) null else outcome.message,
+            durationMs = System.currentTimeMillis() - startedAt
+        )
         val json = "{\"ok\":$ok,\"code\":${outcome.code},\"message\":${HubJson.esc(outcome.message)}}"
         respondText(json, ContentType.Application.Json, HttpStatusCode.fromValue(outcome.code))
+    }
+
+    /** One numeric field of a flat JSON object, either bare (`300`) or quoted (`"300"`). */
+    private fun jsonLong(body: String, field: String): Long? {
+        val bare = Regex("\"" + Regex.escape(field) + "\"\\s*:\\s*(\\d+)").find(body)
+            ?.groupValues?.getOrNull(1)?.toLongOrNull()
+        return bare ?: jsonText(body, field)?.toLongOrNull()
     }
 
     /** One string field of a flat JSON object; `null` when absent or not a string. */
@@ -907,6 +1100,9 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
         const val KEEP_ALIVE_INTERVAL_MS = 15_000L
 
         const val DEFAULT_MESSAGE_LIMIT = 20
+
+        /** Lock lifetime `POST /api/v1/locks` applies when the caller does not ask for one. */
+        const val DEFAULT_LOCK_TTL_SEC = 300L
 
         @Volatile
         private var INSTANCE: ExternalAgentServer? = null

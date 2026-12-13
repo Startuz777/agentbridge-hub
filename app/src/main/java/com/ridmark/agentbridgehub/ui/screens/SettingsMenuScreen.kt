@@ -47,6 +47,7 @@ fun SettingsMenuScreen(
     onOpenVoice: () -> Unit,
     onOpenStorage: () -> Unit,
     onOpenLogs: () -> Unit,
+    onOpenTools: () -> Unit,
     onOpenAbout: () -> Unit
 ) {
     val providers = LlmStore.providers()
@@ -217,6 +218,15 @@ fun SettingsMenuScreen(
                 subtitle = "что происходило с сервером, агентами и ответами",
                 trailing = "›",
                 onClick = onOpenLogs
+            )
+        }
+
+        item {
+            MenuRow(
+                title = "Журнал инструментов",
+                subtitle = "кто и что вызывал: результат, ошибка, длительность — пишет один хелпер",
+                trailing = "›",
+                onClick = onOpenTools
             )
         }
 

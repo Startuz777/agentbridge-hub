@@ -43,6 +43,9 @@ import java.time.Instant
  * Version 11: the `agents` table gained the engine (`engine`, `providerId`), so an agent can be
  *            answered by a cloud model of this app instead of polling the hub itself. Added in
  *            place by [MIGRATION_10_11] — every existing agent stays `EXTERNAL`.
+ * Version 15 (Ф0): added the `tool_calls` journal table (who, what, arguments, outcome, error,
+ *            duration, time). Added in place by [MIGRATION_14_15] — no data is dropped and the
+ *            journal starts empty, which is the truth: no tool had been invoked before it existed.
  */
 @Database(
     entities = [
@@ -61,9 +64,10 @@ import java.time.Instant
         PromptTemplate::class,
         TaskLock::class,
         BridgeConfig::class,
-        AppSettings::class
+        AppSettings::class,
+        ToolCallLog::class
     ],
-    version = 14,
+    version = 15,
     exportSchema = false
 )
 @TypeConverters(InstantConverter::class)
@@ -81,6 +85,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun agentGroupDao(): AgentGroupDao
 
     abstract fun fileDao(): FileDao
+
+    abstract fun toolCallDao(): ToolCallDao
 
     companion object {
         @Volatile
@@ -104,7 +110,8 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_10_11,
                     MIGRATION_11_12,
                     MIGRATION_12_13,
-                    MIGRATION_13_14
+                    MIGRATION_13_14,
+                    MIGRATION_14_15
                 )
                 // NOTE: no fallbackToDestructiveMigration on purpose. It silently wiped the whole
                 // database once, when a migration existed but was not registered above: Room found
@@ -297,6 +304,35 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Schema 14 -> 15 (Ф0): the tool invocation journal.
+         *
+         * The column list, affinity and nullability match [ToolCallLog] exactly; the index is the
+         * one Room derives from the entity's `@Index`, named the way Room names it
+         * (`index_<table>_<column>`), otherwise Room would fail the schema hash check on open.
+         */
+        val MIGRATION_14_15: Migration = object : Migration(14, 15) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `tool_calls` (" +
+                        "`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+                        "`tool` TEXT NOT NULL, " +
+                        "`actor` TEXT NOT NULL, " +
+                        "`projectId` TEXT NOT NULL, " +
+                        "`argsJson` TEXT NOT NULL, " +
+                        "`success` INTEGER NOT NULL, " +
+                        "`resultSummary` TEXT NOT NULL, " +
+                        "`error` TEXT, " +
+                        "`durationMs` INTEGER NOT NULL, " +
+                        "`createdAt` INTEGER NOT NULL)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_tool_calls_createdAt` " +
+                        "ON `tool_calls` (`createdAt`)"
+                )
+            }
+        }
+
         val MIGRATION_12_13: Migration = object : Migration(12, 13) {
             override fun migrate(db: SupportSQLiteDatabase) {
                 db.execSQL("ALTER TABLE attached_files ADD COLUMN extractedText TEXT")
@@ -385,6 +421,10 @@ interface TaskDao {
     @Query("SELECT * FROM tasks WHERE taskId = :taskId")
     fun getByTaskIdFlow(taskId: String): Flow<List<Task>>
 
+    /** Tasks of one project, newest first — used by `GET /api/v1/projects/{pid}/tasks`. */
+    @Query("SELECT * FROM tasks WHERE projectId = :projectId ORDER BY updatedAt DESC LIMIT :limit")
+    suspend fun getByProject(projectId: String, limit: Int = 50): List<Task>
+
     /** All recent tasks, newest first — used by the hub dashboard. */
     @Query("SELECT * FROM tasks ORDER BY updatedAt DESC LIMIT :limit")
     fun getRecentTasksFlow(limit: Int = 20): Flow<List<Task>>
@@ -447,6 +487,10 @@ interface MessageDao {
      */
     @Query("DELETE FROM messages")
     suspend fun clearAll(): Int
+
+    /** Live messages of one project — the counter shown by `GET /api/v1/projects/{pid}`. */
+    @Query("SELECT COUNT(*) FROM messages WHERE projectId = :projectId AND isArchived = 0")
+    suspend fun countActiveByProject(projectId: String): Int
 
     /**
      * Live conversation of one agent, oldest first — feeds the chat screen.
@@ -562,6 +606,10 @@ interface AgentKeyDao {
     @Query("SELECT COUNT(*) FROM agents")
     fun countFlow(): Flow<Int>
 
+    /** Agents that belong to one project — used by `GET /api/v1/projects/{pid}`. */
+    @Query("SELECT * FROM agents WHERE projectId = :projectId ORDER BY lastSeenAt DESC, agentId ASC")
+    suspend fun getByProject(projectId: String): List<AgentKey>
+
     /** All registered agents, most recently active first — used by the hub dashboard. */
     @Query("SELECT * FROM agents ORDER BY lastSeenAt DESC, agentId ASC")
     fun getAllAgentsFlow(): Flow<List<AgentKey>>
@@ -628,8 +676,46 @@ interface TaskLockDao {
     @Query("DELETE FROM task_locks WHERE taskId = :taskId AND owner = :owner")
     suspend fun deleteLock(taskId: String, owner: String): Int
 
+    /** One lock by its numeric id — `DELETE /locks/{id}` releases exactly this row. */
+    @Query("SELECT * FROM task_locks WHERE id = :id")
+    suspend fun byId(id: Long): TaskLock?
+
+    /** Every lock that is still held, newest first — the «кто держит задачу» view. */
+    @Query("SELECT * FROM task_locks WHERE isActive = 1 ORDER BY acquiredAt DESC LIMIT :limit")
+    suspend fun active(limit: Int = 100): List<TaskLock>
+
+    /** Releases a lock without deleting the row, so the history of who held it survives. */
+    @Query("UPDATE task_locks SET isActive = 0 WHERE id = :id")
+    suspend fun deactivate(id: Long): Int
+
     /** Drops every lock — part of the full reset on the storage screen. */
     @Query("DELETE FROM task_locks")
+    suspend fun clearAll(): Int
+}
+
+/**
+ * DAO for the tool invocation journal (Ф0).
+ *
+ * Append-only from the app's side: rows are written by [com.ridmark.agentbridgehub.core.ToolCallJournal]
+ * and the only bulk operation is the full reset, matching every other table on the storage screen.
+ */
+@Dao
+interface ToolCallDao {
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insert(entry: ToolCallLog): Long
+
+    /** Newest first — the order the journal screen shows. */
+    @Query("SELECT * FROM tool_calls ORDER BY createdAt DESC, id DESC LIMIT :limit")
+    suspend fun recent(limit: Int): List<ToolCallLog>
+
+    /** Live list for the UI; Room re-runs it on every insert. */
+    @Query("SELECT * FROM tool_calls ORDER BY createdAt DESC, id DESC LIMIT :limit")
+    fun recentFlow(limit: Int = 200): Flow<List<ToolCallLog>>
+
+    @Query("SELECT COUNT(*) FROM tool_calls")
+    suspend fun count(): Int
+
+    @Query("DELETE FROM tool_calls")
     suspend fun clearAll(): Int
 }
 

@@ -276,6 +276,41 @@ data class PromptTemplate(
     val updatedAt: Instant = Instant.now()
 )
 
+/**
+ * One recorded invocation of a tool (Ф0 roadmap: «журнал вызовов инструментов»).
+ *
+ * The row is written through the single helper [com.ridmark.agentbridgehub.core.ToolCallJournal],
+ * so there is exactly one writer and the shape never drifts. Until Ф1 brings the tool registry the
+ * journal is filled by the actions that already are tool calls — a dispatch through
+ * `POST /bridges/execute` (Termux / Shizuku / Tasker) is one. An empty journal therefore means
+ * "nothing was invoked yet", not "the feature is a stub".
+ *
+ * [argsJson] and [resultSummary] are truncated before they are stored: the journal must never
+ * become a second copy of a payload or a place where a secret leaks. [error] stays `null` when the
+ * call succeeded.
+ */
+@Entity(tableName = "tool_calls", indices = [Index(value = ["createdAt"])])
+data class ToolCallLog(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0L,
+    /** Tool name, e.g. `bridges.termux` or (after Ф1) `shell.exec`. */
+    val tool: String,
+    /** Who asked: an agent id, `hub` (a UI action) or `user`. */
+    val actor: String,
+    /** Project the call belongs to; empty means hub-wide. */
+    val projectId: String = "",
+    /** Arguments, JSON-ish and truncated. */
+    val argsJson: String = "",
+    /** True when the tool reported success. */
+    val success: Boolean = false,
+    /** Short, human readable outcome (never the whole output). */
+    val resultSummary: String = "",
+    /** Error text when [success] is false. */
+    val error: String? = null,
+    /** How long the call took, milliseconds. 0 when it was not measured. */
+    val durationMs: Long = 0L,
+    val createdAt: Instant = Instant.now()
+)
+
 @Entity(tableName = "task_locks")
 data class TaskLock(
     @PrimaryKey(autoGenerate = true) val id: Long = 0L,
