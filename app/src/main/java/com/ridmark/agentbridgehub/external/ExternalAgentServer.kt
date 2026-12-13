@@ -178,7 +178,6 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
                 get("/messages") { call.listMessages() }
                 post("/messages") { call.postMessage() }
                 post("/ack") { call.ackMessages() }
-            post("/ack") { call.ackMessages() }
                 get("/memory") { call.getMemory() }
                 post("/memory") { call.postMemory() }
                 post("/register") { call.register() }

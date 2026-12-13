@@ -1651,8 +1651,12 @@ class OrchestratorBridge(private val db: AppDatabase) {
         if (marked > 0) {
             HubLog.info("agent", "${agentKey}: отмечено прочитанным $marked сообщ.")
         }
+        // `readAt` is the stored value, not the clock: a repeated ack must not look like a
+        // fresh read (the DAO already refuses to overwrite it).
+        val stored = runCatching { db.messageDao().byId(ids.first())?.readAt }.getOrNull()
         val json = "{\"marked\":" + marked + ",\"skipped\":" + skipped +
-            ",\"missing\":" + missing + ",\"readAt\":" + at + "}"
+            ",\"missing\":" + missing +
+            ",\"readAt\":" + (stored?.toString() ?: "null") + "}"
         return HubResult.ok(json)
     }
 
