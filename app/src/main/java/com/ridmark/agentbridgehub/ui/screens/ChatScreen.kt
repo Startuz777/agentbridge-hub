@@ -141,6 +141,7 @@ fun ChatScreen(
     // appended to DECISIONS.md by the bridge; this map only drives the badge in the bubble.
     var decisions by remember { mutableStateOf<Map<Long, String>>(emptyMap()) }
     val responderState by AutoResponder.state.collectAsState()
+    val activity by AutoResponder.activity.collectAsState()
     val turnState by TurnManager.state.collectAsState()
 
     // With the keyboard up the room panel and the two-line stats would push the feed and the send
@@ -524,7 +525,9 @@ fun ChatScreen(
             }
         }
 
-        responderText(responderState, selectedAgent, room)?.let { line ->
+        // A running tool is the most useful line there is: «вызывает fs.write» beats «отвечает…».
+        val activityLine = activity?.takeIf { it.agentId == selectedAgent }?.text
+        (activityLine ?: responderText(responderState, selectedAgent, room))?.let { line ->
             Text(
                 text = line,
                 style = MaterialTheme.typography.bodySmall,

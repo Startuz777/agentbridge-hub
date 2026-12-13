@@ -374,6 +374,7 @@ object AutoResponder {
                         messages = messages,
                         context = context,
                         chat = { request -> api.chat(request) },
+                        onStatus = { activity.value = Activity(agentId, it) },
                         isCancelled = { TurnManager.isStopped() }
                     )
                     return Answer(
@@ -386,6 +387,8 @@ object AutoResponder {
                     throw e
                 } catch (e: Throwable) {
                     HubLog.warn("llm", "инструменты недоступны, повтор без tools: ${e.message}")
+                } finally {
+                    activity.value = null
                 }
             }
             val response = api.chat(
