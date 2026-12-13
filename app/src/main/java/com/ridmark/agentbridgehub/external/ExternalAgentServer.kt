@@ -467,7 +467,15 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
                             put("ok", true)
                             put("taskId", taskId)
                             put("status", submitted.task.status)
-                            addJsonObject { putReportFields(this, submitted.report) }
+                            // Поля отчёта перечислены здесь напрямую: внутри buildJsonObject
+                            // доступен только JsonObjectBuilder, а addJsonObject объявлен на
+                            // JsonArrayBuilder — вызов через него не компилируется.
+                            put("reportId", submitted.report.reportId)
+                            put("version", submitted.report.version)
+                            put("reportStatus", submitted.report.status)
+                            put("text", submitted.report.text)
+                            put("attachments", submitted.report.attachments)
+                            put("createdAt", submitted.report.createdAt.toString())
                         }.toString(),
                         ContentType.Application.Json
                     )
