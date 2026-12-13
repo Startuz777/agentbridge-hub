@@ -45,6 +45,8 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
@@ -107,6 +109,23 @@ fun ChatScreen(
     val listState = rememberLazyListState()
 
     var input by rememberSaveable { mutableStateOf("") }
+    // STT: the system recognizer is asked to dictate one message into the composer. No
+    // RECORD_AUDIO permission is needed in this app — the recognizer owns the microphone.
+    val speechLauncher = rememberLauncherForActivityResult(
+        ActivityResultContracts.StartActivityForResult()
+    ) { result ->
+        val spoken = runCatching {
+            result.data?.getStringArrayListExtra(
+                android.speech.RecognizerIntent.EXTRA_RESULTS
+            )?.firstOrNull()
+        }.getOrNull()
+        if (!spoken.isNullOrBlank()) {
+            input = if (input.isBlank()) spoken else input.trimEnd() + " " + spoken
+        } else if (result.resultCode != android.app.Activity.RESULT_CANCELED) {
+            statusIsError = true
+            statusLine = "Распознавание не вернуло текст."
+        }
+    }
     var sending by remember { mutableStateOf(false) }
     var statusLine by remember { mutableStateOf<String?>(null) }
     var statusIsError by remember { mutableStateOf(false) }
@@ -437,6 +456,12 @@ fun ChatScreen(
                         MessageBubble(
                             message = message,
                             showAgent = room != null || selectedAgent.isNullOrBlank(),
+                            onSpeak = {
+                                if (!com.ridmark.agentbridgehub.voice.VoiceEngine.speak(message.content)) {
+                                    statusIsError = true
+                                    statusLine = "Синтез речи недоступен на этом телефоне."
+                                }
+                            },
                             decision = decisions[message.id],
                             onDecide = { verdict ->
                                 scope.launch {
@@ -525,6 +550,22 @@ fun ChatScreen(
                 value = input,
                 onValueChange = { input = it },
                 onSend = { send() },
+                onVoice = {
+                    val intent = android.content.Intent(
+                        android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH
+                    ).apply {
+                        putExtra(
+                            android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                            android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM
+                        )
+                        putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE, "ru-RU")
+                        putExtra(android.speech.RecognizerIntent.EXTRA_PROMPT, "Скажите текст сообщения")
+                    }
+                    runCatching { speechLauncher.launch(intent) }.onFailure {
+                        statusIsError = true
+                        statusLine = "Распознавание речи недоступно: ${it.message ?: "нет приложения"}"
+                    }
+                },
                 hint = if (room != null) {
                     "Сообщение в комнату «${groups.firstOrNull { it.groupId == room }?.name ?: room}»…"
                 } else {
@@ -711,7 +752,8 @@ private fun MessageBubble(
     message: Message,
     showAgent: Boolean,
     decision: String? = null,
-    onDecide: ((String) -> Unit)? = null
+    onDecide: ((String) -> Unit)? = null,
+    onSpeak: (() -> Unit)? = null
 ) {
     val outgoing = message.sender == OrchestratorBridge.HUB_SENDER
     Row(
@@ -789,6 +831,14 @@ private fun MessageBubble(
                         )
                     }
                 }
+                if (onSpeak != null && message.content.isNotBlank()) {
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = "🔊",
+                        style = MaterialTheme.typography.labelSmall,
+                        modifier = Modifier.clickable { onSpeak() }
+                    )
+                }
             }
         }
     }
@@ -801,7 +851,8 @@ private fun ComposerRow(
     value: String,
     onValueChange: (String) -> Unit,
     onSend: () -> Unit,
-    hint: String?
+    hint: String?,
+    onVoice: (() -> Unit)? = null
 ) {
     Column(
         modifier = Modifier
@@ -818,7 +869,12 @@ private fun ComposerRow(
                 maxLines = 4,
                 placeholder = { Text(hint ?: "Сообщение агенту…") }
             )
-            Spacer(modifier = Modifier.width(8.dp))
+            if (onVoice != null) {
+                TextButton(onClick = onVoice, enabled = enabled && !sending) {
+                    Text("🎤", style = MaterialTheme.typography.titleMedium)
+                }
+            }
+            Spacer(modifier = Modifier.width(4.dp))
             IconButton(
                 onClick = onSend,
                 enabled = enabled && !sending && value.isNotBlank()

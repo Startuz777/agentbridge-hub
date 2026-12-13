@@ -45,6 +45,7 @@ class AgentBridgeHubApplication : Application() {
         com.ridmark.agentbridgehub.core.DecisionManager.init(this)
         // Turn cap («сколько реплик агентов подряд»): default matches the old constant 2.
         com.ridmark.agentbridgehub.data.TurnPrefs.init(this)
+        com.ridmark.agentbridgehub.voice.VoiceEngine.init(this)
         HubLog.info("app", "запуск приложения")
         Log.d(TAG, "Application onCreate")
     }

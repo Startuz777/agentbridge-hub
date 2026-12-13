@@ -84,6 +84,10 @@
 
     <!-- Query Termux for bridge detection -->
     <queries>
+        <!-- Voice input: the composer opens the system recognizer via ACTION_RECOGNIZE_SPEECH. -->
+        <intent>
+            <action android:name="android.speech.RecognitionService" />
+        </intent>
         <package android:name="com.termux" />
         <package android:name="com.termux.api" />
         <package android:name="net.dinglisch.android.tasker" />
