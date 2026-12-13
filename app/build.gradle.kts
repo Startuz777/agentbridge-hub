@@ -76,6 +76,12 @@ android {
         jvmTarget = "17"
     }
 
+    lint {
+        // targetSdk 28 выбран осознанно (см. комментарий в defaultConfig): требование
+        // Play Store к нам не относится, приложение ставится APK-файлом.
+        disable += "ExpiredTargetSdkVersion"
+    }
+
     packaging {
         jniLibs {
             // proot лежит в APK как libproot.so: Android 10+ запрещает exec из записываемого
