@@ -228,9 +228,17 @@ fun ChatScreen(
                 it.sender == id && it.timestamp.toEpochMilli() > sentRoomAt
             }
             if (reply != null) {
-                "$name — ответил в ${HubDelivery.clock(reply.timestamp.toEpochMilli())}"
+                RoomDeliveryLine(
+                    name = name,
+                    text = "$name — ответил в ${HubDelivery.clock(reply.timestamp.toEpochMilli())}",
+                    answered = true
+                )
             } else {
-                "$name — ${HubDelivery.describeShort(id, sentRoomSeq)}"
+                RoomDeliveryLine(
+                    name = name,
+                    text = "$name — ${HubDelivery.describeShort(id, sentRoomSeq)}",
+                    answered = false
+                )
             }
         }
     }
@@ -692,9 +700,21 @@ fun ChatScreen(
                 modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 2.dp)
             )
         }
-        val deliveryStrip = deliveryLine
-            ?: roomDeliveryLines.firstOrNull()?.let { "· $it" }
-            ?: (if (roomDeliveryLines.size > 1) "· остальные участники — см. журнал" else null)
+        // Одна строка на всю ширину: показываем первый неответивший адрес (по нему и решается,
+        // дошло ли), а если ответили все — последний ответ. Раньше выводился просто первый
+        // участник, поэтому ответ второго («deliv — ответил») не появлялся никогда.
+        val deliveryStrip = deliveryLine ?: run {
+            val pending = roomDeliveryLines.filterNot { it.answered }
+            val head = pending.firstOrNull() ?: roomDeliveryLines.lastOrNull()
+            head?.let { line ->
+                val extra = pending.size - (if (pending.isEmpty()) 0 else 1)
+                "· " + line.text + when {
+                    extra > 0 -> " · ещё $extra"
+                    pending.isEmpty() && roomDeliveryLines.size > 1 -> " · все ответили"
+                    else -> ""
+                }
+            }
+        }
         deliveryStrip?.let { line ->
             Text(
                 text = line,
@@ -1398,3 +1418,6 @@ private fun activeMention(
         .sorted()
     return if (names.isEmpty()) null else at to names
 }
+
+/** One line of the room delivery strip: the member, the sentence and whether it already answered. */
+private data class RoomDeliveryLine(val name: String, val text: String, val answered: Boolean)
