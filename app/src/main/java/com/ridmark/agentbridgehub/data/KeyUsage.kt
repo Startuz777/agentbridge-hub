@@ -25,7 +25,7 @@ data class KeyUsageEntity(
     val completionTokens: Long = 0,
     val lastUsedAt: Long = 0,
     val lastError: String = ""
-}
+)
 
 @Dao
 abstract class KeyUsageDao {
