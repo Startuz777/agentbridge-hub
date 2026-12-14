@@ -210,6 +210,7 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
                 get("/tasks") { call.v1Tasks() }
                 post("/tasks") { call.v1CreateTask() }
                 post("/tasks/{id}/move") { call.v1MoveTask(call.parameters["id"] ?: "") }
+                delete("/tasks/{id}") { call.v1DeleteTask(call.parameters["id"] ?: "") }
                 get("/tasks/{id}/history") { call.v1TaskHistory(call.parameters["id"] ?: "") }
                 // Отчёты как объекты (Ф4.3): версия, вложения, вердикт проверки.
                 get("/tasks/{id}/reports") { call.v1TaskReports(call.parameters["id"] ?: "") }
@@ -287,6 +288,48 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
     }
 
     /** `POST /api/v1/tasks` with `{"title":…,"assignee":…,"priority":…,"dueAt":"YYYY-MM-DD"}`. */
+    /**
+     * `DELETE /api/v1/tasks/{id}?hubKey=…` — снять задачу с доски.
+     *
+     * Удаляется всё, что к задаче прицеплено (история, отчёты, захваты, переписка), и следа
+     * для восстановления не остаётся, поэтому путь закрыт агентским ключам: только оператор.
+     */
+    private suspend fun ApplicationCall.v1DeleteTask(taskId: String) {
+        if (!hubKeyAllowed()) return
+        if (taskId.isBlank()) {
+            respondText(
+                HubJson.error("task_required", "task id is required"),
+                ContentType.Application.Json,
+                HttpStatusCode.BadRequest
+            )
+            return
+        }
+        val task = runCatching {
+            com.ridmark.agentbridgehub.core.tasks.TaskService.byId(taskId)
+        }.getOrNull()
+        if (task == null) {
+            respondText(
+                HubJson.error("task_not_found", "task \"$taskId\" is not on the board"),
+                ContentType.Application.Json,
+                HttpStatusCode.NotFound
+            )
+            return
+        }
+        val ok = runCatching {
+            com.ridmark.agentbridgehub.core.tasks.TaskService.delete(taskId)
+        }.getOrElse { false }
+        respondText(
+            buildJsonObject {
+                put("ok", ok)
+                put("taskId", taskId)
+                put("title", task.title)
+                put("status", task.status)
+            }.toString(),
+            ContentType.Application.Json,
+            if (ok) HttpStatusCode.OK else HttpStatusCode.InternalServerError
+        )
+    }
+
     private suspend fun ApplicationCall.v1CreateTask() {
         if (!hubKeyAllowed()) return
         val body = try {
@@ -1452,6 +1495,7 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
                 path.startsWith("/api/v1/bridges") || path.startsWith("/bridges") ||
                 path.startsWith("/api/v1/decisions") && method != "GET" ||
                 path.startsWith("/decisions") && method != "GET" ||
+                path.startsWith("/api/v1/tasks") && method == "DELETE" ||
                 path.startsWith("/api/v1/skills") && method != "GET" ||
                 path.startsWith("/api/v1/backup") ||
                 path.startsWith("/skills") && method != "GET"

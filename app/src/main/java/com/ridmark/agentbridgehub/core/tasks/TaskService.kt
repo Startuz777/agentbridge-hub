@@ -44,6 +44,24 @@ object TaskService {
     const val REPORT_MAX_PER_HOUR = 60
     const val REPORT_MAX_ATTACHMENTS = 10
 
+    /**
+     * Удаляет задачу вместе со всем, что к ней прицеплено: отчёты, захваты, история событий и
+     * переписка задачи. Запись об удалении в историю не пишем — писать её уже некуда.
+     *
+     * Возвращает false, если задачи не было или база отказала.
+     */
+    suspend fun delete(taskId: String): Boolean {
+        if (taskId.isBlank()) return false
+        val rows = runCatching {
+            db.messageDao().clearTask(taskId)
+            events.forTaskDelete(taskId)
+            reportDao.forTaskDelete(taskId)
+            locks.forTaskDelete(taskId)
+            tasks.deleteTask(taskId)
+        }.getOrElse { return false }
+        return rows > 0
+    }
+
     /** Роль актора: у человека и API её нет, у агента — из его карточки. */
     suspend fun roleOf(actor: String): String? =
         runCatching { db.agentKeyDao().getByAgentId(actor)?.roleKind }.getOrNull()

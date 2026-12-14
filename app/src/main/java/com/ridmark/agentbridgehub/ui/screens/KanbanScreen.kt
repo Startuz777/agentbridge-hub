@@ -138,6 +138,7 @@ fun KanbanScreen(onBack: () -> Unit) {
     var message by remember { mutableStateOf<String?>(null) }
     var editing by remember { mutableStateOf<Task?>(null) }
     var creating by remember { mutableStateOf(false) }
+    var deleting by remember { mutableStateOf<Task?>(null) }
     // Кто сейчас держит карточку: захваты живут в БД, доска их только показывает.
     val holders by produceState(initialValue = emptyMap<String, String>(), tasks) {
         value = runCatching { TaskService.activeHolders(200) }.getOrDefault(emptyMap())
@@ -181,6 +182,23 @@ fun KanbanScreen(onBack: () -> Unit) {
             } catch (e: Exception) {
                 message = "Не сохранилось: ${e.message}"
             }
+        }
+    }
+
+    /**
+     * Снять задачу с доски вместе с историей, отчётами, захватами и перепиской задачи.
+     * Отдельного «мягкого» удаления нет: плата за это — нет и восстановления.
+     */
+    fun deleteTask(task: Task) {
+        scope.launch {
+            val failed = try {
+                !TaskService.delete(task.taskId)
+            } catch (e: Exception) {
+                message = "Не удалилось: ${e.message}"
+                return@launch
+            }
+            message = if (failed) "Задача уже удалена" else
+                "Задача удалена: ${task.title.ifBlank { task.taskId }}"
         }
     }
 
@@ -273,6 +291,7 @@ fun KanbanScreen(onBack: () -> Unit) {
                             holder = holders[task.taskId],
                             onMove = { next -> moveCard(task, next) },
                             onEdit = { editing = task },
+                            onDelete = { deleting = task },
                             onAction = { action -> runAction(task, action) }
                         )
                     }
@@ -302,6 +321,7 @@ fun KanbanScreen(onBack: () -> Unit) {
                             holder = holders[task.taskId],
                             onMove = { next -> moveCard(task, next) },
                             onEdit = { editing = task },
+                            onDelete = { deleting = task },
                             onAction = { action -> runAction(task, action) }
                         )
                     }
@@ -330,6 +350,28 @@ fun KanbanScreen(onBack: () -> Unit) {
             onSave = { title, assignee, priority, due ->
                 editing = null
                 saveEdit(current, title, assignee, priority, due)
+            }
+        )
+    }
+    val doomed = deleting
+    if (doomed != null) {
+        AlertDialog(
+            onDismissRequest = { deleting = null },
+            title = { Text("Удалить задачу?") },
+            text = {
+                Text(
+                    "«${doomed.title.ifBlank { doomed.taskId }}» уйдёт с доски вместе с историей, " +
+                        "отчётами и перепиской задачи. Вернуть её будет нечем."
+                )
+            },
+            confirmButton = {
+                HubTextButton(onClick = {
+                    deleting = null
+                    deleteTask(doomed)
+                }) { Text("Удалить", color = MaterialTheme.colorScheme.error) }
+            },
+            dismissButton = {
+                HubTextButton(onClick = { deleting = null }) { Text("Отмена") }
             }
         )
     }
@@ -372,6 +414,7 @@ private fun TaskCard(
     holder: String?,
     onMove: (String) -> Unit,
     onEdit: () -> Unit,
+    onDelete: () -> Unit,
     onAction: (String) -> Unit
 ) {
     var expanded by remember { mutableStateOf(false) }
@@ -438,6 +481,9 @@ private fun TaskCard(
                     }
                     if (status != TaskStatuses.FAILED) {
                         HubTextButton(onClick = { onMove(TaskStatuses.FAILED) }) { Text("сбой") }
+                    }
+                    HubTextButton(onClick = onDelete) {
+                        Text("Удалить", color = MaterialTheme.colorScheme.error)
                     }
                 }
                 report?.let { r ->

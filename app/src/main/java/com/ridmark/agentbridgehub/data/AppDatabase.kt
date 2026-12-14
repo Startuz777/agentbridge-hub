@@ -515,6 +515,10 @@ interface TaskEventDao {
 
     @Query("DELETE FROM task_events")
     suspend fun clearAll()
+
+    /** Удаление истории одной задачи — вместе с самой задачей. */
+    @Query("DELETE FROM task_events WHERE taskId = :taskId")
+    suspend fun forTaskDelete(taskId: String): Int
 }
 
 
@@ -548,6 +552,10 @@ interface TaskReportDao {
 
     @Query("SELECT MAX(version) FROM task_reports WHERE taskId = :taskId")
     suspend fun maxVersion(taskId: String): Int?
+
+    /** Отчёты уходят вместе с задачей. */
+    @Query("DELETE FROM task_reports WHERE taskId = :taskId")
+    suspend fun forTaskDelete(taskId: String): Int
 
     @Query(
         "UPDATE task_reports SET status = :status, reviewedAt = :at, reviewedBy = :by, " +
@@ -855,6 +863,10 @@ interface TaskLockDao {
 
     @Query("SELECT * FROM task_locks WHERE taskId = :taskId AND isActive = 1")
     suspend fun getActiveLock(taskId: String): TaskLock?
+
+    /** Захваты задачи снимаются вместе с задачей, иначе останутся висеть вечные локи. */
+    @Query("DELETE FROM task_locks WHERE taskId = :taskId")
+    suspend fun forTaskDelete(taskId: String): Int
 
     @Query("DELETE FROM task_locks WHERE taskId = :taskId AND owner = :owner")
     suspend fun deleteLock(taskId: String, owner: String): Int
