@@ -91,6 +91,7 @@ android {
             keepDebugSymbols += "**/libproot.so"
             keepDebugSymbols += "**/libprobe.so"
             keepDebugSymbols += "**/libprobe4.so"
+            keepDebugSymbols += "**/libprobe5.so"
         }
         resources {
             excludes += "/META-INF/{AL2.0,LGPL2.1}"
