@@ -55,6 +55,8 @@ class AgentBridgeHubApplication : Application() {
         com.ridmark.agentbridgehub.data.PlannerPrefs.init(this)
         com.ridmark.agentbridgehub.core.tools.BackgroundShell.init(this)
         com.ridmark.agentbridgehub.data.RoomPrefs.init(this)
+        // Счётчики вызовов по каждому провайдеру (ключу): запросы, токены, ошибки.
+        com.ridmark.agentbridgehub.core.KeyUsageJournal.init(this)
         com.ridmark.agentbridgehub.core.Backup.init(this)
         // Восстановление из архива применяется до открытия базы — иначе Room поднимется на
         // старом файле и подмена произойдёт «на живую».

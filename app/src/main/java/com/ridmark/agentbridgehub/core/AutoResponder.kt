@@ -347,6 +347,7 @@ object AutoResponder {
                 throw e
             } catch (t: Throwable) {
                 last = t
+                com.ridmark.agentbridgehub.core.KeyUsageJournal.recordFail(config.providerId, t.message ?: t.toString())
             }
         }
         throw last ?: IllegalStateException("ни один аккаунт не ответил")
@@ -401,6 +402,9 @@ object AutoResponder {
                         onStatus = { activity.value = Activity(agentId, it) },
                         isCancelled = { TurnManager.isStopped() }
                     )
+                    com.ridmark.agentbridgehub.core.KeyUsageJournal.recordOk(
+                        config.providerId, turn.promptTokens.toLong(), turn.completionTokens.toLong()
+                    )
                     return Answer(
                         text = turn.text,
                         promptTokens = turn.promptTokens,
@@ -430,6 +434,11 @@ object AutoResponder {
             // Some OpenAI-compatible servers omit `usage`; then the answer simply carries no
             // measurement and the UI reports it as such instead of showing a zero that looks real.
             val usage = response.usage
+            com.ridmark.agentbridgehub.core.KeyUsageJournal.recordOk(
+                config.providerId,
+                (usage?.promptTokens ?: 0).toLong(),
+                (usage?.completionTokens ?: 0).toLong()
+            )
             Answer(
                 text = text,
                 promptTokens = usage?.promptTokens ?: 0,

@@ -71,9 +71,10 @@ import java.time.Instant
         AppSettings::class,
         ToolCallLog::class,
         TaskEvent::class,
-        TaskReport::class
+        TaskReport::class,
+        KeyUsageEntity::class
     ],
-    version = 19,
+    version = 20,
     exportSchema = false
 )
 @TypeConverters(InstantConverter::class)
@@ -96,6 +97,8 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun fileDao(): FileDao
 
     abstract fun toolCallDao(): ToolCallDao
+
+    abstract fun keyUsageDao(): KeyUsageDao
 
     companion object {
         @Volatile
@@ -124,7 +127,8 @@ abstract class AppDatabase : RoomDatabase() {
                     MIGRATION_15_16,
                     MIGRATION_16_17,
                     MIGRATION_17_18,
-                    MIGRATION_18_19
+                    MIGRATION_18_19,
+                    MIGRATION_19_20
                 )
                 // NOTE: no fallbackToDestructiveMigration on purpose. It silently wiped the whole
                 // database once, when a migration existed but was not registered above: Room found
@@ -339,6 +343,25 @@ abstract class AppDatabase : RoomDatabase() {
                 // Всем существующим агентам область «operator»: ключи уже выданы и ломать их
                 // нельзя. Ограничение получают только агенты, созданные после Ф5.
                 db.execSQL("ALTER TABLE `agents` ADD COLUMN `scope` TEXT NOT NULL DEFAULT 'operator'")
+            }
+        }
+
+        /**
+         * Schema 19 -> 20: per-key usage counters. One row per provider record; `requests` counts
+         * every model call, `okCount`/`failCount` split it, token columns carry what the provider
+         * reported. Column definitions match [KeyUsageEntity] exactly for the schema hash check.
+         */
+        val MIGRATION_19_20: Migration = object : Migration(19, 20) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE TABLE IF NOT EXISTS `key_usage` (" +
+                        "`providerId` TEXT NOT NULL, `requests` INTEGER NOT NULL DEFAULT 0, " +
+                        "`okCount` INTEGER NOT NULL DEFAULT 0, `failCount` INTEGER NOT NULL DEFAULT 0, " +
+                        "`promptTokens` INTEGER NOT NULL DEFAULT 0, " +
+                        "`completionTokens` INTEGER NOT NULL DEFAULT 0, " +
+                        "`lastUsedAt` INTEGER NOT NULL DEFAULT 0, " +
+                        "`lastError` TEXT NOT NULL DEFAULT '', PRIMARY KEY(`providerId`))"
+                )
             }
         }
 

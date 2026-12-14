@@ -28,6 +28,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontFamily
@@ -61,6 +62,14 @@ fun ProvidersScreen(
     var addOpen by remember { mutableStateOf(false) }
     val providers = LlmStore.providers()
     val activeId = LlmStore.activeProvider()?.id
+    // Счётчики вызовов по каждому ключу (providerId → запросы/токены/ошибки). Поток из базы,
+    // чтобы цифры менялись сами, без перезахода в экран.
+    val usageFlow = remember {
+        com.ridmark.agentbridgehub.core.KeyUsageJournal.watch()
+            ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    }
+    val usageRows by usageFlow.collectAsState(initial = emptyList())
+    val usageByProvider = remember(usageRows) { usageRows.associateBy { it.providerId } }
 
     LazyColumn(
         modifier = Modifier.fillMaxSize().imePadding(),
@@ -88,7 +97,7 @@ fun ProvidersScreen(
             items(providers, key = { it.id }) { provider ->
                 MenuRow(
                     title = provider.title.ifBlank { provider.preset.title },
-                    subtitle = providerSubtitle(provider),
+                    subtitle = providerSubtitle(provider, usageByProvider[provider.id]),
                     trailing = if (provider.id == activeId) "активный" else "›",
                     onClick = { onOpenProvider(provider.id) }
                 )
@@ -114,18 +123,27 @@ fun ProvidersScreen(
 }
 
 /** One line under a provider name: type, model, and the state of its credential. */
-private fun providerSubtitle(provider: LlmStore.Provider): String {
+private fun providerSubtitle(
+    provider: LlmStore.Provider,
+    usage: com.ridmark.agentbridgehub.data.KeyUsageEntity? = null
+): String {
     val model = LlmStore.effectiveModel(provider)
     val key = when {
         provider.isLocal -> "локальный адрес, ключ не нужен"
         provider.apiKey.isBlank() -> "ключ не задан"
         else -> "ключ " + LlmStore.masked(provider.apiKey)
     }
+    val counters = if (usage == null || usage.requests == 0) "" else listOf(
+        "вызовов " + usage.requests,
+        "токенов " + (usage.promptTokens + usage.completionTokens),
+        if (usage.failCount > 0) "ошибок " + usage.failCount else ""
+    ).filter { it.isNotEmpty() }.joinToString(" · ")
     return listOf(
         provider.preset.title,
         model.ifBlank { "модель не задана" },
-        key
-    ).joinToString(" · ")
+        key,
+        counters
+    ).filter { it.isNotEmpty() }.joinToString(" · ")
 }
 
 /**
@@ -198,6 +216,13 @@ fun ProviderScreen(providerId: String, onBack: () -> Unit) {
 
     val isActive = LlmStore.activeProvider()?.id == draft.id
     val storedKey = draft.apiKey
+    // Счётчики вызовов этого ключа: поток из базы, поэтому цифры обновляются сами.
+    val usageFlow = remember(providerId) {
+        com.ridmark.agentbridgehub.core.KeyUsageJournal.watch()
+            ?: kotlinx.coroutines.flow.flowOf(emptyList())
+    }
+    val usageRows by usageFlow.collectAsState(initial = emptyList())
+    val usage = remember(usageRows, providerId) { usageRows.firstOrNull { it.providerId == providerId } }
     val effectiveKey = keyInput.ifBlank { storedKey }
 
     /** The edited provider, or `null` after writing a readable complaint into the notice line. */
@@ -250,6 +275,56 @@ fun ProviderScreen(providerId: String, onBack: () -> Unit) {
                     style = MaterialTheme.typography.bodySmall,
                     color = if (isActive) HubColors.Success else MaterialTheme.colorScheme.onSurfaceVariant
                 )
+            }
+        }
+
+        item {
+            InfoCard {
+                Text(
+                    text = "Счётчики этого ключа",
+                    style = MaterialTheme.typography.labelLarge,
+                    color = MaterialTheme.colorScheme.onSurface
+                )
+                VSpace(4.dp)
+                if (usage == null || usage.requests == 0) {
+                    Text(
+                        text = "Вызовов ещё не было. Счётчик растёт на каждом ответе модели.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                } else {
+                    Text(
+                        text = "Запросов: ${usage.requests} · успешно: ${usage.okCount} · ошибок: ${usage.failCount}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurface
+                    )
+                    Text(
+                        text = "Токенов: ${usage.promptTokens + usage.completionTokens} " +
+                            "(вход ${usage.promptTokens}, ответ ${usage.completionTokens})",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "Последний вызов: " + formatUsageTime(usage.lastUsedAt),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    if (usage.failCount > 0 && usage.lastError.isNotBlank()) {
+                        Text(
+                            text = "Последняя ошибка: " + usage.lastError,
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.error
+                        )
+                    }
+                    VSpace(4.dp)
+                    HubOutlinedButton(onClick = {
+                        scope.launch {
+                            com.ridmark.agentbridgehub.core.KeyUsageJournal.forget(providerId)
+                            noticeIsError = false
+                            notice = "Счётчики этого ключа сброшены."
+                        }
+                    }) { Text("Сбросить счётчики") }
+                }
             }
         }
 
@@ -623,4 +698,12 @@ private fun ModelPickerDialog(
             HubTextButton(onClick = onDismiss) { Text("Закрыть") }
         }
     )
+}
+
+/** Unix-millis of the last call → «14.12 21:05», or «—» when the key was never used. */
+private fun formatUsageTime(millis: Long): String {
+    if (millis <= 0L) return "—"
+    return java.time.Instant.ofEpochMilli(millis)
+        .atZone(java.time.ZoneId.systemDefault())
+        .format(java.time.format.DateTimeFormatter.ofPattern("dd.MM HH:mm"))
 }

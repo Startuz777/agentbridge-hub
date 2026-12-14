@@ -125,7 +125,9 @@ object LlmStore {
         val temperature: Double,
         val reasoning: String,
         /** Wire protocol id (`openai` / `anthropic` / `google`); absent means `openai`. */
-        val protocol: String = "openai"
+        val protocol: String = "openai",
+        /** Which provider record produced this config — used by per-key counters. */
+        val providerId: String = ""
     )
 
     /**
@@ -403,7 +405,8 @@ object LlmStore {
             maxTokens = provider.maxTokens,
             temperature = provider.temperature,
             reasoning = provider.reasoning,
-            protocol = provider.preset.protocol.id
+            protocol = provider.preset.protocol.id,
+            providerId = provider.id
         )
     }
 

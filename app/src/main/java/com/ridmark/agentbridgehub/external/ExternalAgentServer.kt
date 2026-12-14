@@ -229,6 +229,8 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
                 get("/agents") { call.v1Agents() }
                 post("/agents") { call.v1CreateAgent() }
                 delete("/agents/{id}") { call.v1DeleteAgent(call.parameters["id"] ?: "") }
+                // Счётчики вызовов по каждому провайдеру (ключу): запросы, токены, ошибки.
+                get("/usage") { call.v1Usage() }
             }
 
             route("/agent/{key}") {
@@ -437,6 +439,34 @@ class ExternalAgentServer(bridge: OrchestratorBridge? = null) {
                         put("status", a.status)
                         put("scope", a.scope)
                         put("online", a.isOnline)
+                    }
+                }
+            }
+        }
+        respondText(payload.toString(), ContentType.Application.Json)
+    }
+
+    /**
+     * `GET /api/v1/usage?hubKey=…` — счётчики вызовов по каждому провайдеру (ключу):
+     * сколько запросов ушло, сколько из них с ошибкой, сколько токенов потрачено.
+     */
+    private suspend fun ApplicationCall.v1Usage() {
+        if (!hubKeyAllowed()) return
+        val rows = com.ridmark.agentbridgehub.core.KeyUsageJournal.all()
+        val payload = buildJsonObject {
+            put("count", rows.size)
+            putJsonArray("usage") {
+                rows.forEach { u ->
+                    addJsonObject {
+                        put("providerId", u.providerId)
+                        put("requests", u.requests)
+                        put("ok", u.okCount)
+                        put("failed", u.failCount)
+                        put("promptTokens", u.promptTokens)
+                        put("completionTokens", u.completionTokens)
+                        put("totalTokens", u.promptTokens + u.completionTokens)
+                        put("lastUsedAt", u.lastUsedAt)
+                        put("lastError", u.lastError)
                     }
                 }
             }
