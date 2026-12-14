@@ -178,7 +178,8 @@ fun TerminalScreen(onBack: () -> Unit) {
             if (backend == "alpine") {
                 Text(
                     text = alpineNote.ifBlank {
-                        if (alpineReady) "Alpine установлен: /bin/sh, apk и обычные утилиты; /work — рабочее пространство хаба."
+                        if (alpineReady) "Alpine установлен: /bin/sh, apk и обычные утилиты; /work — рабочее пространство хаба. " +
+                            "Запуск proot в домене приложения пока не доводит команду до конца — см. PROGRESS.md."
                         else "Alpine не установлен — нажмите «Установить Alpine» (~5 МБ)."
                     },
                     style = MaterialTheme.typography.labelSmall,
