@@ -192,6 +192,12 @@ object AlpineShell {
                 put("PATH", "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin")
                 put("TMPDIR", "/tmp")
                 put("PROOT_TMP_DIR", prootTmp.absolutePath)
+                // Как в Minis: loader proot берём из nativeLibraryDir (в APK он лежит как
+                // libproot-loader.so). Без PROOT_LOADER proot отдаёт ошибку «the loader was not found».
+                val loader = File(context.applicationInfo.nativeLibraryDir, "libproot-loader.so")
+                put("PROOT_LOADER", loader.absolutePath)
+                put("PROOT_LOADER_32", loader.absolutePath)
+                put("LD_LIBRARY_PATH", context.applicationInfo.nativeLibraryDir)
                 put("LANG", "C.UTF-8")
                 put("TERM", "xterm-256color")
             }
