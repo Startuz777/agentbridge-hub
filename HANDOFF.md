@@ -1,49 +1,83 @@
-# Бриф для нового чата — AgentBridge Hub (составлен 14.12.2026, ночь)
+# Бриф следующей смены (состояние на 14.12, 03:40)
 
-## Проект и правила
+**Версия:** 1.0.146 (build 147), установлена на устройство.
+**HEAD:** `5b529f7` (CI 49185641652 — success), код — `0b07ea5`.
+**APK:** `/var/minis/attachments/AgentBridgeHub-1.0.146-5b529f7.apk`
+sha256 `cda3db18…900f886f43d`.
 
-- Репозиторий: `/root/agentbridge-hub`, ветка `main`, GitHub `Startuz777/agentbridge-hub`.
-- Локальной сборки НЕТ (`./gradlew` падает в PRoot). Все APK только через GitHub Actions.
-- Цикл: правка → `git commit -F /tmp/msg.txt` (не `-m`) → `git fetch origin && git rebase origin/main` → `git push` → ждать `gh run list --limit 1` до `completed` через `delay=` (не `sleep`) → при `failure` читать `gh run view <id> --log-failed` → `gh run download <id>` → раздать → установить → проверить живьём.
-- Раздача APK: `nohup python3 /root/apkserve.py <порт> <apk> &` затем `android-shizuku-cli exec "rm -f /data/local/tmp/x.apk; timeout 240 nc 127.0.0.1 <порт> > /data/local/tmp/x.apk; ls -l …"` → **сверить размер и sha256** (обрывы на ~20–40 МБ, повторять) → `android-shizuku-cli package install …`.
-- Останавливать apkserve/mockhub только поиском pid в `/proc/*/cmdline` + `os.kill`; `pkill -f` убивает сессию. И не класть строку «apkserve.py» в cmdline самого скрипта поиска — он убьёт себя (так и было).
-- Документацию пушить только после зелёного CI и с `[skip ci]`. Версию поднимает CI сам.
-- Отчёт пользователю — по-русски, только проверенные факты.
+## Что сделано в этой смене (подтверждено живьём)
 
-## Стенд
+1. **targetSdk 37 → 28** (как у Termux). Домен приложения стал
+   `untrusted_app_27`. Без этого Android 10+ запрещает приложению
+   исполнять файлы из своего каталога данных, что нужно встроенной
+   оболочке. Проверено в `ps -AZ`. Lint `ExpiredTargetSdkVersion`
+   отключён точечно (`lint { disable += … }`), Play Store нам не нужен.
+2. **proot теперь musl-static** (`libproot.so` 1 369 112 байт, собран из
+   proot-me/proot v5.4.0 в Alpine, talloc влинкован). Патч исходника:
+   `cli/cli.c` — подключён `<libgen.h>`. Предыдущий glibc-static от
+   ysdragon падал с SIGSYS (seccomp, syscall 99 `set_robust_list`).
+3. **Права файлов из tar.** `TarGz.extract` не применял поле mode — все
+   файлы Alpine были 0644, `/bin/busybox` не исполнялся. Теперь права
+   применяются к файлам, каталогам и копиям жёстких ссылок;
+   `isReady` требует бит запуска у `/bin/busybox`.
+4. **PROOT_TMP_DIR** в `cache/proot-tmp` — иначе proot не может создать
+   склеенный корень (по умолчанию `/tmp`, которого в Android нет).
+5. **Пометка в Терминале** у бэкенда Alpine: rootfs ставится, но запуск
+   proot в домене приложения пока не доводит команду до конца.
 
-- SM-A556E, Android 16. Хаб слушает **127.0.0.1:8080** (`curl -s http://127.0.0.1:8080/health`).
-- Ключи: `AGENTBRIDGE_OperatorSelfTest0001` (привязан к агенту, scope=agent!), `AGENTBRIDGE_MinisAgent01` (agentMinisQA). Для операторских маршрутов (не-GET `/api/v1/agents`, `/config`, `/files`, `/backup`) нужен **непривязанный** `AGENTBRIDGE_*` (например `AGENTBRIDGE_UnboundProbeKey0001`): `HubKeys.validate` проверяет только формат.
-- Инструменты: `POST /api/v1/tools/run?hubKey=…&actor=operator`, тело `{"name":"…","args":{…}}`.
-- Агентские маршруты: `key=<свой ключ>&hubKey=<он же>`; `card` регистрирует, `poll` забирает события, `POST /agent/{key}/messages` с `{"room":"grp-…","content":"…"}` пишет в комнату.
-- UI: `python3 /root/uicheck.py com.ridmark.agentbridgehub`, `android-a11y-cli tap xy|tap text|scroll to-text|ui screenshot|ui dump`. Скриншоты `/var/minis/attachments/screenshots/a11y_*.png` → `read_image`.
-- Mock-LLM: `/root/mockhub.py` на `127.0.0.1:9098/v1`, провайдер «Свой адрес» активен.
+## Главный нерешённый вопрос: proot в домене приложения
 
-## Состояние на конец смены (14.12, 00:30)
+Замеры на устройстве, все 14.12:
 
-- HEAD `70fb5e6`, CI **49165087220 success**, версия **1.0.131 (build 132)**, APK установлен и проверен живьём: `/var/minis/attachments/AgentBridgeHub-1.0.131-1603e3c.apk` (sha256 `1603e3cc…181c`).
-- **Встроенная оболочка закрыта и проверена:** `pwd`/`cd site`/`ls -la`/`seq 1 5000 | wc -l` в «Терминале» (код 0, папка запоминается), API `shell.exec backend=auto|local` → `ok:true`, код 0; мосты по-прежнему требуют подтверждения (`high_risk_needs_app`), ключ агента — `scope_denied`.
-- **E2E комнаты пройден целиком:** `room2`/`grp-779c6a73`, агент `e2e`/`agent-23aba3e05ad3`; человек `@e2e test two` → поллинг `speak:true` → `POST /messages` → `202 accepted, seq 89` → в ленте «real client answer 00:26».
-- Исправлены по ходу: дубль агента при первом обращении по ключу (`resolveAgent` по хешу + нормализация в `authorized()`); подменный ответ приложения за внешнего агента в комнате (`AutoResponder` пропускает не-встроенных); пережатый ряд бэкендов в «Терминале».
-- Добавлены: `DELETE /api/v1/agents/{id}` (200 / 404 `agent_not_found`, не-GET `/api/v1/agents` закрыт ключам агентов), поиск по переписке в чате (кнопка «Поиск», «Найдено: N из M»).
-- Тестовые данные в хабе: комнаты `E2Eкомната`/`grp-c5a9a9b3` и `room2`/`grp-779c6a73`, агенты `E2Eклиент`, `e2e` — можно удалить из UI (агента — и через API).
+| Проверка | Домен shell (`/data/local/tmp`) | Домен приложения |
+|---|---|---|
+| rootfs распаковка | ок | ок (87 файлов, 334 ссылки) |
+| `libproot.so -V`, `--help` | ок | ок |
+| склеенный корень | ок | ок (с PROOT_TMP_DIR) |
+| `busybox` под proot | ок («hello») | SIGSEGV |
+| `/bin/sh -c id` под proot | ок | код 255 без вывода |
+| статический бинарь под proot | не проверяли | SIGSEGV |
+| ptrace: GETREGSET, PEEKDATA, POKEDATA, POKETEXT, process_vm_readv | — | **все работают** (проба `tools/probe_ptrace_mem.c`) |
 
-## Что делать в новом чате (по порядку)
+Вывод: права файлов и ptrace не при чём; tracee умирает уже после
+exec. Наиболее вероятная причина — musl-static proot в домене
+`untrusted_app_27` (Termux использует proot под bionic).
 
-1. `cd /root/agentbridge-hub && git fetch origin && git log --oneline -3 && gh run list --limit 2` — HEAD ≥ `70fb5e6`, CI зелёный.
-2. Сверить, что на устройстве стоит именно последний артефакт: `pm path` + `sha256sum` base.apk против sha256 из `gh run download`. **Совпадение versionCode ничего не доказывает** — в этой смене так и оказалось.
-3. **PRoot-оболочка (следующий большой пункт):** проверить наличие `proot`/`proot-distro` на устройстве (Termux), решение о встроенном rootfs принимать по факту, а не по предположению; абстракция `ShellBackend` уже есть, третий бэкенд — «Встроенная».
-4. Довести мелочи комнаты: маркер «забрал в HH:mm, ждём ответ» остаётся в ленте после ответа внешнего клиента (косметика); в UI нельзя ни добавить существующего агента в готовую комнату, ни убрать участника.
-5. Проверить поиск на длинной истории (>100 сообщений) и ввод кириллицы в композер комнаты (сейчас там работает только ASCII: `input text` падает на не-ASCII, `ACTION_SET_TEXT` на композере отказывает — кириллицу проверять через ASCII-имя агента или клавиатуру).
-6. Безопасность по-крупному: `HubKeys.validate` пускает любой `AGENTBRIDGE_*` без привязки — решить, закрывать ли это (нужен настоящий ключ хаба + миграция клиентов).
+### Варианты продолжения (по убыванию шансов)
 
-## Грабли (не повторять)
+- **A. Собрать proot против bionic** (NDK, `aarch64-linux-android28-clang`,
+  статическая ссылка `libc++_static` + talloc). Это то, что реально
+  работает в Termux.
+- **B. Alpine через Shizuku:** rootfs кладём в `/data/local/tmp/alpine`
+  (доступен shell-uid), proot запускаем мостом Shizuku. Ручной прогон
+  под shell уже подтверждён: `busybox echo` работает.
+- **C. Оставить встроенную оболочку** (`/system/bin/sh` + песочница
+  приложения) — работает и покрывает большинство задач.
 
-- `displayName` у агента и участника — `String?`; карты имён собирать через `mapNotNull` (CI упал на этом).
-- Computed-выражения в `remember` для `LazyColumn` с `key` требуют `scrollToItem(0)` — иначе «поиск ничего не нашёл», хотя фильтр сработал.
-- `suspend`-вызов внутрь лямбды `firstOrNull` не положить — предвычислять `associate { … }` перед ней.
-- `return@TextButton`/`return@OutlinedButton` ломают сборку после замены на `HubTextButton`/`HubOutlinedButton`.
-- В Kotlin-строках `"$__rc"`, `"$?"` интерполируются — экранировать `\$`.
-- Не пушить, пока идёт прогон CI: авто-bump падает с `fetch first`.
-- Android 16: `input text` падает на не-ASCII (NullPointerException); буфер обмена недоступен, когда Minis не на переднем плане.
-- Перед выводами о UI сверять не только дамп, но и скриншот: дамп не показывает пережатые до нуля элементы (ряд «Встроенная» так и терялся).
+## Что по-прежнему открыто (из прежних смен)
+
+- Снятие маркера «забрал … ждём ответ» после ответа клиента.
+- Добавление/удаление участника уже созданной комнаты (правки в
+  `ChatScreen.kt` есть, живьём не проверялись).
+- Поиск по переписке проверен («Найдено: 1 из 4»), но только на ASCII.
+
+## Рабочие правила (не менялись)
+
+- Только CI-сборки, локально `./gradlew` не работает (PaX).
+- Пушить docs с `[skip ci]` и только после зелёного CI на коде.
+- Отчёт по-русски, по фактам, без «должно работать».
+
+## Приёмы среды (пригодятся)
+
+- APK на устройство: `python3 /root/apkserve.py <port> <apk>` +
+  `android-shizuku-cli exec 'nc -w 60 127.0.0.1 <port> > /data/local/tmp/x.apk'`
+  (первый `nc` иногда обрывается — повторять, сверять sha256), затем
+  `pm install -r` с `--timeout-ms 300000` (ставится >30 с).
+- Скрипты для приложения кладём в
+  `/storage/emulated/0/Android/data/com.ridmark.agentbridgehub/files/`
+  и запускаем `/system/bin/sh <путь>` — так обходится автозаглавная
+  буква при `input text` в Compose-поле (`cp` → `CP`, `ls` → `LS`).
+- Экран телефона сам гаснет и включает keyguard: `svc power stayon true`
+  + `input keyevent 224`, иначе a11y-дамп показывает шторку.
+- Имя поля команды в Терминале меняется после каждой перерисовки —
+  искать по тексту «команда», а не по nodeId.

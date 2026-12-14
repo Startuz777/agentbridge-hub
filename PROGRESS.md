@@ -1719,3 +1719,24 @@ sha256 `517a23816733399d686df2b4af813124307315f6a943ac9f5d62cf3e17a87bb9`, по�
 - **Побочные наблюдения:** маркер «· e2e — забрал в 00:24:52, ждём ответ» остаётся в ленте и после ответа клиента (косметический, не исправлялся); плата за ключ-только-формат (`HubKeys.validate`) сохраняется — маршруты `/api/v1` пускают любой `AGENTBRIDGE_*`, не привязанный к агенту.
 - **CI:** 49161899008 (58e8ce7) success; 49162701991 (5fe6e3f) FAILED — `displayName` nullable в карте имён, фикс e4d6ba9 → 49163254235 success; 49163743497 (157097a) success; 49165087220 (70fb5e6) success. Установлен APK 1.0.131 (build 132), `/health` до и после установки: agents 3–4, tasks 7, messages 24→27 (миграции целы).
 - **Не проверено:** PRoot-оболочка внутри хаба, удаление агента из UI после API-удаления, длинная история в поиске (>100 сообщений), ввод кириллицы в композер комнаты.
+
+## 14.12.2026 — Alpine/PRoot: где именно упёрлись
+
+Коммиты: `e6f9a19` (targetSdk 28), `24df7fa` (lint), `1dde7ff` (proot на musl),
+`805f180` (PROOT_TMP_DIR), `5b529f7` (очистка проб). CI зелёный на каждом
+кроме первого прогона targetSdk (lint ExpiredTargetSdkVersion).
+
+Установлено на устройстве: 1.0.146 (build 147), targetSdk 28, домен
+`untrusted_app_27`, /health — agents 5, tasks 7, messages 29 (данные целы).
+
+Что проверено живьём: rootfs ставится (87 файлов, 334 ссылки), proot из
+nativeLibraryDir запускается, склейка корня создаётся при PROOT_TMP_DIR в
+cache. Команда при этом не выполняется: busybox → SIGSEGV, /bin/sh → код 255
+без вывода, статический бинарь → SIGSEGV. Под shell-uid тот же proot и тот
+же rootfs работают. Пробы: ptrace (GETREGSET/PEEKDATA/POKEDATA/POKETEXT/
+process_vm_readv) в домене приложения разрешены, exec из app_data тоже
+(битый интерпретатор даёт ENOENT, а не EACCES).
+
+Значит остаются две гипотезы: (1) musl-static proot в домене приложения
+(2) seccomp приложения для tracee. Дальше: собрать proot под bionic (NDK)
+или увести Alpine на Shizuku с rootfs в /data/local/tmp.
