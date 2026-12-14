@@ -704,13 +704,14 @@ fun ChatScreen(
         // дошло ли), а если ответили все — последний ответ. Раньше выводился просто первый
         // участник, поэтому ответ второго («deliv — ответил») не появлялся никогда.
         val deliveryStrip = deliveryLine ?: run {
+            val answered = roomDeliveryLines.filter { it.answered }
             val pending = roomDeliveryLines.filterNot { it.answered }
-            val head = pending.firstOrNull() ?: roomDeliveryLines.lastOrNull()
+            // Сначала ответ: он и есть новость. Если ответов нет — первый, кто ещё не забрал.
+            val head = answered.lastOrNull() ?: pending.firstOrNull()
             head?.let { line ->
-                val extra = pending.size - (if (pending.isEmpty()) 0 else 1)
                 "· " + line.text + when {
-                    extra > 0 -> " · ещё $extra"
-                    pending.isEmpty() && roomDeliveryLines.size > 1 -> " · все ответили"
+                    answered.isNotEmpty() && pending.isNotEmpty() -> " · ещё ждут: ${pending.size}"
+                    answered.isEmpty() && pending.size > 1 -> " · ещё ${pending.size - 1}"
                     else -> ""
                 }
             }
