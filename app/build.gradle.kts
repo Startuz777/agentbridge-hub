@@ -63,8 +63,8 @@ android {
         // (замерено пробой, syscall 99) — по той же причине Termux держит targetSdk 28.
         // Приложение распространяется APK-файлом, требований Play Store нет.
         targetSdk = 28
-        versionCode = 144
-        versionName = "1.0.143"
+        versionCode = 145
+        versionName = "1.0.144"
     }
 
     compileOptions {
