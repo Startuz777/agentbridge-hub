@@ -159,6 +159,10 @@ class HubForegroundService : Service() {
 
         startOfflineDecayLoop(orchestrator)
         startLanRefreshLoop()
+        // Расписания обслуживает тот же тик службы. Без этого вызова цикл оставался жить только
+        // в ветке «сервер уже работает», то есть расписание не срабатывало никогда после
+        // холодного старта службы — проверено на устройстве: nextRunAt не сдвигался.
+        startPlannerLoop()
 
         serviceScope.launch {
             val started = srv.startAsync(port)
