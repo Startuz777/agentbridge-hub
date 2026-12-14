@@ -81,3 +81,33 @@ exec. Наиболее вероятная причина — musl-static proot �
   + `input keyevent 224`, иначе a11y-дамп показывает шторку.
 - Имя поля команды в Терминале меняется после каждой перерисовки —
   искать по тексту «команда», а не по nodeId.
+
+## 14.12, вечер: разбор proot в Minis — PRoot отложен (решение владельца)
+
+Прочитал, как PRoot сделан в Minis (`com.openminis.app`, версия 1.16, targetSdk 35):
+
+```
+libproot.so -0 --link2symlink -r <files>/alpine-rootfs -b /dev -b /proc -b /sys -w /root
+  -b <session>:/var/minis/... (много -b) --native-offload=<pid>:<tools>
+  --fake-netlink --xnet=<files>/net/xnet.routes /usr/bin/setsid /bin/sh -c ...
+env: PROOT_LOADER=<lib>/libproot-loader.so, PROOT_LOADER_32=<lib>/libproot-loader32.so,
+     PROOT_TMP_DIR=<cache>/proot-tmp, LD_LIBRARY_PATH=<nativeLibraryDir>
+```
+
+- `libproot.so` — 294 КБ, **ELF shared object, динамический (bionic)**, loader 18 КБ (и 6 КБ 32-бит).
+- Всё лежит в APK как `lib*.so`, исполняется из `nativeLibraryDir`; rootfs — в `files/alpine-rootfs`
+  (то есть exec из каталога приложения при targetSdk 35 разрешён — наш отказ не про SELinux/W^X).
+- Есть собственные патчи Minis: `--native-offload`, `--fake-netlink`, `--xnet`.
+
+**Решающий опыт (сделан на нашем устройстве):** чужой bionic-proot из Minis запущен из НАШЕГО
+приложения на НАШЕМ rootfs:
+`/bin/sh: cat: not found` (нет PATH), `ok-bionic-proot`, `rc=0`.
+То есть bionic-proot работает в домене untrusted_app, а musl-static — нет (SIGSEGV/255).
+
+Вывод: единственная нехватка — сборка proot под bionic (NDK + talloc). Мы добавили
+`libproot-loader.so` и `PROOT_LOADER`/`PROOT_LOADER_32`/`LD_LIBRARY_PATH` (сборка 1.0.147),
+но со musl-static это не помогло: `/bin/sh` по-прежнему `[код 255]` в бэкенде «Alpine».
+
+**Решение владельца 14.12: PRoot откладываем**, Alpine-бэкенд остаётся в UI с честной пометкой.
+Когда вернёмся — варианты: (1) NDK-сборка proot (talloc + bionic, флаги как у Minis),
+(2) Alpine через Shizuku с rootfs в /data/local/tmp (там musl-proot уже работает).
